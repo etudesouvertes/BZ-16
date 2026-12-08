@@ -25,7 +25,7 @@ juce_add_plugin(BZ16
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Icons/etudesouvertes-dark.svg"
     ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Icons/etudesouvertes-dark.svg")
 
-# 形状テーブル（python/export_tables.py が作る data/tables）を埋め込む
+# 形状テーブル（python/export_tables.py が作る data/tables）と弓の地図（cpp/tools/bowmap が作る data/bowmap）を埋め込む
 juce_add_binary_data(BZ16Tables
     HEADER_NAME TablesData.h
     NAMESPACE TablesData
@@ -34,7 +34,8 @@ juce_add_binary_data(BZ16Tables
         data/tables/dome.bin
         data/tables/saddle.bin
         data/tables/gutter.bin
-        data/tables/free.bin)
+        data/tables/free.bin
+        data/bowmap/bowmap.txt)
 target_link_libraries(BZ16 PUBLIC BZ16Tables)
 
 target_sources(BZ16 PRIVATE plugin/Source/PluginProcessor.cpp plugin/Source/PluginEditor.cpp)

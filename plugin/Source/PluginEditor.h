@@ -1,4 +1,4 @@
-// 最小限の画面: パラメーター5つと、クリックや PC のキーボードで弾ける鍵盤
+// 最小限の画面: 選択3つ・つまみ6つと、クリックや PC のキーボードで弾ける鍵盤
 #pragma once
 #include "PluginProcessor.h"
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -19,15 +19,18 @@ private:
         juce::Label label;
         std::unique_ptr<SliderAttachment> attachment;
     };
+    struct Choice {
+        juce::ComboBox box;
+        juce::Label label;
+        std::unique_ptr<ComboAttachment> attachment;
+    };
 
     void timerCallback() override;
     void setOctave(int baseOctave);
 
     BZ16Processor& proc;
-    juce::ComboBox surface;
-    juce::Label surfaceLabel;
-    std::unique_ptr<ComboAttachment> surfaceAttachment;
-    std::array<Knob, 4> knobs;
+    std::array<Choice, 3> choices;
+    std::array<Knob, 6> knobs;
     juce::TextButton octDown {"Oct -"}, octUp {"Oct +"};
     juce::Label keysHint;
     juce::MidiKeyboardComponent keyboard;

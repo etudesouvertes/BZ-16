@@ -85,12 +85,13 @@ struct ModalVoice {
 
     // 1サンプル進める。Fb: 弓圧 (0 なら弓なし)、vb: 弓速、Fm: マレットの力。戻り値は収音点の速度。
     // energy が非 null なら、制御ブロックの末尾でモードエネルギーを書き込み true を返す。
-    T tick(T Fb, T vb, T Fm, T* energy = nullptr, bool* wroteEnergy = nullptr)
+    // Fd: 弓の位置に加える外力 (フィードバック駆動用、既定 0)
+    T tick(T Fb, T vb, T Fm, T* energy = nullptr, bool* wroteEnergy = nullptr, T Fd = 0)
     {
-        const T fmdt = Fm * dt;
+        const T fmdt = Fm * dt, fddt = Fd * dt;
         T vfree = 0;
         for (int i = 0; i < nm; ++i) {
-            vt[i] = v[i] * c1[i] - c2[i] * q[i] + phsd[i] * fmdt;
+            vt[i] = v[i] * c1[i] - c2[i] * q[i] + phsd[i] * fmdt + phbd[i] * fddt;
             vfree += phb[i] * vt[i];
         }
         T F = 0;
@@ -124,6 +125,14 @@ struct ModalVoice {
             *wroteEnergy = false;
         }
         return y;
+    }
+
+    // 弓の位置での板の速度 (フィードバックの検出用)
+    T bowPointVelocity() const
+    {
+        T s = 0;
+        for (int i = 0; i < nm; ++i) s += phb[i] * v[i];
+        return s;
     }
 
     T modeEnergy(int i) const { return T(0.5) * (v[i] * v[i] + w2[i] * q[i] * q[i]); }

@@ -4,17 +4,23 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     : AudioProcessorEditor(&p), proc(p),
       keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
 {
-    surface.addItemList({"Dome", "Saddle", "Gutter", "Free"}, 1);
-    surface.setWantsKeyboardFocus(false);  // PC キーボードの入力を鍵盤に残す
-    addAndMakeVisible(surface);
-    surfaceAttachment = std::make_unique<ComboAttachment>(p.apvts, "surface", surface);
-    surfaceLabel.setText("Surface", juce::dontSendNotification);
-    surfaceLabel.setJustificationType(juce::Justification::centred);
-    addAndMakeVisible(surfaceLabel);
+    const char* choiceIds[] = {"surface", "exciter", "bowmode"};
+    const char* choiceNames[] = {"Surface", "Exciter", "Bow mode"};
+    for (int i = 0; i < 3; ++i) {
+        auto& c = choices[size_t(i)];
+        auto* param = dynamic_cast<juce::AudioParameterChoice*>(p.apvts.getParameter(choiceIds[i]));
+        c.box.addItemList(param->choices, 1);
+        c.box.setWantsKeyboardFocus(false);  // PC キーボードの入力を鍵盤に残す
+        addAndMakeVisible(c.box);
+        c.attachment = std::make_unique<ComboAttachment>(p.apvts, choiceIds[i], c.box);
+        c.label.setText(choiceNames[i], juce::dontSendNotification);
+        c.label.setJustificationType(juce::Justification::centred);
+        addAndMakeVisible(c.label);
+    }
 
-    const char* ids[] = {"shape", "hardness", "decay", "volume"};
-    const char* names[] = {"Shape", "Hardness", "Decay", "Volume"};
-    for (int i = 0; i < 4; ++i) {
+    const char* ids[] = {"shape", "hardness", "pressure", "speed", "decay", "volume"};
+    const char* names[] = {"Shape", "Hardness", "Pressure", "Speed", "Decay", "Volume"};
+    for (int i = 0; i < 6; ++i) {
         auto& k = knobs[size_t(i)];
         k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
         k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 70, 18);
@@ -42,7 +48,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     addAndMakeVisible(keyboard);
     setOctave(octave);
 
-    setSize(760, 330);
+    setSize(820, 400);
     startTimer(400);  // 開いた直後に鍵盤へキーボードの入力を向ける
 }
 
@@ -79,14 +85,18 @@ void BZ16Editor::resized()
 {
     auto r = getLocalBounds().reduced(12);
     r.removeFromTop(44);
-    auto controls = r.removeFromTop(130);
-    const int w = controls.getWidth() / 5;
-
-    auto s = controls.removeFromLeft(w).reduced(8, 0);
-    surfaceLabel.setBounds(s.removeFromTop(20));
-    surface.setBounds(s.removeFromTop(28).withTrimmedTop(4));
+    auto choiceRow = r.removeFromTop(52);
+    const int cw = choiceRow.getWidth() / 3;
+    for (auto& c : choices) {
+        auto a = choiceRow.removeFromLeft(cw).reduced(8, 0);
+        c.label.setBounds(a.removeFromTop(20));
+        c.box.setBounds(a.removeFromTop(28).withTrimmedTop(2));
+    }
+    r.removeFromTop(6);
+    auto controls = r.removeFromTop(120);
+    const int w = controls.getWidth() / 6;
     for (auto& k : knobs) {
-        auto c = controls.removeFromLeft(w).reduced(8, 0);
+        auto c = controls.removeFromLeft(w).reduced(6, 0);
         k.label.setBounds(c.removeFromTop(20));
         k.slider.setBounds(c);
     }

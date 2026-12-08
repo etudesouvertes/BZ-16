@@ -19,6 +19,8 @@ BZ16Processor::BZ16Processor()
         table.addAxis(bz16::surfaceKey(s), bin, size_t(size));
     }
     engine.init(table);
+    const char* map = TablesData::getNamedResource("bowmap_txt", size);
+    engine.loadBowMap(std::string(map, size_t(size)));
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout()
@@ -27,6 +29,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
     AudioProcessorValueTreeState::ParameterLayout l;
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"surface", 1}, "Surface",
                                                  StringArray {"Dome", "Saddle", "Gutter", "Free"}, 0));
+    l.add(std::make_unique<AudioParameterChoice>(ParameterID {"exciter", 1}, "Exciter",
+                                                 StringArray {"Mallet", "Bow", "Feedback"}, 0));
+    l.add(std::make_unique<AudioParameterChoice>(ParameterID {"bowmode", 1}, "Bow mode",
+                                                 StringArray {"Low", "Mid", "High"}, 0));
+    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"pressure", 1}, "Pressure",
+                                                NormalisableRange<float>(0.7f, 1.4f, 0.f, 0.6f), 1.f));
+    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"speed", 1}, "Speed",
+                                                NormalisableRange<float>(0.7f, 1.4f, 0.f, 0.6f), 1.f));
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"shape", 1}, "Shape", NormalisableRange<float>(0.f, 1.f), 0.f));
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"hardness", 1}, "Mallet hardness",
                                                 NormalisableRange<float>(0.f, 1.f), 0.5f));
@@ -62,6 +72,10 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     p.shape = apvts.getRawParameterValue("shape")->load();
     p.hardness = apvts.getRawParameterValue("hardness")->load();
     p.decay = apvts.getRawParameterValue("decay")->load();
+    p.exciter = int(apvts.getRawParameterValue("exciter")->load());
+    p.bowMode = int(apvts.getRawParameterValue("bowmode")->load());
+    p.pressure = apvts.getRawParameterValue("pressure")->load();
+    p.speed = apvts.getRawParameterValue("speed")->load();
     engine.setParams(p);
     volume.setTargetValue(juce::Decibels::decibelsToGain(apvts.getRawParameterValue("volume")->load()));
 
