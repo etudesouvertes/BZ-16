@@ -30,6 +30,7 @@ public:
     void setStateInformation(const void* data, int sizeInBytes) override;
 
     juce::AudioProcessorValueTreeState apvts;
+    juce::MidiKeyboardState keyboardState;  // 画面の鍵盤 (PC のキーボードでも弾ける)
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();

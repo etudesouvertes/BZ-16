@@ -37,7 +37,7 @@ juce_add_binary_data(BZ16Tables
         data/tables/free.bin)
 target_link_libraries(BZ16 PUBLIC BZ16Tables)
 
-target_sources(BZ16 PRIVATE plugin/Source/PluginProcessor.cpp)
+target_sources(BZ16 PRIVATE plugin/Source/PluginProcessor.cpp plugin/Source/PluginEditor.cpp)
 
 target_compile_definitions(BZ16
     PUBLIC

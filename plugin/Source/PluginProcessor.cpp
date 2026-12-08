@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "TablesData.h"
+#include "PluginEditor.h"
 
 namespace {
 const char* kAxisResources[] = {"dome_bin", "saddle_bin", "gutter_bin", "free_bin"};
@@ -64,6 +65,8 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     engine.setParams(p);
     volume.setTargetValue(juce::Decibels::decibelsToGain(apvts.getRawParameterValue("volume")->load()));
 
+    keyboardState.processNextMidiBuffer(midi, 0, n, true);  // 画面の鍵盤の操作を MIDI に混ぜる
+
     int pos = 0;
     for (const auto meta : midi) {
         const auto msg = meta.getMessage();
@@ -80,8 +83,7 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
 
 juce::AudioProcessorEditor* BZ16Processor::createEditor()
 {
-    // ステップ2 では最小限: パラメーターを並べるだけ
-    return new juce::GenericAudioProcessorEditor(*this);
+    return new BZ16Editor(*this);
 }
 
 void BZ16Processor::getStateInformation(juce::MemoryBlock& destData)

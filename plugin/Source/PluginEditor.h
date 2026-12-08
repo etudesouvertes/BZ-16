@@ -1,0 +1,37 @@
+// 最小限の画面: パラメーター5つと、クリックや PC のキーボードで弾ける鍵盤
+#pragma once
+#include "PluginProcessor.h"
+#include <juce_audio_utils/juce_audio_utils.h>
+
+class BZ16Editor : public juce::AudioProcessorEditor, private juce::Timer {
+public:
+    explicit BZ16Editor(BZ16Processor&);
+    ~BZ16Editor() override;
+    void paint(juce::Graphics&) override;
+    void resized() override;
+
+private:
+    using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
+    using ComboAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
+
+    struct Knob {
+        juce::Slider slider;
+        juce::Label label;
+        std::unique_ptr<SliderAttachment> attachment;
+    };
+
+    void timerCallback() override;
+    void setOctave(int baseOctave);
+
+    BZ16Processor& proc;
+    juce::ComboBox surface;
+    juce::Label surfaceLabel;
+    std::unique_ptr<ComboAttachment> surfaceAttachment;
+    std::array<Knob, 4> knobs;
+    juce::TextButton octDown {"Oct -"}, octUp {"Oct +"};
+    juce::Label keysHint;
+    juce::MidiKeyboardComponent keyboard;
+    int octave = 5;  // PC キーボードの A が C4 (ノート60)
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BZ16Editor)
+};

@@ -1,0 +1,103 @@
+#include "PluginEditor.h"
+
+BZ16Editor::BZ16Editor(BZ16Processor& p)
+    : AudioProcessorEditor(&p), proc(p),
+      keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
+{
+    surface.addItemList({"Dome", "Saddle", "Gutter", "Free"}, 1);
+    surface.setWantsKeyboardFocus(false);  // PC キーボードの入力を鍵盤に残す
+    addAndMakeVisible(surface);
+    surfaceAttachment = std::make_unique<ComboAttachment>(p.apvts, "surface", surface);
+    surfaceLabel.setText("Surface", juce::dontSendNotification);
+    surfaceLabel.setJustificationType(juce::Justification::centred);
+    addAndMakeVisible(surfaceLabel);
+
+    const char* ids[] = {"shape", "hardness", "decay", "volume"};
+    const char* names[] = {"Shape", "Hardness", "Decay", "Volume"};
+    for (int i = 0; i < 4; ++i) {
+        auto& k = knobs[size_t(i)];
+        k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 70, 18);
+        k.slider.setWantsKeyboardFocus(false);
+        addAndMakeVisible(k.slider);
+        k.attachment = std::make_unique<SliderAttachment>(p.apvts, ids[i], k.slider);
+        k.label.setText(names[i], juce::dontSendNotification);
+        k.label.setJustificationType(juce::Justification::centred);
+        addAndMakeVisible(k.label);
+    }
+
+    for (auto* b : {&octDown, &octUp}) {
+        b->setWantsKeyboardFocus(false);
+        addAndMakeVisible(*b);
+    }
+    octDown.onClick = [this] { setOctave(octave - 1); };
+    octUp.onClick = [this] { setOctave(octave + 1); };
+    keysHint.setJustificationType(juce::Justification::centredLeft);
+    addAndMakeVisible(keysHint);
+
+    keyboard.setOctaveForMiddleC(4);     // ノート60 を C4 と表示
+    keyboard.setAvailableRange(24, 108);
+    keyboard.setLowestVisibleKey(36);
+    keyboard.setVelocity(0.8f, true);    // クリックした高さで強さが変わる (下ほど強い)
+    addAndMakeVisible(keyboard);
+    setOctave(octave);
+
+    setSize(760, 330);
+    startTimer(400);  // 開いた直後に鍵盤へキーボードの入力を向ける
+}
+
+BZ16Editor::~BZ16Editor() { stopTimer(); }
+
+void BZ16Editor::timerCallback()
+{
+    stopTimer();
+    keyboard.grabKeyboardFocus();
+}
+
+void BZ16Editor::setOctave(int baseOctave)
+{
+    octave = juce::jlimit(2, 8, baseOctave);
+    keyboard.setKeyPressBaseOctave(octave);
+    const auto low = juce::MidiMessage::getMidiNoteName(octave * 12, true, true, 4);
+    keysHint.setText("PC keys: A W S E D F T G Y H U J K O L P ;   (A = " + low + ")   Click the keyboard first if keys do not play.",
+                     juce::dontSendNotification);
+    keyboard.grabKeyboardFocus();
+}
+
+void BZ16Editor::paint(juce::Graphics& g)
+{
+    g.fillAll(juce::Colour(0xff1e2126));
+    g.setColour(juce::Colours::white.withAlpha(0.85f));
+    g.setFont(juce::FontOptions(20.f, juce::Font::bold));
+    g.drawText("BZ-16", 16, 8, 200, 28, juce::Justification::centredLeft);
+    g.setFont(juce::FontOptions(12.f));
+    g.setColour(juce::Colours::white.withAlpha(0.5f));
+    g.drawText("Etudes ouvertes - prototype", 16, 32, 300, 16, juce::Justification::centredLeft);
+}
+
+void BZ16Editor::resized()
+{
+    auto r = getLocalBounds().reduced(12);
+    r.removeFromTop(44);
+    auto controls = r.removeFromTop(130);
+    const int w = controls.getWidth() / 5;
+
+    auto s = controls.removeFromLeft(w).reduced(8, 0);
+    surfaceLabel.setBounds(s.removeFromTop(20));
+    surface.setBounds(s.removeFromTop(28).withTrimmedTop(4));
+    for (auto& k : knobs) {
+        auto c = controls.removeFromLeft(w).reduced(8, 0);
+        k.label.setBounds(c.removeFromTop(20));
+        k.slider.setBounds(c);
+    }
+
+    r.removeFromTop(6);
+    auto row = r.removeFromTop(26);
+    octDown.setBounds(row.removeFromLeft(60));
+    row.removeFromLeft(6);
+    octUp.setBounds(row.removeFromLeft(60));
+    row.removeFromLeft(10);
+    keysHint.setBounds(row);
+    r.removeFromTop(6);
+    keyboard.setBounds(r);
+}
