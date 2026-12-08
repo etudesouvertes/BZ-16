@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# 生成物（スクリプトで再生成できる）
+python/out/
+out/
+*.pkl
+
+# C++ / JUCE（今後用）
+build/
+.vs/
+*.user
+dist/
