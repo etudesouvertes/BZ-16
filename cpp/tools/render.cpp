@@ -1,5 +1,6 @@
 // プラグインと同じ Engine で WAV を書き出す (試聴・確認用)。
-// 使い方: render <data ディレクトリ> <出力ディレクトリ>
+// 使い方: render <data ディレクトリ> <出力ディレクトリ> [compare]
+// compare を付けると、ステップ4の比較用の音 (CLAUDE.md「比較する音」) だけを書き出す。
 #include "../../plugin/Source/Engine.h"
 #include <chrono>
 #include <cstdint>
@@ -122,7 +123,25 @@ int main(int argc, char** argv)
         {"bz16_feedback_scale_high", mk(0, F, 2, 0.5f), 9.0, bowScale, flat},
         {"bz16_feedback_chord_morph_dome", mk(0, F, 0, 0.5f), 8.0, bowChord, swell},
     };
-    for (const auto& d : demos) {
+    // ステップ4の比較用の音
+    auto morph = [](double t) { return t < 0.5 || t > 6.5 ? 0.0 : 0.5 - 0.5 * std::cos(2 * 3.14159265 * (t - 0.5) / 6); };
+    std::vector<Demo> compare;
+    const char* names[] = {"C3", "C4", "C5"};
+    for (int i = 0; i < 3; ++i)
+        for (int v = 0; v < 2; ++v)
+            compare.push_back({std::string("cmp1_mallet_") + names[i] + (v ? "_strong" : "_soft"), mk(0, M, 0, 0.5f), 4.0,
+                               {{0.1, 0, 48 + 12 * i, v ? 1.0f : 0.4f}}, flat});
+    compare.push_back({"cmp2_bow_C3", mk(0, B, 0, 0.5f), 6.0, {{0.1, 4.0, 48, 0.6f}}, flat});
+    compare.push_back({"cmp2_feedback_C3", mk(0, F, 0, 0.5f), 6.0, {{0.1, 4.0, 48, 0.6f}}, flat});
+    const std::vector<Note> triad = {{0.1, 0, 60, 0.9f}, {0.11, 0, 64, 0.9f}, {0.12, 0, 67, 0.9f}};
+    const std::vector<Note> bowTriad = {{0.1, 6.5, 60, 0.6f}, {0.1, 6.5, 64, 0.6f}, {0.1, 6.5, 67, 0.6f}};
+    const char* surf[] = {"dome", "saddle", "gutter", "free"};
+    for (int s = 0; s < 4; ++s) {
+        compare.push_back({std::string("cmp3_mallet_morph_") + surf[s], mk(s, M, 0, 0.5f), 8.0, triad, morph});
+        compare.push_back({std::string("cmp4_bow_morph_") + surf[s], mk(s, B, 0, 0.5f), 8.5, bowTriad, morph});
+    }
+    const bool cmp = argc > 3 && std::string(argv[3]) == "compare";
+    for (const auto& d : cmp ? compare : demos) {
         double cpu; int maxV;
         const auto y = run(e, sr, d, cpu, maxV);
         float peak = 0; bool bad = false;

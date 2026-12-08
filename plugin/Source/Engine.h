@@ -28,7 +28,10 @@ constexpr int kBowModes[3] = {1, 7, 11};  // Low, Mid, High
 // 板の上の位置 (m)。Python の実験と同じ
 struct Positions {
     static constexpr double bowX = 0.112, bowY = 0.03;
-    static constexpr double pickupX = -0.05, pickupY = -0.045;
+    static constexpr double pickupX = -0.05, pickupY = -0.045;  // マレット
+    // 弓・フィードバックの収音点。Low・Mid・High のモードが4形状・全変形量で節にかからない位置
+    // (板の右端近く。変形による音量の変化は 2.7dB 以内、2026-12-09 の探索)
+    static constexpr double bowPickupX = 0.124, bowPickupY = -0.056;
     static constexpr double strikeX = 0.06, strikeY = 0.035;
 };
 
@@ -39,14 +42,14 @@ public:
     static constexpr double kC4 = 261.63;
     // 出力の倍率 (仮) [励振][鳴らすモード]。マレット: 硬い・最強・1音でピーク約 -12dBFS。
     // 弓・フィードバック: C4・強さ 0.6 で持続部の RMS が約 -20dBFS (render の測定から)
-    static constexpr float kGain[3][3] = {{40.f, 40.f, 40.f}, {19.f, 8.5f, 1.9f}, {27.f, 21.f, 1.9f}};
+    static constexpr float kGain[3][3] = {{40.f, 40.f, 40.f}, {0.91f, 0.70f, 0.78f}, {1.29f, 0.87f, 0.78f}};
 
     struct Params {
         int surface = 0;          // 発音時に決まる
         int exciter = 0;          // 発音時に決まる (Exciter)
         int bowMode = 0;          // 発音時に決まる (kBowModes の番号)
         float shape = 0.f;        // 変形量 k (0=平板, 1=曲面)
-        float hardness = 0.5f;    // マレット: 0=柔らかい (接触 4ms) 〜 1=硬い (接触 0.3ms)
+        float hardness = 0.5f;    // マレット: 0=柔らかい (C4 で接触 4ms) 〜 1=硬い (C4 で接触 0.3ms)
         float decay = 1.f;        // 余韻の長さの倍率 (σ を割る)
         float pressure = 1.f;     // 弓圧 / フィードバックの強さ (地図の値に対する倍率、0.7〜1.4)
         float speed = 1.f;        // 弓速 (地図の値に対する倍率、0.7〜1.4)
@@ -61,12 +64,13 @@ public:
         for (int s = 0; s < 4; ++s) {
             auto& c = cache[s];
             const size_t SM = size_t(nSteps) * nm;
-            c.f.resize(SM); c.pb.resize(SM); c.pp.resize(SM); c.ps.resize(SM);
+            c.f.resize(SM); c.pb.resize(SM); c.pp.resize(SM); c.ps.resize(SM); c.pq.resize(SM);
             const std::string ax = surfaceKey(s);
             table.stepFreqs(ax, c.f.data());
             table.stepValues(ax, Positions::bowX, Positions::bowY, c.pb.data());
             table.stepValues(ax, Positions::pickupX, Positions::pickupY, c.pp.data());
             table.stepValues(ax, Positions::strikeX, Positions::strikeY, c.ps.data());
+            table.stepValues(ax, Positions::bowPickupX, Positions::bowPickupY, c.pq.data());
         }
     }
 
@@ -148,7 +152,8 @@ public:
         v->age = 0;
         if (v->exciter == int(Exciter::Mallet)) {
             // 接触時間 tau のハン窓の力。力積は硬さによらず一定 (接触 1.2ms・ピーク 1 と同じ)
-            const double tau = 0.004 * std::pow(0.3 / 4.0, double(params.hardness));
+            // tau は C4 での値を音程に反比例させる (板を相似に縮めたのと同じ。音域で音色と音量が揃う)
+            const double tau = 0.004 * std::pow(0.3 / 4.0, double(params.hardness)) / v->ratio;
             v->pulseLen = std::max(2, int(tau * sr));
             v->pulsePos = 0;
             v->pulsePeak = float(velocity * 0.0012 / tau);
@@ -241,7 +246,7 @@ private:
         float level = 0, gain = 1;
         int bowModeIndex() const { return target == kBowModes[0] ? 0 : target == kBowModes[1] ? 1 : 2; }
     };
-    struct AxisCache { std::vector<float> f, pb, pp, ps; };
+    struct AxisCache { std::vector<float> f, pb, pp, ps, pq; };  // pq: 弓・フィードバックの収音点
     struct BowPoint { float fb = 0.35f, vb = 0.15f; };
 
     const ShapeTable* tab = nullptr;
@@ -333,6 +338,7 @@ private:
         tab->stepOf(kCur, i, tt);
         const float t = float(tt), u = 1.f - t;
         const size_t o0 = size_t(i) * nm, o1 = o0 + nm;
+        const auto& cp = v.exciter == int(Exciter::Mallet) ? c.pp : c.pq;
         float w[kMaxModes], sig[kMaxModes], pb[kMaxModes], pp[kMaxModes], ps[kMaxModes];
         const float fmax = float(0.3 * sr);  // これより高いモードは鳴らさない (半陰的オイラーの安定条件 ωdt<2 に余裕を持たせる)
         for (int m = 0; m < nm; ++m) {
@@ -341,7 +347,7 @@ private:
                 w[m] = 6.2831853f * f;
                 sig[m] = (1.2f + 1.75e-6f * f * f) / params.decay;
                 pb[m] = u * c.pb[o0 + m] + t * c.pb[o1 + m];
-                pp[m] = u * c.pp[o0 + m] + t * c.pp[o1 + m];
+                pp[m] = u * cp[o0 + m] + t * cp[o1 + m];
                 ps[m] = u * c.ps[o0 + m] + t * c.ps[o1 + m];
             } else {
                 // 消す: σdt=1 で (1-σdt)/(1+σdt)=0、ω=0 で状態は次のサンプルで 0 になる
