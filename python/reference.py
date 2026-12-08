@@ -10,6 +10,7 @@
 
 出力 (../data/reference/, git 管理外。数十秒で作り直せる):
   reference.json   各ケースの条件・ファイル名・要約
+  manifest.txt     C++ 用の目録 (1行1ケース: 名前 軸 k種別 a b n 形状ブロック数 制御ブロック数 target PI)
   <case>_in.bin    float64 LE: W[nb][nm], SIG[nb][nm], PHB[nb][nm], PHP[nb][nm], PHS[nb][nm],
                    Fb[n], vb[n], Fm[n], seed[nm]
   <case>_out.bin   float64 LE: out[n] (収音点の速度, 内部サンプルレート), E[nc][nm] (制御ブロック末のモードエネルギー)
@@ -197,16 +198,21 @@ def classify(E, last=10):
     return i, (e[i] / tot if tot > 0 else 0.0), tot
 
 
+# k の指定: ("const", k) または ("ramp", t0, t1) (t0〜t1 秒で 0→1)
 CASES = {
-    "bow_flat": dict(axis="dome", k=lambda t: 0.0, dur=2.0, Fb_level=2.6, vb_level=0.2,
+    "bow_flat": dict(axis="dome", k=("const", 0.0), dur=2.0, Fb_level=2.6, vb_level=0.2,
                      target=7, seed_amp=0.05),
-    "bow_pi": dict(axis="dome", k=lambda t: 0.0, dur=2.0, Fb_level=4.0, vb_level=0.17,
+    "bow_pi": dict(axis="dome", k=("const", 0.0), dur=2.0, Fb_level=4.0, vb_level=0.17,
                    target=7, seed_amp=0.05, pi=True),
-    "mallet_flat": dict(axis="dome", k=lambda t: 0.0, dur=2.0, mallet={}),
-    "mallet_morph": dict(axis="dome", k=morph_k(0.2, 1.8), dur=2.0, mallet={}),
-    "bow_morph": dict(axis="dome", k=morph_k(1.0, 3.0), dur=4.0, Fb_level=4.0, vb_level=0.17,
+    "mallet_flat": dict(axis="dome", k=("const", 0.0), dur=2.0, mallet={}),
+    "mallet_morph": dict(axis="dome", k=("ramp", 0.2, 1.8), dur=2.0, mallet={}),
+    "bow_morph": dict(axis="dome", k=("ramp", 1.0, 3.0), dur=4.0, Fb_level=4.0, vb_level=0.17,
                       target=7, seed_amp=0.05, pi=True),
 }
+
+
+def k_function(spec):
+    return (lambda t: spec[1]) if spec[0] == "const" else morph_k(spec[1], spec[2])
 
 
 def main():
@@ -216,9 +222,11 @@ def main():
                    pi=dict(setpoint=0.1, kp=0.5, ki=4.0, m_min=0.5, m_max=2.0),
                    bow=BOW.tolist(), pickup=PICKUP.tolist(), strike=STRIKE.tolist(),
                    n_modes=tab.M, cases={})
+    # C++ 用の簡易な目録: 名前 軸 k種別 a b n 形状ブロック数 制御ブロック数 target PI
+    manifest = []
     for name, c in CASES.items():
         kw = {k: v for k, v in c.items() if k not in ("axis", "k")}
-        inputs, out, E = run_case(tab, c["axis"], c["k"], **kw)
+        inputs, out, E = run_case(tab, c["axis"], k_function(c["k"]), **kw)
         np.concatenate([inputs[k].ravel() for k in ("W", "SIG", "PHB", "PHP", "PHS", "Fb", "vb", "Fm", "seed")]
                        ).astype("<f8").tofile(os.path.join(OUT, f"{name}_in.bin"))
         np.concatenate([out, E.ravel()]).astype("<f8").tofile(os.path.join(OUT, f"{name}_out.bin"))
@@ -230,6 +238,10 @@ def main():
             dominant_mode=i, dominant_f_end=round(float(f_end[i]), 1), dominant_frac=round(float(frac), 3),
             rms_last_0_1s=float(np.sqrt(np.mean(out[-int(0.1 * SRS):] ** 2))))
         print(name, summary["cases"][name])
+        ks = c["k"] + (0.0,) * (3 - len(c["k"]))
+        manifest.append(f"{name} {c['axis']} {ks[0]} {ks[1]} {ks[2]} {len(out)} {len(inputs['W'])} {len(E)}"
+                        f" {kw.get('target', -1)} {int(kw.get('pi', False))}")
+    open(os.path.join(OUT, "manifest.txt"), "w").write("\n".join(manifest) + "\n")
     json.dump(summary, open(os.path.join(OUT, "reference.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
 
