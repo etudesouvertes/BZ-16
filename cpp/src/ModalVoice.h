@@ -4,6 +4,9 @@
 // 各モード: q'' + 2σ q' + ω² q = φ_b F_bow + φ_s F_mallet  (半陰的オイラー)
 // 形状パラメータ (ω, σ, φ) は setShape でブロックごとに差し替える。モードの状態 (q, v) は保つ。
 #pragma once
+#ifdef _MSC_VER
+#pragma warning(disable : 4324)  // alignas によるパディングは意図どおり
+#endif
 #include <algorithm>
 #include <cmath>
 #include <limits>

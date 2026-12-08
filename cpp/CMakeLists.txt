@@ -10,3 +10,4 @@ endif()
 
 add_executable(refcheck tools/refcheck.cpp)
 add_executable(bench tools/bench.cpp)
+add_executable(render tools/render.cpp)

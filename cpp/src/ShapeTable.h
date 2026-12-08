@@ -20,9 +20,23 @@ public:
     int nModes = 0, nSteps = 0, nx = 0, ny = 0;
     double x0 = 0, y0 = 0, dx = 0, flatF0 = 0, scale = 1;
 
+    // ディレクトリから読む (ツール用)
     void load(const std::string& dir, const std::vector<std::string>& axes, double baseF = 261.63)
     {
-        const std::string json = readText(dir + "/tables.json");
+        parseHeader(readText(dir + "/tables.json"), baseF);
+        for (const auto& name : axes) {
+            std::ifstream f(dir + "/" + name + ".bin", std::ios::binary);
+            if (!f) throw std::runtime_error("cannot open " + name + ".bin");
+            std::vector<float> raw(axisFloats());
+            f.read(reinterpret_cast<char*>(raw.data()), std::streamsize(raw.size() * sizeof(float)));
+            if (!f) throw std::runtime_error("short read " + name + ".bin");
+            addAxis(name, raw.data(), raw.size() * sizeof(float));
+        }
+    }
+
+    // メモリから読む (プラグインに埋め込んだデータ用)。先に parseHeader、次に軸ごとに addAxis
+    void parseHeader(const std::string& json, double baseF = 261.63)
+    {
         nModes = int(number(json, "n_modes"));
         if (nModes > kMaxTableModes) throw std::runtime_error("too many modes");
         nSteps = int(number(json, "n_steps"));
@@ -30,19 +44,22 @@ public:
         nx = int(number(json, "nx")); ny = int(number(json, "ny"));
         flatF0 = number(json, "flat_f0");
         scale = baseF / flatF0;
-        const size_t S = nSteps, M = nModes, G = size_t(nx) * ny;
-        for (const auto& name : axes) {
-            std::ifstream f(dir + "/" + name + ".bin", std::ios::binary);
-            if (!f) throw std::runtime_error("cannot open " + name + ".bin");
-            std::vector<float> raw((2 + G) * S * M);
-            f.read(reinterpret_cast<char*>(raw.data()), std::streamsize(raw.size() * sizeof(float)));
-            if (!f) throw std::runtime_error("short read " + name + ".bin");
-            Axis ax;
-            ax.freqs.assign(raw.begin(), raw.begin() + S * M);
-            ax.values.assign(raw.begin() + 2 * S * M, raw.end());
-            data[name] = std::move(ax);
-        }
     }
+
+    size_t axisFloats() const { return (2 + size_t(nx) * ny) * size_t(nSteps) * nModes; }
+
+    void addAxis(const std::string& name, const void* bytes, size_t numBytes)
+    {
+        if (numBytes != axisFloats() * sizeof(float)) throw std::runtime_error("size mismatch " + name);
+        const float* raw = static_cast<const float*>(bytes);
+        const size_t SM = size_t(nSteps) * nModes;
+        Axis ax;
+        ax.freqs.assign(raw, raw + SM);
+        ax.values.assign(raw + 2 * SM, raw + axisFloats());
+        data[name] = std::move(ax);
+    }
+
+    bool hasAxis(const std::string& name) const { return data.count(name) != 0; }
 
     // k ∈ [0,1] での周波数 (Hz、C4 合わせの倍率込み)
     template <typename T>

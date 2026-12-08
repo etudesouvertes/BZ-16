@@ -1,0 +1,67 @@
+cmake_minimum_required(VERSION 3.22)
+project(BZ16 VERSION 0.1.0)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+add_subdirectory(external/JUCE)
+
+juce_add_plugin(BZ16
+    COMPANY_NAME "Etudes ouvertes" # DAW が化けないよう、アクセントなしの英字（AD-6 と同じ）
+    BUNDLE_ID "com.etudesouvertes.BZ16"
+    PLUGIN_MANUFACTURER_CODE Tyos # Études ouvertes の作品で共通
+    PLUGIN_CODE Bz16
+    FORMATS VST3 Standalone
+    PRODUCT_NAME "BZ-16" # DAW では「BZ-16 (Etudes ouvertes)」と出る。正式名は「Études ouvertes BZ-16」
+    IS_SYNTH TRUE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    COPY_PLUGIN_AFTER_BUILD FALSE
+    VST3_CATEGORIES Instrument Synth
+    NEEDS_WEB_BROWSER FALSE
+    NEEDS_CURL FALSE
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Icons/etudesouvertes-dark.svg"
+    ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Icons/etudesouvertes-dark.svg")
+
+# 形状テーブル（python/export_tables.py が作る data/tables）を埋め込む
+juce_add_binary_data(BZ16Tables
+    HEADER_NAME TablesData.h
+    NAMESPACE TablesData
+    SOURCES
+        data/tables/tables.json
+        data/tables/dome.bin
+        data/tables/saddle.bin
+        data/tables/gutter.bin
+        data/tables/free.bin)
+target_link_libraries(BZ16 PUBLIC BZ16Tables)
+
+target_sources(BZ16 PRIVATE plugin/Source/PluginProcessor.cpp)
+
+target_compile_definitions(BZ16
+    PUBLIC
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_VST3_CAN_REPLACE_VST2=0
+        JUCE_USE_FLAC=0
+        JUCE_USE_OGGVORBIS=0
+        JUCE_USE_OPUS=0
+        JUCE_USE_MP3AUDIOFORMAT=0
+        JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+        JUCE_USE_WEBP=0)
+
+if(MSVC)
+    target_compile_options(BZ16 PRIVATE /utf-8 /arch:AVX2)
+endif()
+
+target_link_libraries(BZ16
+    PRIVATE
+        juce::juce_audio_utils
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags)
+
+# エンジン単体の照合・速度測定ツール（cpp/）
+add_subdirectory(cpp)
