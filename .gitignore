@@ -13,3 +13,6 @@ build/
 .vs/
 *.user
 dist/
+
+# 照合用の基準データ（python/reference.py で再生成）
+data/reference/
