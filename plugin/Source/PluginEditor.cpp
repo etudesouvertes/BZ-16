@@ -40,6 +40,21 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     saveButton.setTooltip("Save all settings and the custom shape to a file");
     loadButton.setTooltip("Load settings and the custom shape from a file");
     saveButton.onClick = [this] { savePreset(); };
+    {
+        const auto& fp = p.factoryPresets();
+        for (int i = 0; i < fp.size(); ++i) factoryBox.addItem(fp[i].name, i + 1);
+        factoryBox.setTextWhenNothingSelected("Factory...");
+        factoryBox.setTooltip("Factory presets");
+        factoryBox.setWantsKeyboardFocus(false);
+        factoryBox.onChange = [this] {
+            const int id = factoryBox.getSelectedId();
+            if (id <= 0) return;
+            const auto err = proc.loadFactoryPreset(id - 1);
+            if (err.isNotEmpty()) juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "BZ-16", err);
+            keyboard.grabKeyboardFocus();
+        };
+        addAndMakeVisible(factoryBox);
+    }
     loadButton.onClick = [this] { loadPreset(); };
 
     for (auto* b : {&octDown, &octUp}) {
@@ -127,7 +142,10 @@ void BZ16Editor::loadPreset()
                              const auto f = fc.getResult();
                              if (!f.existsAsFile()) return;
                              const auto err = proc.loadPreset(f);
-                             if (err.isEmpty()) rememberPresetFolder(f);
+                             if (err.isEmpty()) {
+                                 rememberPresetFolder(f);
+                                 factoryBox.setSelectedId(0, juce::dontSendNotification);  // ファイルから読んだので工場の名前は消す
+                             }
                              if (err.isNotEmpty())
                                  juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "BZ-16", err);
                              keyboard.grabKeyboardFocus();
@@ -165,6 +183,8 @@ void BZ16Editor::resized()
         loadButton.setBounds(top.removeFromRight(80));
         top.removeFromRight(6);
         saveButton.setBounds(top.removeFromRight(80));
+        top.removeFromRight(6);
+        factoryBox.setBounds(top.removeFromRight(240));
     }
     auto choiceRow = r.removeFromTop(52);
     const int cw = choiceRow.getWidth() / 3;

@@ -39,6 +39,14 @@ juce_add_binary_data(BZ16Tables
         data/mesh/mesh.bin)
 target_link_libraries(BZ16 PUBLIC BZ16Tables)
 
+# 工場出荷のプリセット (python/make_factory_presets.py が作る presets/factory/NN Name.json)
+file(GLOB BZ16_FACTORY_PRESETS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/presets/factory/*.json)
+juce_add_binary_data(BZ16Presets
+    HEADER_NAME FactoryPresets.h
+    NAMESPACE FactoryPresets
+    SOURCES ${BZ16_FACTORY_PRESETS})
+target_link_libraries(BZ16 PUBLIC BZ16Presets)
+
 target_sources(BZ16 PRIVATE plugin/Source/PluginProcessor.cpp plugin/Source/PluginEditor.cpp plugin/Source/ShapeView.cpp)
 
 # 描いた形の有限要素法 (ステップ5): Eigen (MPL2 の部分のみ)、Spectra (MPL2)、CDT (MPL2、中の predicates.h は BSD-3)

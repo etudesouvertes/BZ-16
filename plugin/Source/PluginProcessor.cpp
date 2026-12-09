@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "CustomShape.h"
 #include "TablesData.h"
+#include "FactoryPresets.h"
 #include "PluginEditor.h"
 
 namespace {
@@ -28,6 +29,35 @@ BZ16Processor::BZ16Processor()
     const char* flat = TablesData::getNamedResource("dome_bin", flatSize);
     const char* mesh = TablesData::getNamedResource("mesh_bin", meshSize);
     builder = std::make_unique<bz16::CustomBuilder>(engine, tablesJson, flat, size_t(flatSize), mesh, size_t(meshSize));
+
+    // 工場出荷のプリセット: ファイル名 "NN Name.json" の順に並べ、名前は "Name"
+    for (int i = 0; i < FactoryPresets::namedResourceListSize; ++i) {
+        const char* data = FactoryPresets::getNamedResource(FactoryPresets::namedResourceList[i], size);
+        const juce::String file = FactoryPresets::originalFilenames[i];
+        factory.add({file.upToLastOccurrenceOf(".", false, false), juce::String::fromUTF8(data, size)});
+    }
+    std::sort(factory.begin(), factory.end(), [](const FactoryPreset& a, const FactoryPreset& b) { return a.name < b.name; });
+    for (auto& f : factory) f.name = f.name.fromFirstOccurrenceOf(" ", false, false);
+}
+
+void BZ16Processor::setCurrentProgram(int i)
+{
+    if (i == currentProgram || !juce::isPositiveAndBelow(i, factory.size())) return;
+    // ホストによっては音を作るスレッドから呼ぶので、読み込みは画面のスレッドで行う
+    if (juce::MessageManager::getInstance()->isThisTheMessageThread()) loadFactoryPreset(i);
+    else {
+        currentProgram = i;
+        juce::MessageManager::callAsync([this, i, alive = std::weak_ptr<bool>(aliveToken)] {
+            if (alive.lock()) loadFactoryPreset(i);
+        });
+    }
+}
+
+juce::String BZ16Processor::loadFactoryPreset(int i)
+{
+    if (!juce::isPositiveAndBelow(i, factory.size())) return "No such preset";
+    currentProgram = i;
+    return loadPresetText(factory[i].json, factory[i].name);
 }
 
 BZ16Processor::~BZ16Processor()
@@ -196,10 +226,12 @@ juce::String BZ16Processor::savePreset(const juce::File& f) const
     return {};
 }
 
-juce::String BZ16Processor::loadPreset(const juce::File& f)
+juce::String BZ16Processor::loadPreset(const juce::File& f) { return loadPresetText(f.loadFileAsString(), f.getFileName()); }
+
+juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce::String& source)
 {
-    const auto v = juce::JSON::parse(f.loadFileAsString());
-    if (v.getProperty("format", {}).toString() != "BZ-16 preset") return "Not a BZ-16 preset: " + f.getFileName();
+    const auto v = juce::JSON::parse(text);
+    if (v.getProperty("format", {}).toString() != "BZ-16 preset") return "Not a BZ-16 preset: " + source;
     const auto params = v.getProperty("params", {});
     for (auto* p : getParameters()) {
         auto* rp = dynamic_cast<juce::RangedAudioParameter*>(p);

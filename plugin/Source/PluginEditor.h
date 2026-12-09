@@ -34,6 +34,7 @@ private:
     std::array<Knob, 6> knobs;
     juce::TextButton octDown {"Oct -"}, octUp {"Oct +"};
     juce::TextButton saveButton {"Save..."}, loadButton {"Load..."};
+    juce::ComboBox factoryBox;  // 工場出荷のプリセット
     std::unique_ptr<juce::FileChooser> chooser;
     void savePreset();
     void loadPreset();

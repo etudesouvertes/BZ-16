@@ -24,10 +24,11 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 10.0; }
 
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram(int) override {}
-    const juce::String getProgramName(int) override { return {}; }
+    // DAW のプログラム一覧 = 工場出荷のプリセット
+    int getNumPrograms() override { return juce::jmax(1, factory.size()); }
+    int getCurrentProgram() override { return currentProgram; }
+    void setCurrentProgram(int i) override;  // 今と同じ番号なら何もしない (ホストが起動時に 0 を送っても状態を上書きしない)
+    const juce::String getProgramName(int i) override { return juce::isPositiveAndBelow(i, factory.size()) ? factory[i].name : juce::String(); }
     void changeProgramName(int, const juce::String&) override {}
 
     void getStateInformation(juce::MemoryBlock& destData) override;
@@ -48,6 +49,9 @@ public:
     // 設定ファイル (JSON): 全パラメーターと描いた形の高さ。失敗したら理由を返す (成功は空)
     juce::String savePreset(const juce::File& f) const;
     juce::String loadPreset(const juce::File& f);
+    juce::String loadFactoryPreset(int i);  // 同じ番号でも読み直す (画面から選んだとき)
+    struct FactoryPreset { juce::String name, json; };
+    const juce::Array<FactoryPreset>& factoryPresets() const { return factory; }
     static juce::File presetFolder();  // 書類/Etudes ouvertes/BZ-16/Presets
 
 private:
@@ -57,6 +61,10 @@ private:
     std::string tablesJson;
     std::unique_ptr<bz16::CustomBuilder> builder;
     std::vector<float> mono;
+    juce::Array<FactoryPreset> factory;
+    int currentProgram = 0;
+    std::shared_ptr<bool> aliveToken = std::make_shared<bool>(true);  // 後で呼ばれる処理が、消えた後の this を使わないため
+    juce::String loadPresetText(const juce::String& text, const juce::String& source);
     juce::SmoothedValue<float> volume;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BZ16Processor)
