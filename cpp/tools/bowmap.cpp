@@ -5,6 +5,7 @@
 // (周波数・減衰を r 倍、弓圧を r 倍にすると、運動方程式は時間軸の伸縮だけの違いになるため)。
 // 使い方: bowmap <data ディレクトリ> <出力ファイル>
 #include "../../plugin/Source/Engine.h"
+#include "../src/BowSearch.h"
 #include <atomic>
 #include <cstdio>
 #include <fstream>
@@ -13,62 +14,23 @@
 
 using namespace bz16;
 
-constexpr double SRS = 88200.0;
-constexpr int SHAPE_BLOCK = 32;
-constexpr double DUR = 2.5;
-constexpr double TARGET_HZ = 261.63;
+using namespace bz16::bow;
 
-const double FB[] = {0.25, 0.35, 0.5, 0.7, 1.0, 1.4, 2.0, 2.8, 4.0, 5.6, 8.0};   // C4 に移調した板での弓圧
-const double VB[] = {0.05, 0.075, 0.1, 0.15, 0.2, 0.3, 0.4};
+const double* const FB = kFB;
+const double* const VB = kVB;
 const double RAMP[] = {0.1, 0.3};
 const double KS[] = {0.0, 0.25, 0.5, 0.75, 1.0};
-constexpr int NFB = sizeof(FB) / sizeof(FB[0]), NVB = sizeof(VB) / sizeof(VB[0]);
-
-struct Shape { std::vector<float> w, sig, pb, pp, ps; };
+constexpr int NFB = kNFB, NVB = kNVB;
+const Place PLACE {Positions::bowX, Positions::bowY, Positions::pickupX, Positions::pickupY, Positions::strikeX, Positions::strikeY};
 
 static Shape makeShape(const ShapeTable& tab, const std::string& axis, double k, int target, double& ratio, double noteRatio)
 {
-    const int nm = tab.nModes;
-    std::vector<double> f(nm), pb(nm), pp(nm), ps(nm);
-    tab.freqs(axis, k, f.data());
-    tab.values(axis, k, Positions::bowX, Positions::bowY, pb.data());
-    tab.values(axis, k, Positions::pickupX, Positions::pickupY, pp.data());
-    tab.values(axis, k, Positions::strikeX, Positions::strikeY, ps.data());
-    ratio = TARGET_HZ * noteRatio / f[target];
-    Shape s;
-    for (int m = 0; m < nm; ++m) {
-        const double fm = f[m] * ratio;
-        const bool ok = fm < 0.3 * SRS;
-        s.w.push_back(ok ? float(2 * 3.141592653589793 * fm) : 0.f);
-        s.sig.push_back(ok ? float(1.2 + 1.75e-6 * fm * fm) : float(SRS));
-        s.pb.push_back(ok ? float(pb[m]) : 0.f);
-        s.pp.push_back(ok ? float(pp[m]) : 0.f);
-        s.ps.push_back(ok ? float(ps[m]) : 0.f);
-    }
-    return s;
+    return bz16::bow::makeShape(tab, axis, k, target, PLACE, noteRatio, &ratio);
 }
 
-// 1回分: 成功なら true。amp に最後の振幅 (狙ったモード) を返す
-static bool simulate(const Shape& s, int nm, int target, double Fb, double vb, double ramp, float& amp)
+static bool simulate(const Shape& s, int, int target, double Fb, double vb, double ramp, float& amp)
 {
-    ModalVoice<float> v;
-    v.prepare(nm, SRS);
-    v.setShape(s.w.data(), s.sig.data(), s.pb.data(), s.pp.data(), s.ps.data());
-    v.v[target] = 0.05f;
-    const int n = int(DUR * SRS), nr = int(ramp * SRS);
-    std::vector<double> e(nm, 0.0);
-    const int last = int(0.1 * SRS);
-    for (int t = 0; t < n; ++t) {
-        const float vbt = float(t < nr ? vb * t / nr : vb);
-        v.tick(float(Fb), vbt, 0.f);
-        if (t >= n - last && (t % 64) == 0)
-            for (int i = 0; i < nm; ++i) e[i] += v.modeEnergy(i);
-    }
-    double tot = 0; int best = 0;
-    for (int i = 0; i < nm; ++i) { tot += e[i]; if (e[i] > e[best]) best = i; }
-    amp = float(std::sqrt(2 * e[target] / (last / 64)));
-    // 種まきの初速度 (0.05) の名残だけで鳴っているものを除くため、振幅 0.01 以上を条件にする
-    return amp > 0.01f && best == target && e[best] / tot > 0.8;
+    return bz16::bow::simulate(s, target, Fb, vb, ramp, amp);
 }
 
 int main(int argc, char** argv)
