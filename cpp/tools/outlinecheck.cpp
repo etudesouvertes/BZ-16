@@ -77,6 +77,23 @@ int main(int argc, char** argv)
     struct Named { const char* name; CustomOutline o; };
     const Named outlines[] = {{"今の輪郭", standardOutline()}, {"円", ring(ones)}, {"細長い楕円", ring(ones, 3.0)},
                               {"ピーナッツ", ring(pea, 2.0)}, {"しずく", ring(tear)}};
+    // 画面の初期値に加えた輪郭 (ShapeView.cpp と同じ点)
+    const double s3 = std::sqrt(3.0) / 2, c45 = std::sqrt(0.5);
+    auto pts = [](std::initializer_list<std::pair<double, double>> l) {
+        CustomOutline o {};
+        size_t i = 0;
+        for (const auto& [x, y] : l) { o[i++] = x; o[i++] = y; }
+        return o;
+    };
+    const double quad[8] = {1, 0.5, 1, 0.5, 1, 0.5, 1, 0.5};
+    const Named extra[] = {
+        {"楕円", ring(ones, 1.5)},
+        {"角丸長方形", pts({{1.5, 0}, {1.4, 0.92}, {0, 1}, {-1.4, 0.92}, {-1.5, 0}, {-1.4, -0.92}, {0, -1}, {1.4, -0.92}})},
+        {"角丸三角形", pts({{0, 1}, {-s3 / 2, 0.25}, {-s3, -0.5}, {-s3 / 2, -0.5}, {0, -0.5}, {s3 / 2, -0.5}, {s3, -0.5}, {s3 / 2, 0.25}})},
+        {"四つ葉", ring(quad)},
+        {"半月", pts({{1, 0}, {c45, c45}, {0, 1}, {-c45, c45}, {-1, 0}, {-0.5, 0}, {0, 0}, {0.5, 0}})},
+    };
+    const bool extraOnly = std::getenv("BZ_EXTRA_ONLY") != nullptr;
     const CustomHeights flatH {};
     const CustomHeights dome {0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0};
 
@@ -99,7 +116,10 @@ int main(int argc, char** argv)
         return y;
     };
 
-    for (const auto& o : outlines)
+    std::vector<Named> list;
+    if (extraOnly) list.assign(std::begin(extra), std::end(extra));
+    else list.assign(std::begin(outlines), std::end(outlines));
+    for (const auto& o : list)
         for (int hv = 0; hv < 2; ++hv) {
             builder.request(hv ? dome : flatH, o.o);
             std::this_thread::sleep_for(std::chrono::milliseconds(50));

@@ -29,7 +29,15 @@ const HeightPattern kHeightPatterns[] = {
     {"Free", {0, 1, -1, 0, 1, -1, 1, -1, -1, 1, -0.5, 1, 0, -1, 1, 0.5}},
 };
 
-// 輪郭の型 (synth.SHAPES のうちアンカー8点のもの。ring(radii, aspect))
+// 輪郭の初期値。ring(radii, aspect) は synth.ring と同じ (45度ごとの半径)、points はアンカー点を直接並べる (反時計回り)
+bz16::CustomOutline points(std::initializer_list<std::pair<double, double>> pts)
+{
+    bz16::CustomOutline o {};
+    size_t i = 0;
+    for (const auto& [x, y] : pts) { o[i++] = x; o[i++] = y; }
+    return o;
+}
+
 bz16::CustomOutline ring(std::array<double, 8> r, double aspect = 1.0)
 {
     bz16::CustomOutline o {};
@@ -44,12 +52,20 @@ bz16::CustomOutline ring(std::array<double, 8> r, double aspect = 1.0)
 struct OutlinePattern { const char* name; bz16::CustomOutline o; };
 const std::vector<OutlinePattern>& outlinePatterns()
 {
+    const double s3 = std::sqrt(3.0) / 2, c45 = std::sqrt(0.5);
     static const std::vector<OutlinePattern> v = {
-        {"Standard", bz16::standardOutline()},
+        {"Rounded square", bz16::standardOutline()},
         {"Circle", ring({1, 1, 1, 1, 1, 1, 1, 1})},
+        {"Ellipse", ring({1, 1, 1, 1, 1, 1, 1, 1}, 1.5)},
         {"Bar", ring({1, 1, 1, 1, 1, 1, 1, 1}, 3.0)},
+        {"Rounded rectangle", points({{1.5, 0}, {1.4, 0.92}, {0, 1}, {-1.4, 0.92}, {-1.5, 0}, {-1.4, -0.92}, {0, -1}, {1.4, -0.92}})},
+        // 角丸の三角形: 3つの角と、辺の上の点 (辺をまっすぐ保つ)
+        {"Rounded triangle", points({{0, 1}, {-s3 / 2, 0.25}, {-s3, -0.5}, {-s3 / 2, -0.5}, {0, -0.5}, {s3 / 2, -0.5}, {s3, -0.5}, {s3 / 2, 0.25}})},
         {"Peanut", ring({1, 1, 0.25, 1, 1, 1, 0.25, 1}, 2.0)},
         {"Drop", ring({1.5, 1.2, 0.8, 0.55, 0.45, 0.55, 0.8, 1.2})},
+        {"Clover", ring({1, 0.5, 1, 0.5, 1, 0.5, 1, 0.5})},
+        // 半月: 上は半円、下はまっすぐ
+        {"Half moon", points({{1, 0}, {c45, c45}, {0, 1}, {-c45, c45}, {-1, 0}, {-0.5, 0}, {0, 0}, {0.5, 0}})},
     };
     return v;
 }
@@ -83,26 +99,27 @@ ShapeView::ShapeView(BZ16Processor& p) : proc(p)
     heightTab.onClick = [this] { setMode(Mode::Height); };
     outlineTab.onClick = [this] { setMode(Mode::Outline); };
 
-    for (const auto& pt : kHeightPatterns) {
-        auto* b = heightPresets.add(new juce::TextButton(pt.name));
+    int id = 1;
+    for (const auto& pt : kHeightPatterns) heightPreset.addItem(pt.name, id++);
+    id = 1;
+    for (const auto& pt : outlinePatterns()) outlinePreset.addItem(pt.name, id++);
+    for (auto* b : {&heightPreset, &outlinePreset}) {
+        b->setTextWhenNothingSelected("Preset...");
         b->setWantsKeyboardFocus(false);
-        const auto heights = pt.h;
-        b->onClick = [this, heights] {
-            selectCustomSurface();
-            setShape(heights, o, true);
-        };
-        addChildComponent(b);
+        addChildComponent(*b);
     }
-    for (const auto& pt : outlinePatterns()) {
-        auto* b = outlinePresets.add(new juce::TextButton(pt.name));
-        b->setWantsKeyboardFocus(false);
-        const auto ol = pt.o;
-        b->onClick = [this, ol] {
-            selectCustomSurface();
-            setShape(h, ol, true);
-        };
-        addChildComponent(b);
-    }
+    heightPreset.onChange = [this] {
+        const int i = heightPreset.getSelectedId() - 1;
+        if (i < 0 || kHeightPatterns[i].h == h) return;
+        selectCustomSurface();
+        setShape(kHeightPatterns[i].h, o, true);
+    };
+    outlinePreset.onChange = [this] {
+        const int i = outlinePreset.getSelectedId() - 1;
+        if (i < 0 || outlinePatterns()[size_t(i)].o == o) return;
+        selectCustomSurface();
+        setShape(h, outlinePatterns()[size_t(i)].o, true);
+    };
     hint.setFont(juce::FontOptions(11.f));
     hint.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.5f));
     hint.setJustificationType(juce::Justification::topLeft);
@@ -111,6 +128,7 @@ ShapeView::ShapeView(BZ16Processor& p) : proc(p)
     h = proc.getCustomHeights();
     o = proc.getCustomOutline();
     status = proc.customStatus();
+    syncPresetBoxes();
     setMode(Mode::Height);
     setWantsKeyboardFocus(false);
     setMouseClickGrabsKeyboardFocus(false);
@@ -124,8 +142,8 @@ void ShapeView::setMode(Mode m)
     mode = m;
     heightTab.setToggleState(m == Mode::Height, juce::dontSendNotification);
     outlineTab.setToggleState(m == Mode::Outline, juce::dontSendNotification);
-    for (auto* b : heightPresets) b->setVisible(m == Mode::Height);
-    for (auto* b : outlinePresets) b->setVisible(m == Mode::Outline);
+    heightPreset.setVisible(m == Mode::Height);
+    outlinePreset.setVisible(m == Mode::Outline);
     hint.setText(m == Mode::Height
                      ? "Drag a point up/down (Shift: fine), double-click: 0. Heights are relative: the total rise is always 15 mm."
                      : "Drag a point to change the outline. The plate area is always the same (0.06 m2); bow modes are chosen per outline.",
@@ -343,17 +361,9 @@ void ShapeView::resized()
     outlineTab.setBounds(top.removeFromRight(64).reduced(0, 1));
     top.removeFromRight(4);
     heightTab.setBounds(top.removeFromRight(64).reduced(0, 1));
-    auto buttons = r.removeFromBottom(24);
-    {
-        auto b2 = buttons;
-        const int bw = b2.getWidth() / heightPresets.size();
-        for (auto* b : heightPresets) b->setBounds(b2.removeFromLeft(bw).reduced(2, 0));
-    }
-    {
-        auto b2 = buttons;
-        const int bw = b2.getWidth() / outlinePresets.size();
-        for (auto* b : outlinePresets) b->setBounds(b2.removeFromLeft(bw).reduced(2, 0));
-    }
+    auto buttons = r.removeFromBottom(26);
+    heightPreset.setBounds(buttons.reduced(2, 0));
+    outlinePreset.setBounds(buttons.reduced(2, 0));
     r.removeFromBottom(4);
     hint.setBounds(r.removeFromBottom(30));
     r.removeFromBottom(46);  // 状態の表示
@@ -429,11 +439,30 @@ void ShapeView::mouseDoubleClick(const juce::MouseEvent& e)
     setShape(next, o, false);
 }
 
+void ShapeView::syncPresetBoxes()
+{
+    int hi = 0, oi = 0;
+    for (int i = 0; i < int(std::size(kHeightPatterns)); ++i) {
+        bool same = true;
+        for (size_t k = 0; k < 16; ++k) same = same && std::abs(kHeightPatterns[i].h[k] - h[k]) < 1e-3;  // 保存は丸めた値
+        if (same) hi = i + 1;
+    }
+    for (size_t i = 0; i < outlinePatterns().size(); ++i) {
+        const auto& q = outlinePatterns()[i].o;
+        bool same = true;
+        for (size_t k = 0; k < 16; ++k) same = same && std::abs(q[k] - o[k]) < 1e-4;  // 保存は丸めた値
+        if (same) oi = int(i) + 1;
+    }
+    heightPreset.setSelectedId(hi, juce::dontSendNotification);
+    outlinePreset.setSelectedId(oi, juce::dontSendNotification);
+}
+
 void ShapeView::setShape(const Heights& nh, const Outline& no, bool commitNow)
 {
     h = nh;
     o = no;
     rebuildGeometry(false);
+    syncPresetBoxes();
     if (commitNow) {
         pendingCommit = false;
         proc.setCustomShape(h, o);
@@ -470,6 +499,7 @@ void ShapeView::timerCallback()
             h = sh;
             o = so;
             rebuildGeometry(false);
+            syncPresetBoxes();
             repaint();
         }
     }

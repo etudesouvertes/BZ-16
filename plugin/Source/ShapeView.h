@@ -60,7 +60,8 @@ private:
     bz16::CustomStatus status;
 
     juce::TextButton heightTab {"Height"}, outlineTab {"Outline"};
-    juce::OwnedArray<juce::TextButton> heightPresets, outlinePresets;
+    juce::ComboBox heightPreset, outlinePreset;  // 形の初期値 (選ぶとその形になり、計算する)
+    void syncPresetBoxes();                      // 今の形がどれかの初期値と同じなら、その名前を出す
     juce::Label hint;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ShapeView)
