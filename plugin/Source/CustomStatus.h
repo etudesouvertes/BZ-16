@@ -33,6 +33,7 @@ struct CustomStatus {
     float progress = 0.f;                  // 0〜1
     bool ready = false;                    // 1つでも計算が終わった形がある
     bool bowable[3] = {true, true, true};  // Low・Mid・High が全部の変形量で鳴るか
+    int targets[3] = {1, 7, 11};           // Low・Mid・High で鳴らすモードの番号 (輪郭を変えると変わる)
     CustomHeights heights {};              // いま鳴っている (渡した) 形
     CustomOutline outline = standardOutline();  // いま鳴っている輪郭
     double seconds = 0;                    // 直近の計算時間

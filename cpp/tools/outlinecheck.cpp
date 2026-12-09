@@ -105,8 +105,8 @@ int main(int argc, char** argv)
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
             while (builder.status().busy) std::this_thread::sleep_for(std::chrono::milliseconds(20));
             const auto st = builder.status();
-            std::printf("%-12s %-4s %5.1f 秒  地図: Low %d Mid %d High %d  ", o.name, hv ? "ドーム" : "平ら", st.seconds, st.bowable[0], st.bowable[1],
-                        st.bowable[2]);
+            std::printf("%-12s %-4s %5.1f 秒  モード %2d/%2d/%2d  地図: Low %d Mid %d High %d  ", o.name, hv ? "ドーム" : "平ら", st.seconds,
+                        st.targets[0], st.targets[1], st.targets[2], st.bowable[0], st.bowable[1], st.bowable[2]);
             // マレット (k=0): 最低モードが C4 のはず
             {
                 const auto y = play(0, 0, 0.f, 1.0);

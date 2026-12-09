@@ -1,6 +1,8 @@
 // BZ-16: 描いた形 (Custom) を別スレッドで計算し、Engine に渡す (ステップ5-3a、輪郭は5-4b)。JUCE に依存しない。
 // 輪郭が今のもの (角の丸い正方形) なら、埋め込んだメッシュと Python の平板の表を使う。
 // 輪郭を変えたら、メッシュを作り (OutlineMesh)、平板を解き、音程の倍率・弓などの位置・k=0 の弓の地図もその輪郭で求める。
+// Low・Mid・High は、今の輪郭ではモード 1・7・11。ほかの輪郭では、平板の最低モードに対する周波数の比が今の輪郭の
+// 1・7・11番目に近い帯 (0.8〜1.25倍) の中から、平板で弓が最もよく鳴るモードを選ぶ (2026-12-09 ユーザー決定)。
 // 高さの表を有限要素法で作り (約6〜9秒)、Low・Mid・High の弓の簡易な地図を作り (約1〜3秒)、Engine の空いた枠に書いて渡す。
 // 計算中に新しい形が来たら、今の計算が終わってから最新の形だけを計算し直す。
 #pragma once
@@ -99,6 +101,9 @@ private:
         int nx = 0, ny = 0;
         double x0 = 0, y0 = 0, flatF0 = 0;
         Engine::Spots spots;
+        int targets[3] = {kBowModes[0], kBowModes[1], kBowModes[2]};  // Low・Mid・High で鳴らすモード
+        Engine::BowPoint flatBow[3];       // k=0 の動作点 (ほかの輪郭のとき)
+        bool flatBowable[3] = {true, true, true};
     } base;
 
     mutable std::mutex mx;
@@ -200,6 +205,8 @@ private:
                 mp(Positions::pickupX, Positions::pickupY, sp.pickupX, sp.pickupY);
                 mp(Positions::strikeX, Positions::strikeY, sp.strikeX, sp.strikeY);
                 mp(Positions::bowPickupX, Positions::bowPickupY, sp.bowPickupX, sp.bowPickupY);
+                setTableHeader();
+                chooseTargets();
             }
             base.valid = true;
         }
@@ -211,6 +218,56 @@ private:
             ++initDone;
         }
         setTableHeader();
+    }
+
+    // 輪郭ごとに Low・Mid・High のモードを選ぶ (平板 k=0 で弓の簡易な地図を作り、近傍の成功数が最大のもの。
+    // 同点なら比が今の輪郭に近いもの。帯の中で鳴るものがなければ、比が最も近いものにして警告を出す)
+    void chooseTargets()
+    {
+        const int M = work.nModes;
+        // 今の輪郭の比 (埋め込んだ平板の表から)
+        double ref[3];
+        for (int i = 0; i < 3; ++i) ref[i] = double(flatRaw[kBowModes[i]]) / double(flatRaw[0]);
+        const float* f = base.flatAxis.data();
+        std::vector<int> cands;
+        std::vector<int> band[3];
+        for (int i = 0; i < 3; ++i) {
+            for (int m = 1; m < M; ++m) {
+                const double r = double(f[m]) / double(f[0]);
+                if (r >= 0.8 * ref[i] && r <= 1.25 * ref[i]) band[i].push_back(m);
+            }
+            if (band[i].empty()) {  // 帯が空なら最も近いもの
+                int best = 1;
+                for (int m = 1; m < M; ++m)
+                    if (std::abs(std::log(double(f[m]) / f[0] / ref[i])) < std::abs(std::log(double(f[best]) / f[0] / ref[i]))) best = m;
+                band[i].push_back(best);
+            }
+            for (int m : band[i])
+                if (std::find(cands.begin(), cands.end(), m) == cands.end()) cands.push_back(m);
+        }
+        work.addAxis("flat", base.flatAxis.data(), base.flatAxis.size() * sizeof(float));
+        const bow::Place place {base.spots.bowX, base.spots.bowY, base.spots.pickupX, base.spots.pickupY, base.spots.strikeX, base.spots.strikeY};
+        {
+            std::lock_guard<std::mutex> lk(mx);
+            mapSims += int(cands.size()) * 22;  // 進み具合の目安 (1つあたり 18〜50 回)
+        }
+        const auto map = bow::quickMap(work, "flat", cands, place, nThreads, 0.01, &mapDone, nullptr, {0.0});
+        auto robustOf = [&](int m) { return map[size_t(std::find(cands.begin(), cands.end(), m) - cands.begin())][0]; };
+        for (int i = 0; i < 3; ++i) {
+            int best = -1;
+            double bestScore = -1e9;
+            for (int m : band[i]) {
+                if (i > 0 && (m == base.targets[0] || (i > 1 && m == base.targets[1]))) continue;  // 同じモードを2つに使わない
+                const auto p = robustOf(m);
+                const double score = p.robust * 10.0 - std::abs(std::log(double(f[m]) / f[0] / ref[i]));
+                if (score > bestScore) { bestScore = score; best = m; }
+            }
+            if (best < 0) best = band[i][0];
+            const auto p = robustOf(best);
+            base.targets[i] = best;
+            base.flatBow[i] = {float(p.fb), float(p.vb)};
+            base.flatBowable[i] = p.robust > 0;
+        }
     }
 
     static void replicateStep0(std::vector<float>& ax, int M, int S)
@@ -230,7 +287,6 @@ private:
     {
         const auto t0 = std::chrono::steady_clock::now();
         const int M = work.nModes, S = work.nSteps;
-        const std::vector<int> targets(std::begin(kBowModes), std::end(kBowModes));
         const bool flat = isFlat(h);
         initDone = 0; femDone = 0; mapDone = 0;
         const bool sameBase = base.valid && base.outline == o;
@@ -239,7 +295,7 @@ private:
             std::lock_guard<std::mutex> lk(mx);
             baseRun = !sameBase ? !standard || !flat : (!flat && !base.fem);
             // 弓の地図: 今の輪郭では k=0.25〜1 (k=0 は平板の地図)、ほかの輪郭では k=0 も
-            mapSims = flat ? (standard ? 1 : 75) : (standard ? 300 : 375);
+            mapSims = flat ? 1 : 300;  // ほかの輪郭では、モードを選ぶ分を chooseTargets で足す
         }
         prepareBase(o, !flat);
 
@@ -255,25 +311,22 @@ private:
             const auto blob = base.fem->buildAxis(h, flatF, flatV, M, kExtra, S, nThreads, &femDone);
             work.addAxis(axis, blob.data(), blob.size() * sizeof(float));
         }
-        if (base.standard) {
-            for (int mi = 0; mi < 3; ++mi)
-                for (int k = 0; k < 5; ++k) bow[mi][k] = engine.flatBowPoint(mi);
+        // k=0 (平板): 今の輪郭は平板の地図、ほかの輪郭はモードを選んだときの点。平らな形は全段が平板
+        for (int mi = 0; mi < 3; ++mi) {
+            const auto b0 = base.standard ? engine.flatBowPoint(mi) : base.flatBow[mi];
+            for (int k = 0; k < 5; ++k) bow[mi][k] = b0;
+            if (!base.standard && !base.flatBowable[mi]) bowable[mi] = false;
         }
-        if (!(flat && base.standard)) {
-            std::vector<double> ks;
-            if (!base.standard) ks.push_back(0.0);
-            if (!flat) ks.insert(ks.end(), {0.25, 0.5, 0.75, 1.0});
-            const auto map = bow::quickMap(work, axis, targets, place, nThreads, 0.01, &mapDone, nullptr, ks);
+        const std::vector<int> tg(std::begin(base.targets), std::end(base.targets));
+        if (!flat) {
+            const std::vector<double> ks {0.25, 0.5, 0.75, 1.0};
+            const auto map = bow::quickMap(work, axis, tg, place, nThreads, 0.01, &mapDone, nullptr, ks);
             for (int mi = 0; mi < 3; ++mi)
                 for (size_t j = 0; j < ks.size(); ++j) {
                     const auto& p = map[size_t(mi)][j];
-                    const int ki = int(std::lround(ks[j] * 4));
-                    bow[mi][ki] = {float(p.fb), float(p.vb)};
+                    bow[mi][j + 1] = {float(p.fb), float(p.vb)};
                     if (p.robust == 0) bowable[mi] = false;
                 }
-            if (flat)  // 平らな形は全段が平板
-                for (int mi = 0; mi < 3; ++mi)
-                    for (int k = 1; k < 5; ++k) bow[mi][k] = bow[mi][0];
         }
         // 空いた枠を待つ (長く押さえたままの音が古い枠を使っている間)
         int slot;
@@ -284,13 +337,13 @@ private:
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
-        engine.writeSlot(slot, work, axis, bow, base.spots);
+        engine.writeSlot(slot, work, axis, bow, base.spots, base.targets);
         engine.publish(slot);
         std::lock_guard<std::mutex> lk(mx);
         st.ready = true;
         st.heights = h;
         st.outline = o;
-        for (int i = 0; i < 3; ++i) st.bowable[i] = bowable[i];
+        for (int i = 0; i < 3; ++i) { st.bowable[i] = bowable[i]; st.targets[i] = base.targets[i]; }
         st.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     }
 };

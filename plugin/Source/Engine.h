@@ -113,9 +113,12 @@ public:
     };
 
     // 枠 i に、表 t の軸 axis と弓の動作点 bow[モード][k=0,0.25,..,1] を書く (作る側のスレッドで呼ぶ)
-    void writeSlot(int i, const ShapeTable& t, const std::string& axis, const BowPoint (&bow)[3][5], const Spots& sp = {})
+    // targets: Low・Mid・High で鳴らすモードの番号 (今の輪郭では kBowModes)
+    void writeSlot(int i, const ShapeTable& t, const std::string& axis, const BowPoint (&bow)[3][5], const Spots& sp = {},
+                   const int (&targets)[3] = kBowModes)
     {
         auto& sl = slots[size_t(i)];
+        for (int m = 0; m < 3; ++m) sl.targets[m] = targets[m];
         auto& c = sl.cache;
         t.stepFreqs(axis, c.f.data());
         t.stepValues(axis, sp.bowX, sp.bowY, c.pb.data());
@@ -188,7 +191,7 @@ public:
         const int surf = std::clamp(params.surface, 0, kCustomSurface);
         for (auto& x : voices)
             if (x.active && x.note == note && x.surface == surf && x.exciter == params.exciter
-                && (x.exciter == int(Exciter::Mallet) || x.target == kBowModes[std::clamp(params.bowMode, 0, 2)])
+                && (x.exciter == int(Exciter::Mallet) || x.bowMode == std::clamp(params.bowMode, 0, 2))
                 && (surf != kCustomSurface || x.slot == curSlot)) { v = &x; break; }
         if (!v)
             for (auto& x : voices)
@@ -205,7 +208,9 @@ public:
             v->surface = std::clamp(params.surface, 0, kCustomSurface);
             v->slot = curSlot;
             v->exciter = params.exciter;
-            v->target = kBowModes[std::clamp(params.bowMode, 0, 2)];
+            v->bowMode = std::clamp(params.bowMode, 0, 2);
+            // 鳴らすモード: 描いた形で輪郭を変えたときは、輪郭ごとに選んだモード (枠に書いてある)
+            v->target = v->surface == kCustomSurface ? slots[size_t(curSlot)].targets[v->bowMode] : kBowModes[v->bowMode];
             v->gain = kGain[v->exciter][std::clamp(params.bowMode, 0, 2)];
             const double keyHz = kC4 * std::pow(2.0, (note - 60) / 12.0);
             if (v->exciter == int(Exciter::Mallet)) {
@@ -304,7 +309,7 @@ private:
     struct Voice {
         ModalVoice<float> mv;
         bool active = false;
-        int note = -1, surface = 0, exciter = 0, target = 1, age = 0, quiet = 0, slot = 0;
+        int note = -1, surface = 0, exciter = 0, target = 1, bowMode = 0, age = 0, quiet = 0, slot = 0;
         double ratio = 1;
         // マレット
         int pulseLen = 0, pulsePos = 0;
@@ -314,9 +319,9 @@ private:
         int rampLen = 1, elapsed = 0, kick = 0;
         Biquad bp;
         float level = 0, gain = 1;
-        int bowModeIndex() const { return target == kBowModes[0] ? 0 : target == kBowModes[1] ? 1 : 2; }
+        int bowModeIndex() const { return bowMode; }
     };
-    struct Slot { AxisCache cache; BowPoint bow[3][5]; };
+    struct Slot { AxisCache cache; BowPoint bow[3][5]; int targets[3] = {kBowModes[0], kBowModes[1], kBowModes[2]}; };
 
     const ShapeTable* tab = nullptr;
     int nm = 0, nSteps = 0;
