@@ -39,7 +39,7 @@ juce_add_binary_data(BZ16Tables
         data/mesh/mesh.bin)
 target_link_libraries(BZ16 PUBLIC BZ16Tables)
 
-target_sources(BZ16 PRIVATE plugin/Source/PluginProcessor.cpp plugin/Source/PluginEditor.cpp)
+target_sources(BZ16 PRIVATE plugin/Source/PluginProcessor.cpp plugin/Source/PluginEditor.cpp plugin/Source/ShapeView.cpp)
 
 # 描いた形の有限要素法 (ステップ5): Eigen (MPL2 の部分のみ) と Spectra (MPL2)
 target_include_directories(BZ16 PRIVATE external/eigen external/spectra/include)

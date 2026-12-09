@@ -1,6 +1,7 @@
-// 最小限の画面: 選択3つ・つまみ6つと、クリックや PC のキーボードで弾ける鍵盤
+// 最小限の画面: 選択3つ・つまみ6つと、クリックや PC のキーボードで弾ける鍵盤、右に描いた形の編集
 #pragma once
 #include "PluginProcessor.h"
+#include "ShapeView.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
 class BZ16Editor : public juce::AudioProcessorEditor, private juce::Timer {
@@ -34,6 +35,7 @@ private:
     juce::TextButton octDown {"Oct -"}, octUp {"Oct +"};
     juce::Label keysHint;
     juce::MidiKeyboardComponent keyboard;
+    ShapeView shapeView;
     int octave = 5;  // PC キーボードの A が C4 (ノート60)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BZ16Editor)

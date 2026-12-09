@@ -4,6 +4,7 @@
 #pragma once
 #include "../../cpp/src/BowSearch.h"
 #include "../../cpp/src/ShellFem.h"
+#include "CustomStatus.h"
 #include "Engine.h"
 
 #include <array>
@@ -19,16 +20,8 @@ namespace bz16 {
 
 class CustomBuilder {
 public:
-    using Heights = std::array<double, 16>;  // Hc[i][j] (i が x 方向)、-1〜1 程度
-
-    struct Status {
-        bool busy = false;          // 計算中 (待ちを含む)
-        float progress = 0.f;       // 0〜1
-        bool ready = false;         // 1つでも計算が終わった形がある
-        bool bowable[3] = {true, true, true};  // Low・Mid・High が全部の変形量で鳴るか
-        Heights heights {};         // いま鳴っている (渡した) 形
-        double seconds = 0;         // 直近の計算時間
-    };
+    using Heights = CustomHeights;
+    using Status = CustomStatus;
 
     // tablesJson・flatAxis (平板を含む軸の表、dome.bin)・mesh (mesh.bin) は呼び出し側が持ち続けること
     CustomBuilder(Engine& e, const std::string& tablesJson, const void* flatAxis, size_t flatBytes, const void* mesh, size_t meshBytes,
@@ -77,13 +70,7 @@ public:
         return s;
     }
 
-    // 全部の高さがほぼ 0 なら平板
-    static bool isFlat(const Heights& h)
-    {
-        for (double x : h)
-            if (std::abs(x) > 1e-6) return false;
-        return true;
-    }
+    static bool isFlat(const Heights& h) { return isFlatHeights(h); }
 
 private:
     static constexpr int kExtra = 8;

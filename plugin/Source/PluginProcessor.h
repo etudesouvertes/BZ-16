@@ -1,6 +1,8 @@
 #pragma once
-#include "CustomShape.h"
+#include "CustomStatus.h"
 #include "Engine.h"
+
+namespace bz16 { class CustomBuilder; }
 #include <juce_audio_processors/juce_audio_processors.h>
 
 class BZ16Processor : public juce::AudioProcessor {
@@ -35,10 +37,10 @@ public:
     juce::MidiKeyboardState keyboardState;  // 画面の鍵盤 (PC のキーボードでも弾ける)
 
     // 描いた形 (Surface = Custom)。高さは apvts.state のプロパティ "custom" に16個の数で保存する
-    using Heights = bz16::CustomBuilder::Heights;
+    using Heights = bz16::CustomHeights;
     Heights getCustomHeights() const;
     void setCustomHeights(const Heights& h);  // 保存して計算を頼む (メッセージスレッドから)
-    bz16::CustomBuilder::Status customStatus() const { return builder->status(); }
+    bz16::CustomStatus customStatus() const;
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();

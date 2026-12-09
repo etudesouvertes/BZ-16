@@ -2,8 +2,9 @@
 
 BZ16Editor::BZ16Editor(BZ16Processor& p)
     : AudioProcessorEditor(&p), proc(p),
-      keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
+      keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), shapeView(p)
 {
+    addAndMakeVisible(shapeView);
     const char* choiceIds[] = {"surface", "exciter", "bowmode"};
     const char* choiceNames[] = {"Surface", "Exciter", "Bow mode"};
     for (int i = 0; i < 3; ++i) {
@@ -48,7 +49,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     addAndMakeVisible(keyboard);
     setOctave(octave);
 
-    setSize(820, 400);
+    setSize(1140, 420);
     startTimer(400);  // 開いた直後に鍵盤へキーボードの入力を向ける
 }
 
@@ -84,6 +85,8 @@ void BZ16Editor::paint(juce::Graphics& g)
 void BZ16Editor::resized()
 {
     auto r = getLocalBounds().reduced(12);
+    shapeView.setBounds(r.removeFromRight(300));
+    r.removeFromRight(12);
     r.removeFromTop(44);
     auto choiceRow = r.removeFromTop(52);
     const int cw = choiceRow.getWidth() / 3;

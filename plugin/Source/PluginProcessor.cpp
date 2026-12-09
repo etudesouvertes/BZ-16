@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "CustomShape.h"
 #include "TablesData.h"
 #include "PluginEditor.h"
 
@@ -34,6 +35,8 @@ BZ16Processor::~BZ16Processor()
     builder.reset();  // 計算中なら終わるまで待つ (Engine より先に止める)
 }
 
+bz16::CustomStatus BZ16Processor::customStatus() const { return builder->status(); }
+
 BZ16Processor::Heights BZ16Processor::getCustomHeights() const
 {
     Heights h {};
@@ -48,7 +51,7 @@ void BZ16Processor::setCustomHeights(const Heights& h)
     juce::StringArray tok;
     for (double x : h) tok.add(juce::String(x, 4));
     apvts.state.setProperty("custom", tok.joinIntoString(" "), nullptr);
-    builder->request(h);
+    builder->request(getCustomHeights());  // 保存した (丸めた) 値で計算する。画面の値と一致させるため
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout()
