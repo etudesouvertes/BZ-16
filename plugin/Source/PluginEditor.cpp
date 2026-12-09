@@ -70,10 +70,39 @@ void BZ16Editor::timerCallback()
     keyboard.grabKeyboardFocus();
 }
 
+// Save... / Load... で最後に使ったフォルダー (%APPDATA%\Etudes ouvertes\BZ-16\settings.xml。Standalone と VST3 で共通)
+namespace {
+std::unique_ptr<juce::PropertiesFile> openSettings()
+{
+    juce::PropertiesFile::Options o;
+    o.applicationName = "settings";
+    o.filenameSuffix = "xml";
+    o.folderName = "Etudes ouvertes/BZ-16";
+    o.osxLibrarySubFolder = "Application Support";
+    o.storageFormat = juce::PropertiesFile::storeAsXML;
+    return std::make_unique<juce::PropertiesFile>(o);
+}
+
+juce::File lastPresetFolder()
+{
+    const juce::File d(openSettings()->getValue("lastPresetFolder"));
+    if (d != juce::File {} && d.isDirectory()) return d;
+    const auto def = BZ16Processor::presetFolder();
+    def.createDirectory();
+    return def;
+}
+
+void rememberPresetFolder(const juce::File& f)
+{
+    auto s = openSettings();
+    s->setValue("lastPresetFolder", f.getParentDirectory().getFullPathName());
+    s->saveIfNeeded();
+}
+}  // namespace
+
 void BZ16Editor::savePreset()
 {
-    const auto dir = BZ16Processor::presetFolder();
-    dir.createDirectory();
+    const auto dir = lastPresetFolder();
     chooser = std::make_unique<juce::FileChooser>("Save preset", dir.getChildFile("My preset.json"), "*.json");
     chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
                              | juce::FileBrowserComponent::warnAboutOverwriting,
@@ -82,6 +111,7 @@ void BZ16Editor::savePreset()
                              if (f == juce::File {}) return;
                              if (!f.hasFileExtension("json")) f = f.withFileExtension("json");
                              const auto err = proc.savePreset(f);
+                             if (err.isEmpty()) rememberPresetFolder(f);
                              if (err.isNotEmpty())
                                  juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "BZ-16", err);
                              keyboard.grabKeyboardFocus();
@@ -90,14 +120,14 @@ void BZ16Editor::savePreset()
 
 void BZ16Editor::loadPreset()
 {
-    const auto dir = BZ16Processor::presetFolder();
-    dir.createDirectory();
+    const auto dir = lastPresetFolder();
     chooser = std::make_unique<juce::FileChooser>("Load preset", dir, "*.json");
     chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                          [this](const juce::FileChooser& fc) {
                              const auto f = fc.getResult();
                              if (!f.existsAsFile()) return;
                              const auto err = proc.loadPreset(f);
+                             if (err.isEmpty()) rememberPresetFolder(f);
                              if (err.isNotEmpty())
                                  juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "BZ-16", err);
                              keyboard.grabKeyboardFocus();
