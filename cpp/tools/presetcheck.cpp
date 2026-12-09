@@ -1,0 +1,206 @@
+// プリセット (JSON) を読み、プラグインと同じ Engine で試し弾きを WAV に書き出す (工場出荷のプリセットの確認用)。
+// マレット: C3・C4・C5 を叩き、最後に C4-E4-G4 の和音。弓・フィードバック: C3・C4・C5 を 2.5 秒ずつ押さえる。
+// 名前が "Morph" で始まるものは、鳴らしたまま Shape を 0→1→0 に動かす。
+// NaN・ピーク・音ごとの RMS・鳴りにくいモードの警告を表示する。
+// 使い方: presetcheck <data ディレクトリ> <出力ディレクトリ> <preset.json>...
+#include "../../plugin/Source/CustomShape.h"
+
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace bz16;
+namespace fs = std::filesystem;
+
+static std::vector<char> readAll(const std::string& path)
+{
+    std::ifstream f(path, std::ios::binary);
+    if (!f) throw std::runtime_error("cannot open " + path);
+    return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+}
+
+static void writeWav(const std::string& path, const std::vector<float>& x, int sr)
+{
+    std::ofstream f(path, std::ios::binary);
+    auto u32 = [&](uint32_t v) { f.write(reinterpret_cast<const char*>(&v), 4); };
+    auto u16 = [&](uint16_t v) { f.write(reinterpret_cast<const char*>(&v), 2); };
+    const uint32_t bytes = uint32_t(x.size() * 2);
+    f.write("RIFF", 4); u32(36 + bytes); f.write("WAVEfmt ", 8);
+    u32(16); u16(1); u16(1); u32(uint32_t(sr)); u32(uint32_t(sr * 2)); u16(2); u16(16);
+    f.write("data", 4); u32(bytes);
+    for (float s : x) u16(uint16_t(int16_t(std::max(-1.f, std::min(1.f, s)) * 32767)));
+}
+
+// make_factory_presets.py / プラグインの Save... が書く形だけを読む簡単な読み取り
+static size_t findKey(const std::string& s, const std::string& key)
+{
+    const auto k = s.find("\"" + key + "\"");
+    if (k == std::string::npos) throw std::runtime_error("missing " + key);
+    return s.find(':', k) + 1;
+}
+static std::string str(const std::string& s, const std::string& key)
+{
+    const auto a = s.find('"', findKey(s, key)) + 1;
+    return s.substr(a, s.find('"', a) - a);
+}
+static double num(const std::string& s, const std::string& key) { return std::stod(s.substr(findKey(s, key))); }
+static std::array<double, 16> arr(const std::string& s, const std::string& key)
+{
+    std::array<double, 16> v {};
+    size_t p = s.find('[', findKey(s, key)) + 1;
+    for (auto& x : v) {
+        size_t used = 0;
+        while (s[p] == ' ' || s[p] == '\n' || s[p] == '\r' || s[p] == ',') ++p;
+        x = std::stod(s.substr(p), &used);
+        p += used;
+    }
+    return v;
+}
+static int indexOf(const std::vector<std::string>& v, const std::string& x)
+{
+    for (size_t i = 0; i < v.size(); ++i) if (v[i] == x) return int(i);
+    throw std::runtime_error("unknown choice " + x);
+}
+
+struct Note { double t, len; int note; float vel; };
+
+int main(int argc, char** argv)
+{
+    if (argc < 4) { std::printf("presetcheck <data> <out> <preset.json>...\n"); return 2; }
+    const std::string dir = argv[1], outDir = argv[2];
+    constexpr int SR = 48000, BLOCK = 128;
+    fs::create_directories(outDir);
+
+    ShapeTable tab;
+    tab.load(dir + "/tables", {"dome", "saddle", "gutter", "free"});
+    Engine eng;
+    eng.init(tab);
+    const auto map = readAll(dir + "/bowmap/bowmap.txt");
+    eng.loadBowMap(std::string(map.begin(), map.end()));
+    const auto json = readAll(dir + "/tables/tables.json");
+    const auto flat = readAll(dir + "/tables/dome.bin");
+    const auto mesh = readAll(dir + "/mesh/mesh.bin");
+    CustomBuilder builder(eng, std::string(json.begin(), json.end()), flat.data(), flat.size(), mesh.data(), mesh.size(), 0);
+
+    const std::vector<std::string> surfaces {"Dome", "Saddle", "Gutter", "Free", "Custom"};
+    const std::vector<std::string> exciters {"Mallet", "Bow", "Feedback"};
+    const std::vector<std::string> modes {"Low", "Mid", "High"};
+    int bad = 0;
+    for (int a = 3; a < argc; ++a) {
+        const fs::path path = fs::path(argv[a]);
+        const auto raw = readAll(path.string());
+        const std::string s(raw.begin(), raw.end());
+        const std::string name = path.stem().string();
+        const bool morph = name.find("Morph") != std::string::npos;
+
+        Engine::Params p;
+        p.surface = indexOf(surfaces, str(s, "surface"));
+        p.exciter = indexOf(exciters, str(s, "exciter"));
+        p.bowMode = indexOf(modes, str(s, "bowmode"));
+        p.pressure = float(num(s, "pressure"));
+        p.speed = float(num(s, "speed"));
+        p.shape = float(num(s, "shape"));
+        p.hardness = float(num(s, "hardness"));
+        p.decay = float(num(s, "decay"));
+        const float gain = float(std::pow(10.0, num(s, "volume") / 20));
+
+        std::string warn;
+        double secs = 0;
+        if (p.surface == kCustomSurface) {
+            CustomBuilder::Heights h = arr(s, "custom");
+            CustomBuilder::Outline o = arr(s, "outline");
+            builder.request(h, o);
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            while (true) {
+                const auto st = builder.status();
+                if (!st.busy && st.ready && st.heights == h && st.outline == o) {
+                    for (int m = 0; m < 3; ++m) if (!st.bowable[m]) warn += std::string(warn.empty() ? "  may not sustain:" : "") + " " + modes[size_t(m)];
+                    secs = st.seconds;
+                    if (!isStandardOutline(o))
+                        warn += "  bow modes " + std::to_string(st.targets[0]) + "/" + std::to_string(st.targets[1]) + "/" +
+                                std::to_string(st.targets[2]);
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+        }
+
+        const bool mallet = p.exciter == int(Exciter::Mallet);
+        std::vector<Note> notes;
+        double dur;
+        std::function<double(double)> shape = [&](double) { return double(p.shape); };
+        if (morph) {
+            if (mallet) notes = {{0.1, 0, 60, 0.7f}, {0.1, 0, 64, 0.7f}, {0.1, 0, 67, 0.7f}};
+            else notes = {{0.1, 6.5, 60, 0.6f}};
+            dur = 8.0;
+            shape = [](double t) { return t < 1 ? 0.0 : t < 3.5 ? (t - 1) / 2.5 : t < 6 ? 1 - (t - 3.5) / 2.5 : 0.0; };
+        } else if (mallet) {
+            notes = {{0.1, 0, 48, 0.7f}, {1.6, 0, 60, 0.7f}, {3.1, 0, 72, 0.7f}, {4.6, 0, 60, 0.7f}, {4.6, 0, 64, 0.7f}, {4.6, 0, 67, 0.7f}};
+            dur = 8.0;
+        } else {
+            notes = {{0.1, 2.5, 48, 0.6f}, {3.1, 2.5, 60, 0.6f}, {6.1, 2.5, 72, 0.6f}};
+            dur = 9.5;
+        }
+
+        eng.prepare(SR);
+        eng.setParams(p);
+        const int n = int(dur * SR);
+        std::vector<float> out(size_t(n), 0.f);
+        struct Ev { double t; bool on; int note; float vel; };
+        std::vector<Ev> ev;
+        for (const auto& x : notes) {
+            ev.push_back({x.t, true, x.note, x.vel});
+            if (x.len > 0) ev.push_back({x.t + x.len, false, x.note, 0});
+        }
+        std::stable_sort(ev.begin(), ev.end(), [](const Ev& l, const Ev& r) { return l.t < r.t; });
+        size_t k = 0;
+        Engine::Params q = p;
+        for (int i = 0; i < n; i += BLOCK) {
+            const int m = std::min(BLOCK, n - i);
+            q.shape = float(shape(double(i) / SR));
+            eng.setParams(q);
+            while (k < ev.size() && ev[k].t * SR < i + m) {
+                if (ev[k].on) eng.noteOn(ev[k].note, ev[k].vel); else eng.noteOff(ev[k].note);
+                ++k;
+            }
+            eng.render(out.data() + i, m);
+        }
+        // 次のプリセットに音を持ち越さない
+        for (int nn = 0; nn < 128; ++nn) eng.noteOff(nn);
+
+        int nan = 0;
+        float peak = 0;
+        for (auto& x : out) {
+            if (!std::isfinite(x)) { ++nan; x = 0; continue; }
+            x *= gain;
+            peak = std::max(peak, std::abs(x));
+        }
+        // 音ごとの RMS (打鍵から 0.1〜1.0 秒、弓は 0.5〜2.0 秒)
+        std::string rms;
+        if (!morph) {
+            const double a0 = mallet ? 0.1 : 0.5, a1 = mallet ? 1.0 : 2.0;
+            for (size_t j = 0; j < notes.size(); ++j) {
+                if (j > 0 && notes[j].t == notes[j - 1].t) continue;
+                double e = 0;
+                const int b0 = int((notes[j].t + a0) * SR), b1 = int((notes[j].t + a1) * SR);
+                for (int i = b0; i < b1; ++i) e += double(out[size_t(i)]) * out[size_t(i)];
+                char buf[32];
+                std::snprintf(buf, sizeof buf, " %.1f", 10 * std::log10(e / (b1 - b0) + 1e-20));
+                rms += buf;
+            }
+        }
+        std::printf("%-34s peak %6.1f dBFS  RMS%s%s%s\n", name.c_str(), 20 * std::log10(std::max(peak, 1e-9f)), rms.c_str(),
+                    nan ? "  NaN!" : "", warn.c_str());
+        if (secs > 0) std::printf("%34s (shape %.1f s)\n", "", secs);
+        if (nan || peak > 1.f) ++bad;
+        writeWav((fs::path(outDir) / (name + ".wav")).string(), out, SR);
+    }
+    return bad ? 1 : 0;
+}

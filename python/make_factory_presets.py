@@ -1,0 +1,128 @@
+"""工場出荷のプリセット (候補) を JSON で書き出す。
+
+形式はプラグインの Save... と同じ ({"format":"BZ-16 preset","version":1,"params","custom","outline"})。
+"note" はプラグインが読まない説明欄。
+出力: <リポジトリ>/presets/factory/NN Name.json と 書類/Etudes ouvertes/BZ-16/Presets/Factory/ (仕分け用の写し)
+使い方: python make_factory_presets.py [--no-copy]
+"""
+import json
+import math
+import shutil
+import sys
+from pathlib import Path
+
+# 高さ (ShapeView.cpp の kHeightPatterns と同じ。Hc[i][j] で i が x 方向)
+FLAT = [0.0] * 16
+DOME = [0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0]
+SADDLE = [1, 1 / 3, -1 / 3, -1, 1 / 3, 1 / 9, -1 / 9, -1 / 3, -1 / 3, -1 / 9, 1 / 9, 1 / 3, -1, -1 / 3, 1 / 3, 1]
+GUTTER = [1, 1, 1, 1, -1 / 3, -1 / 3, -1 / 3, -1 / 3, -1 / 3, -1 / 3, -1 / 3, -1 / 3, 1, 1, 1, 1]
+FREE = [0, 1, -1, 0, 1, -1, 1, -1, -1, 1, -0.5, 1, 0, -1, 1, 0.5]
+CORNER = [1] + [0] * 15                       # 角を1つ持ち上げる
+RIDGE = [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0]  # 中央の2列を持ち上げる (x 方向の尾根)
+WAVE = [1, 1, 1, 1, -1, -1, -1, -1, 1, 1, 1, 1, -1, -1, -1, -1]  # x 方向に波打つ
+
+
+def ring(r, aspect=1.0):
+    o = []
+    for i in range(8):
+        th = 2 * math.pi * i / 8
+        o += [math.cos(th) * r[i] * aspect, math.sin(th) * r[i]]
+    return o
+
+
+def points(pts):
+    return [c for p in pts for c in p]
+
+
+S3 = math.sqrt(3) / 2
+C45 = math.sqrt(0.5)
+OUTLINES = {
+    "Rounded square": ring([1, 1.25] * 4),
+    "Circle": ring([1] * 8),
+    "Ellipse": ring([1] * 8, 1.5),
+    "Bar": ring([1] * 8, 3.0),
+    "Rounded rectangle": points([(1.5, 0), (1.4, 0.92), (0, 1), (-1.4, 0.92), (-1.5, 0), (-1.4, -0.92), (0, -1), (1.4, -0.92)]),
+    "Rounded triangle": points([(0, 1), (-S3 / 2, 0.25), (-S3, -0.5), (-S3 / 2, -0.5), (0, -0.5), (S3 / 2, -0.5), (S3, -0.5), (S3 / 2, 0.25)]),
+    "Peanut": ring([1, 1, 0.25, 1, 1, 1, 0.25, 1], 2.0),
+    "Drop": ring([1.5, 1.2, 0.8, 0.55, 0.45, 0.55, 0.8, 1.2]),
+    "Clover": ring([1, 0.5, 1, 0.5, 1, 0.5, 1, 0.5]),
+    "Half moon": points([(1, 0), (C45, C45), (0, 1), (-C45, C45), (-1, 0), (-0.5, 0), (0, 0), (0.5, 0)]),
+}
+
+
+def preset(name, note, surface="Dome", exciter="Mallet", bowmode="Low", shape=0.0, hardness=0.5,
+           decay=1.0, pressure=1.0, speed=1.0, volume=-6.0, custom=FLAT, outline="Rounded square"):
+    return name, {
+        "format": "BZ-16 preset",
+        "version": 1,
+        "note": note,
+        "params": {
+            "surface": surface, "exciter": exciter, "bowmode": bowmode,
+            "pressure": pressure, "speed": speed, "shape": shape,
+            "hardness": hardness, "decay": decay, "volume": volume,
+        },
+        # 高さは保存時と同じく小数4桁。輪郭は丸めない (今の輪郭かどうかの判定は 1e-6 の差まで)
+        "custom": [round(x, 4) for x in custom],
+        "outline": OUTLINES[outline],
+    }
+
+
+PRESETS = [
+    # マレット
+    preset("Mallet - Flat Plate", "The plain aluminium plate. Turn Shape to bend it into a dome.",
+           surface="Dome", shape=0.0, hardness=0.5, decay=1.0, volume=4.0),
+    preset("Mallet - Bright Dome", "A fully domed plate struck with a hard mallet. Bell-like.",
+           surface="Dome", shape=1.0, hardness=0.85, decay=1.6, volume=0.0),
+    preset("Mallet - Soft Gutter", "A half-bent gutter with a soft mallet and a long tail.",
+           surface="Gutter", shape=0.6, hardness=0.35, decay=2.0, volume=6.0),
+    preset("Mallet - Saddle Gong", "A saddle-shaped plate with a long decay. Gong-like clusters.",
+           surface="Saddle", shape=1.0, hardness=0.6, decay=3.0, volume=-1.0),
+    preset("Mallet - Circle Dome", "A round domed plate (Custom). Rich, close partials.",
+           surface="Custom", shape=1.0, hardness=0.7, decay=2.0, volume=-1.0, custom=DOME, outline="Circle"),
+    preset("Mallet - Bar Chime", "A long thin bar (Custom), short and woody.",
+           surface="Custom", shape=0.3, hardness=0.9, decay=0.6, volume=3.0, custom=GUTTER, outline="Bar"),
+    # 弓
+    preset("Bow - Singing Plate", "The flat plate bowed on its lowest mode.",
+           surface="Dome", exciter="Bow", bowmode="Low", shape=0.0),
+    preset("Bow - Dome Mid", "A half-domed plate bowed on the middle mode. Turn Shape while holding a note.",
+           surface="Dome", exciter="Bow", bowmode="Mid", shape=0.5),
+    preset("Bow - Free High", "The free-form surface bowed on the high mode.",
+           surface="Free", exciter="Bow", bowmode="High", shape=0.7, pressure=1.1),
+    preset("Bow - Ellipse Saddle", "An elliptic saddle (Custom) bowed on its lowest mode.",
+           surface="Custom", exciter="Bow", bowmode="Low", shape=0.5, custom=SADDLE, outline="Ellipse"),
+    preset("Bow - Triangle Corner", "A rounded triangle with one corner raised (Custom), lowest mode.",
+           surface="Custom", exciter="Bow", bowmode="Low", shape=0.8, custom=CORNER, outline="Rounded triangle"),
+    # フィードバック
+    preset("Feedback - Gutter Low", "E-bow style feedback on a gutter, lowest mode.",
+           surface="Gutter", exciter="Feedback", bowmode="Low", shape=0.4),
+    preset("Feedback - Saddle High", "Feedback on a saddle, high mode. Glassy.",
+           surface="Saddle", exciter="Feedback", bowmode="High", shape=0.8, pressure=1.2),
+    preset("Feedback - Peanut Ridge", "Feedback on a peanut-shaped plate with a ridge (Custom).",
+           surface="Custom", exciter="Feedback", bowmode="Low", shape=0.6, custom=RIDGE, outline="Peanut"),
+    # 変形向け (Shape を動かして使う)
+    preset("Morph - Free Plate", "Starts flat. Strike a chord and sweep Shape to hear the partials move.",
+           surface="Free", shape=0.0, hardness=0.6, decay=3.0, volume=2.0),
+    preset("Morph - Bowed Wave", "Starts flat (Custom wave). Hold a bowed note and sweep Shape.",
+           surface="Custom", exciter="Bow", bowmode="Low", shape=0.0, custom=WAVE, outline="Rounded rectangle"),
+]
+
+
+def main():
+    root = Path(__file__).resolve().parent.parent
+    out = root / "presets" / "factory"
+    out.mkdir(parents=True, exist_ok=True)
+    for f in out.glob("*.json"):
+        f.unlink()
+    for i, (name, data) in enumerate(PRESETS, 1):
+        (out / f"{i:02d} {name}.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+    print(f"{len(PRESETS)} presets -> {out}")
+    if "--no-copy" not in sys.argv:
+        docs = Path.home() / "Documents" / "Etudes ouvertes" / "BZ-16" / "Presets" / "Factory"
+        docs.mkdir(parents=True, exist_ok=True)
+        for f in out.glob("*.json"):
+            shutil.copy2(f, docs / f.name)
+        print(f"copied -> {docs}")
+
+
+if __name__ == "__main__":
+    main()

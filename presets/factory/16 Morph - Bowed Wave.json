@@ -1,0 +1,52 @@
+{
+  "format": "BZ-16 preset",
+  "version": 1,
+  "note": "Starts flat (Custom wave). Hold a bowed note and sweep Shape.",
+  "params": {
+    "surface": "Custom",
+    "exciter": "Bow",
+    "bowmode": "Low",
+    "pressure": 1.0,
+    "speed": 1.0,
+    "shape": 0.0,
+    "hardness": 0.5,
+    "decay": 1.0,
+    "volume": -6.0
+  },
+  "custom": [
+    1,
+    1,
+    1,
+    1,
+    -1,
+    -1,
+    -1,
+    -1,
+    1,
+    1,
+    1,
+    1,
+    -1,
+    -1,
+    -1,
+    -1
+  ],
+  "outline": [
+    1.5,
+    0,
+    1.4,
+    0.92,
+    0,
+    1,
+    -1.4,
+    0.92,
+    -1.5,
+    0,
+    -1.4,
+    -0.92,
+    0,
+    -1,
+    1.4,
+    -0.92
+  ]
+}
