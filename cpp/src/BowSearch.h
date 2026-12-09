@@ -92,19 +92,21 @@ struct Point {
     int cells = 0;    // 調べた格子点の数
 };
 
-// 描いた形 axis の簡易な地図: k = 0.25, 0.5, 0.75, 1 × モード targets。k=0 は平板の地図を使うので調べない。
+// 描いた形 axis の簡易な地図: 変形量 ks × モード targets。既定は k = 0.25, 0.5, 0.75, 1 (k=0 は平板の地図を使う)。
+// 輪郭を変えたときは平板も違うので、k=0 も含めて調べる。
 // 段階1: 全部の (k, モード) で (0.35, 0.15) の周り 3×3 を調べる (ほとんどの形はここで満点)。
 // 段階2: 満点でなかったものだけ、5×5 に広げる。近傍の成功数が最大の点 (同点なら (0.35, 0.15) に近い点) を選ぶ。
 // どの段階も、(k, モード, 格子点, 立ち上がり) の1回ずつをスレッドに配る。
-// 戻り値 [モード][k の段 (0〜3 が k=0.25〜1)]
+// 戻り値 [モード][ks の番号]
 inline std::vector<std::vector<Point>> quickMap(const ShapeTable& tab, const std::string& axis, const std::vector<int>& targets,
                                                 const Place& p, int threads, double tol = 0.01,
-                                                std::atomic<int>* progress = nullptr, int* simsOut = nullptr)
+                                                std::atomic<int>* progress = nullptr, int* simsOut = nullptr,
+                                                std::vector<double> ks = {0.25, 0.5, 0.75, 1.0})
 {
-    const double KS[] = {0.25, 0.5, 0.75, 1.0};
-    const int NJ = int(targets.size()) * 4;
+    const int NK = int(ks.size());
+    const int NJ = int(targets.size()) * NK;
     std::vector<Shape> shapes(static_cast<size_t>(NJ));
-    for (int j = 0; j < NJ; ++j) shapes[size_t(j)] = makeShape(tab, axis, KS[j % 4], targets[size_t(j / 4)], p);
+    for (int j = 0; j < NJ; ++j) shapes[size_t(j)] = makeShape(tab, axis, ks[size_t(j % NK)], targets[size_t(j / NK)], p);
     // st[j][a][b]: -1 未調査, 0 失敗, 1 成功
     std::vector<std::array<std::array<int, kNVB>, kNFB>> st(static_cast<size_t>(NJ));
     for (auto& g : st) for (auto& r : g) r.fill(-1);
@@ -124,7 +126,7 @@ inline std::vector<std::vector<Point>> quickMap(const ShapeTable& tab, const std
             for (int i; (i = next++) < int(tasks.size());) {
                 const auto& t = tasks[size_t(i)];
                 float amp;
-                ok[size_t(i)] = char(simulate(shapes[size_t(t.j)], targets[size_t(t.j / 4)], kFB[t.a], kVB[t.b], kRamp[t.r], amp, tol));
+                ok[size_t(i)] = char(simulate(shapes[size_t(t.j)], targets[size_t(t.j / NK)], kFB[t.a], kVB[t.b], kRamp[t.r], amp, tol));
                 if (progress) ++*progress;
             }
         };
@@ -169,8 +171,8 @@ inline std::vector<std::vector<Point>> quickMap(const ShapeTable& tab, const std
         if (choose(j).robust < 9) rest.push_back(j);
     if (!rest.empty()) run(2, rest);
 
-    std::vector<std::vector<Point>> out(targets.size(), std::vector<Point>(4));
-    for (int j = 0; j < NJ; ++j) out[size_t(j / 4)][size_t(j % 4)] = choose(j);
+    std::vector<std::vector<Point>> out(targets.size(), std::vector<Point>(static_cast<size_t>(NK)));
+    for (int j = 0; j < NJ; ++j) out[size_t(j / NK)][size_t(j % NK)] = choose(j);
     if (simsOut) *simsOut = sims;
     return out;
 }

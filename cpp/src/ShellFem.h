@@ -82,7 +82,7 @@ public:
         if (startBlock.cols() == 0 || startModes != nModes) {
             const std::array<double, 16> zero {};
             Eigen::MatrixXd v;
-            solve(shapeMatrices(zero), 0.0, nModes, &v);
+            flatRes = solve(shapeMatrices(zero), 0.0, nModes, &v);
             startBlock.resize(v.rows(), v.cols() + blockExtra);
             startBlock.leftCols(v.cols()) = v;
             uint32_t seed = 12345;  // 再現できるよう固定の擬似乱数
@@ -94,6 +94,13 @@ public:
             startModes = nModes;
         }
         return startBlock;
+    }
+
+    // 平板のモード (出発ブロックと同じ計算の結果。輪郭を変えたときの段 0 に使う)
+    const Modes& flatModes(int nModes) const
+    {
+        flatStart(nModes);
+        return flatRes;
     }
 
     // 高低差が rise になるよう制御点の高さを縮尺する (curved.height と同じ)
@@ -286,6 +293,7 @@ private:
     mutable std::mutex startMutex;
     mutable Eigen::MatrixXd startBlock;
     mutable int startModes = 0;
+    mutable Modes flatRes;
     std::vector<int> probeTri;
     std::vector<std::array<double, 6>> probeW;  // 計算点での Morley 基底の値
 

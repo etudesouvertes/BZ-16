@@ -46,12 +46,31 @@ BZ16Processor::Heights BZ16Processor::getCustomHeights() const
     return h;
 }
 
-void BZ16Processor::setCustomHeights(const Heights& h)
+BZ16Processor::Outline BZ16Processor::getCustomOutline() const
+{
+    const auto tok = juce::StringArray::fromTokens(apvts.state.getProperty("outline").toString(), " ", "");
+    if (tok.size() != 16) return bz16::standardOutline();
+    Outline o {};
+    for (int i = 0; i < 16; ++i) o[size_t(i)] = tok[i].getDoubleValue();
+    return o;
+}
+
+void BZ16Processor::setCustomHeights(const Heights& h) { setCustomShape(h, getCustomOutline()); }
+
+void BZ16Processor::setCustomShape(const Heights& h, const Outline& o)
 {
     juce::StringArray tok;
     for (double x : h) tok.add(juce::String(x, 4));
     apvts.state.setProperty("custom", tok.joinIntoString(" "), nullptr);
-    builder->request(getCustomHeights());  // 保存した (丸めた) 値で計算する。画面の値と一致させるため
+    if (bz16::isStandardOutline(o)) {
+        apvts.state.removeProperty("outline", nullptr);
+    } else {
+        juce::StringArray to;
+        for (double x : o) to.add(juce::String(x, 5));
+        apvts.state.setProperty("outline", to.joinIntoString(" "), nullptr);
+    }
+    // 保存した (丸めた) 値で計算する。画面の値と一致させるため
+    builder->request(getCustomHeights(), getCustomOutline());
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout()
@@ -142,8 +161,8 @@ void BZ16Processor::setStateInformation(const void* data, int sizeInBytes)
         if (xml->hasTagName(apvts.state.getType())) {
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
             // 描いた形は保存していないので計算し直す (約10秒。その間 Custom は前の形)
-            const auto h = getCustomHeights();
-            if (apvts.state.hasProperty("custom")) builder->request(h);
+            if (apvts.state.hasProperty("custom") || apvts.state.hasProperty("outline"))
+                builder->request(getCustomHeights(), getCustomOutline());
         }
 }
 
@@ -169,6 +188,9 @@ juce::String BZ16Processor::savePreset(const juce::File& f) const
     juce::Array<juce::var> hs;
     for (double x : getCustomHeights()) hs.add(x);
     root->setProperty("custom", hs);
+    juce::Array<juce::var> os;
+    for (double x : getCustomOutline()) os.add(x);
+    root->setProperty("outline", os);
     f.getParentDirectory().createDirectory();
     if (!f.replaceWithText(juce::JSON::toString(juce::var(root)))) return "Could not write " + f.getFullPathName();
     return {};
@@ -198,7 +220,11 @@ juce::String BZ16Processor::loadPreset(const juce::File& f)
     if (const auto* hs = v.getProperty("custom", {}).getArray(); hs && hs->size() == 16) {
         Heights h {};
         for (int i = 0; i < 16; ++i) h[size_t(i)] = juce::jlimit(-1.0, 1.0, double((*hs)[i]));
-        if (h != getCustomHeights() || !apvts.state.hasProperty("custom")) setCustomHeights(h);
+        // 輪郭がないファイル (5-4 より前) は今の輪郭
+        Outline o = bz16::standardOutline();
+        if (const auto* os = v.getProperty("outline", {}).getArray(); os && os->size() == 16)
+            for (int i = 0; i < 16; ++i) o[size_t(i)] = double((*os)[i]);
+        if (h != getCustomHeights() || o != getCustomOutline() || !apvts.state.hasProperty("custom")) setCustomShape(h, o);
     }
     return {};
 }

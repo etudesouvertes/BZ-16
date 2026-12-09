@@ -36,10 +36,13 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     juce::MidiKeyboardState keyboardState;  // 画面の鍵盤 (PC のキーボードでも弾ける)
 
-    // 描いた形 (Surface = Custom)。高さは apvts.state のプロパティ "custom" に16個の数で保存する
+    // 描いた形 (Surface = Custom)。高さは apvts.state のプロパティ "custom"、輪郭は "outline" に16個の数で保存する
     using Heights = bz16::CustomHeights;
+    using Outline = bz16::CustomOutline;
     Heights getCustomHeights() const;
+    Outline getCustomOutline() const;          // 保存がなければ今の輪郭 (角の丸い正方形)
     void setCustomHeights(const Heights& h);  // 保存して計算を頼む (メッセージスレッドから)
+    void setCustomShape(const Heights& h, const Outline& o);
     bz16::CustomStatus customStatus() const;
 
     // 設定ファイル (JSON): 全パラメーターと描いた形の高さ。失敗したら理由を返す (成功は空)

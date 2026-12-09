@@ -41,8 +41,8 @@ target_link_libraries(BZ16 PUBLIC BZ16Tables)
 
 target_sources(BZ16 PRIVATE plugin/Source/PluginProcessor.cpp plugin/Source/PluginEditor.cpp plugin/Source/ShapeView.cpp)
 
-# 描いた形の有限要素法 (ステップ5): Eigen (MPL2 の部分のみ) と Spectra (MPL2)
-target_include_directories(BZ16 PRIVATE external/eigen external/spectra/include)
+# 描いた形の有限要素法 (ステップ5): Eigen (MPL2 の部分のみ)、Spectra (MPL2)、CDT (MPL2、中の predicates.h は BSD-3)
+target_include_directories(BZ16 PRIVATE external/eigen external/spectra/include external/CDT/CDT/include)
 target_compile_definitions(BZ16 PRIVATE EIGEN_MPL2_ONLY)
 
 target_compile_definitions(BZ16

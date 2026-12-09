@@ -6,6 +6,27 @@
 namespace bz16 {
 
 using CustomHeights = std::array<double, 16>;  // Hc[i][j] (i が x 方向)、-1〜1
+using CustomOutline = std::array<double, 16>;  // 輪郭のアンカー点 8つ (x0, y0, x1, y1, ...)。大きさと位置は計算時に正規化する
+
+// 今の輪郭 (角の丸い正方形。curved.outline = ring([1, 1.25] * 4))
+inline CustomOutline standardOutline()
+{
+    CustomOutline o {};
+    for (int i = 0; i < 8; ++i) {
+        const double th = 2 * 3.14159265358979323846 * i / 8, r = (i % 2) ? 1.25 : 1.0;
+        o[size_t(2 * i)] = std::cos(th) * r;
+        o[size_t(2 * i + 1)] = std::sin(th) * r;
+    }
+    return o;
+}
+
+inline bool isStandardOutline(const CustomOutline& o)
+{
+    const auto s = standardOutline();
+    for (size_t i = 0; i < 16; ++i)
+        if (std::abs(o[i] - s[i]) > 1e-6) return false;
+    return true;
+}
 
 struct CustomStatus {
     bool busy = false;                     // 計算中 (待ちを含む)
@@ -13,6 +34,7 @@ struct CustomStatus {
     bool ready = false;                    // 1つでも計算が終わった形がある
     bool bowable[3] = {true, true, true};  // Low・Mid・High が全部の変形量で鳴るか
     CustomHeights heights {};              // いま鳴っている (渡した) 形
+    CustomOutline outline = standardOutline();  // いま鳴っている輪郭
     double seconds = 0;                    // 直近の計算時間
 };
 

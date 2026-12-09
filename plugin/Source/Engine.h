@@ -104,16 +104,24 @@ public:
         return -1;
     }
 
+    // 板の上の位置 (輪郭を変えたときは輪郭に合わせて動かす)
+    struct Spots {
+        double bowX = Positions::bowX, bowY = Positions::bowY;
+        double pickupX = Positions::pickupX, pickupY = Positions::pickupY;
+        double strikeX = Positions::strikeX, strikeY = Positions::strikeY;
+        double bowPickupX = Positions::bowPickupX, bowPickupY = Positions::bowPickupY;
+    };
+
     // 枠 i に、表 t の軸 axis と弓の動作点 bow[モード][k=0,0.25,..,1] を書く (作る側のスレッドで呼ぶ)
-    void writeSlot(int i, const ShapeTable& t, const std::string& axis, const BowPoint (&bow)[3][5])
+    void writeSlot(int i, const ShapeTable& t, const std::string& axis, const BowPoint (&bow)[3][5], const Spots& sp = {})
     {
         auto& sl = slots[size_t(i)];
         auto& c = sl.cache;
         t.stepFreqs(axis, c.f.data());
-        t.stepValues(axis, Positions::bowX, Positions::bowY, c.pb.data());
-        t.stepValues(axis, Positions::pickupX, Positions::pickupY, c.pp.data());
-        t.stepValues(axis, Positions::strikeX, Positions::strikeY, c.ps.data());
-        t.stepValues(axis, Positions::bowPickupX, Positions::bowPickupY, c.pq.data());
+        t.stepValues(axis, sp.bowX, sp.bowY, c.pb.data());
+        t.stepValues(axis, sp.pickupX, sp.pickupY, c.pp.data());
+        t.stepValues(axis, sp.strikeX, sp.strikeY, c.ps.data());
+        t.stepValues(axis, sp.bowPickupX, sp.bowPickupY, c.pq.data());
         for (int m = 0; m < 3; ++m)
             for (int k = 0; k < 5; ++k) sl.bow[m][k] = bow[m][k];
     }

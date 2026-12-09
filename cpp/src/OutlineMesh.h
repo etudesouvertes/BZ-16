@@ -146,6 +146,53 @@ inline std::vector<Vec2> resample(const std::vector<Vec2>& p, double hb)
     return out;
 }
 
+// 表の格子の大きさ (np.arange(lo - S, hi + 2S, S) と同じ個数)。左下の格子点は (x0 - S, y0 - S)
+inline void gridDims(const double (&bbox)[4], int& nx, int& ny)
+{
+    nx = int(std::ceil((bbox[2] + 2 * kSpacing - (bbox[0] - kSpacing)) / kSpacing));
+    ny = int(std::ceil((bbox[3] + 2 * kSpacing - (bbox[1] - kSpacing)) / kSpacing));
+}
+
+// 原点から角度 th の向きに、最初に輪郭と交わるまでの距離 (交わらなければ 0)
+inline double rayHit(const std::vector<Vec2>& p, double th)
+{
+    const double dx = std::cos(th), dy = std::sin(th);
+    double best = 1e30;
+    for (size_t i = 0; i < p.size(); ++i) {
+        const Vec2 a = p[i], b = p[(i + 1) % p.size()];
+        const double ex = b.x - a.x, ey = b.y - a.y;
+        const double den = dx * ey - dy * ex;
+        if (std::abs(den) < 1e-15) continue;
+        const double t = (a.x * ey - a.y * ex) / den;      // 光線の長さ
+        const double u = (a.x * dy - a.y * dx) / den;      // 辺の上の位置
+        if (t > 0 && u >= 0 && u <= 1) best = std::min(best, t);
+    }
+    return best < 1e29 ? best : 0.0;
+}
+
+// 位置 P (今の輪郭 from での座標) を、新しい輪郭 to に合わせて動かす。
+// 重心 (正規化で原点) から見た向きはそのまま、縁までの距離に対する割合を保つ。
+// 新しい位置が輪郭の外になったら (くびれの強い形など)、内側の点 (insidePts、[n][2]) のうち最も近いものにする。
+inline Vec2 mapPoint(const std::vector<Vec2>& from, const std::vector<Vec2>& to, Vec2 P, const std::vector<double>& insidePts)
+{
+    const double th = std::atan2(P.y, P.x);
+    const double r0 = rayHit(from, th), r1 = rayHit(to, th);
+    Vec2 q {0, 0};
+    if (r0 > 0 && r1 > 0) {
+        const double f = std::hypot(P.x, P.y) / r0;
+        q = {std::cos(th) * f * r1, std::sin(th) * f * r1};
+    }
+    if (inside(to, q) && distToBoundary(to, q) > 0.005) return q;
+    double bd = 1e30;
+    Vec2 best = q;
+    for (size_t i = 0; i + 1 < insidePts.size(); i += 2) {
+        const Vec2 c {insidePts[i], insidePts[i + 1]};
+        const double d = (c.x - q.x) * (c.x - q.x) + (c.y - q.y) * (c.y - q.y);
+        if (d < bd && distToBoundary(to, c) > 0.005) { bd = d; best = c; }
+    }
+    return best;
+}
+
 struct Quality { double minAngleDeg = 0; int below20 = 0; };
 
 // メッシュを作る。h: 内側の三角格子の間隔、hb: 輪郭の上の点の間隔
@@ -213,9 +260,8 @@ inline ShellMesh makeMesh(const std::vector<Vec2>& poly, double h = 0.004, doubl
     double cx = 0, cy = 0;
     for (const auto& v : poly) { cx += v.x; cy += v.y; }
     cx /= double(poly.size()); cy /= double(poly.size());
-    // np.arange(lo - S, hi + 2S, S) と同じ個数
-    const int nxg = int(std::ceil((x1 + 2 * kSpacing - (x0 - kSpacing)) / kSpacing));
-    const int nyg = int(std::ceil((y1 + 2 * kSpacing - (y0 - kSpacing)) / kSpacing));
+    int nxg, nyg;
+    gridDims(m.bbox, nxg, nyg);
     for (int jy = 0; jy < nyg; ++jy)
         for (int ix = 0; ix < nxg; ++ix) {
             const double x = x0 - kSpacing + ix * kSpacing, y = y0 - kSpacing + jy * kSpacing;
