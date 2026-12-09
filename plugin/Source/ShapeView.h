@@ -1,4 +1,6 @@
-// 描いた形の編集画面 (ステップ5-3b)。板を上から見た図を高さで色分けし、4×4 の制御点を上下ドラッグで動かす。
+// 描いた形の編集画面 (ステップ5-3b、輪郭は5-4c)。
+// Height: 板を上から見た図を高さで色分けし、4×4 の制御点を上下ドラッグで動かす。
+// Outline: 輪郭のアンカー点 8つを2次元にドラッグする (自分と交差する動きは受け付けない)。
 // 指を離して少し後に計算を頼む。進み具合と、弓で鳴りにくいモードを表示する。
 #pragma once
 #include "PluginProcessor.h"
@@ -17,30 +19,48 @@ public:
 
 private:
     using Heights = BZ16Processor::Heights;
+    using Outline = BZ16Processor::Outline;
+    enum class Mode { Height, Outline };
+
+    // 輪郭の正規化 (面積と位置をそろえる変換)。ドラッグ中は固定して、点が指に付いてくるようにする
+    struct Norm { double scale = 1, sx = 0, sy = 0; };
+    // 画面への写し方 (m → 画素)。ドラッグ中は固定する
+    struct View { double s = 1, mx = 0, my = 0; float cx = 0, cy = 0; };
 
     void timerCallback() override;
-    void setHeights(const Heights& h, bool commitNow);  // 表示を更新し、計算を頼む (commitNow でなければ少し後)
+    void setShape(const Heights& h, const Outline& o, bool commitNow);  // 表示を更新し、計算を頼む
+    void rebuildGeometry(bool keepFrame);  // 輪郭・色の図・写し方を作り直す (keepFrame: 正規化と写し方を変えない)
     void rebuildImage();
-    juce::Point<float> pointPos(int i, int j) const;    // 制御点 (i が x 方向) の画面上の位置
-    int hitPoint(juce::Point<float> p) const;
+    void fitView();
+    juce::Point<float> toScreen(double x, double y) const;
+    void toMetres(juce::Point<float> p, double& x, double& y) const;
+    juce::Point<float> heightPointPos(int i, int j) const;  // 高さの制御点 (i が x 方向)
+    juce::Point<float> anchorPos(int i) const;               // 輪郭のアンカー点
+    int hitHeightPoint(juce::Point<float> p) const;
+    int hitAnchor(juce::Point<float> p) const;
     void selectCustomSurface();
+    void setMode(Mode m);
+    bool built() const;
 
     BZ16Processor& proc;
+    Mode mode = Mode::Height;
     Heights h {};
-    double x0 = 0, y0 = 0, x1 = 1, y1 = 1;   // 板の外接矩形 [m]
-    juce::Rectangle<float> plate;            // 画面上の外接矩形
-    juce::Image mask;                        // 板の内側 (外接矩形と同じ縦横比、白が内側)
-    juce::Image picture;                     // 高さで色分けした図
-    std::vector<std::array<float, 8>> weights;  // 画素ごとのベジェの重み (x 方向4つ、y 方向4つ)
-    std::vector<int> pixels;                    // 内側の画素の番号
+    Outline o {};
+    Norm norm;
+    View view;
+    std::vector<juce::Point<double>> poly;  // 輪郭 (m、正規化済み)
+    double bx0 = 0, by0 = 0, bx1 = 1, by1 = 1;  // 輪郭の外接矩形 (高さのベジェ曲面の範囲)
+    juce::Rectangle<float> area;            // 図を描く範囲
+    juce::Image picture;                    // 高さで色分けした図 (外接矩形の範囲)
     int drag = -1;
     double dragStart = 0;
     float dragY = 0;
-    int commitCountdown = 0;   // タイマーの回数 (0 で頼む)
+    int commitCountdown = 0;
     bool pendingCommit = false;
     bz16::CustomStatus status;
 
-    juce::OwnedArray<juce::TextButton> presets;
+    juce::TextButton heightTab {"Height"}, outlineTab {"Outline"};
+    juce::OwnedArray<juce::TextButton> heightPresets, outlinePresets;
     juce::Label hint;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ShapeView)
