@@ -13,7 +13,8 @@ BZ16Processor::BZ16Processor()
     // 埋め込んだ形状テーブルを読む
     int size = 0;
     const char* json = TablesData::getNamedResource("tables_json", size);
-    table.parseHeader(std::string(json, size_t(size)));
+    tablesJson.assign(json, size_t(size));
+    table.parseHeader(tablesJson);
     for (int s = 0; s < 4; ++s) {
         const char* bin = TablesData::getNamedResource(kAxisResources[s], size);
         table.addAxis(bz16::surfaceKey(s), bin, size_t(size));
@@ -21,6 +22,33 @@ BZ16Processor::BZ16Processor()
     engine.init(table);
     const char* map = TablesData::getNamedResource("bowmap_txt", size);
     engine.loadBowMap(std::string(map, size_t(size)));
+
+    int flatSize = 0, meshSize = 0;
+    const char* flat = TablesData::getNamedResource("dome_bin", flatSize);
+    const char* mesh = TablesData::getNamedResource("mesh_bin", meshSize);
+    builder = std::make_unique<bz16::CustomBuilder>(engine, tablesJson, flat, size_t(flatSize), mesh, size_t(meshSize));
+}
+
+BZ16Processor::~BZ16Processor()
+{
+    builder.reset();  // 計算中なら終わるまで待つ (Engine より先に止める)
+}
+
+BZ16Processor::Heights BZ16Processor::getCustomHeights() const
+{
+    Heights h {};
+    const auto tok = juce::StringArray::fromTokens(apvts.state.getProperty("custom").toString(), " ", "");
+    if (tok.size() == 16)
+        for (int i = 0; i < 16; ++i) h[size_t(i)] = juce::jlimit(-1.0, 1.0, tok[i].getDoubleValue());
+    return h;
+}
+
+void BZ16Processor::setCustomHeights(const Heights& h)
+{
+    juce::StringArray tok;
+    for (double x : h) tok.add(juce::String(x, 4));
+    apvts.state.setProperty("custom", tok.joinIntoString(" "), nullptr);
+    builder->request(h);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout()
@@ -28,7 +56,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
     using namespace juce;
     AudioProcessorValueTreeState::ParameterLayout l;
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"surface", 1}, "Surface",
-                                                 StringArray {"Dome", "Saddle", "Gutter", "Free"}, 0));
+                                                 StringArray {"Dome", "Saddle", "Gutter", "Free", "Custom"}, 0));
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"exciter", 1}, "Exciter",
                                                  StringArray {"Mallet", "Bow", "Feedback"}, 0));
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"bowmode", 1}, "Bow mode",
@@ -108,7 +136,12 @@ void BZ16Processor::getStateInformation(juce::MemoryBlock& destData)
 void BZ16Processor::setStateInformation(const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
-        if (xml->hasTagName(apvts.state.getType())) apvts.replaceState(juce::ValueTree::fromXml(*xml));
+        if (xml->hasTagName(apvts.state.getType())) {
+            apvts.replaceState(juce::ValueTree::fromXml(*xml));
+            // 描いた形は保存していないので計算し直す (約10秒。その間 Custom は前の形)
+            const auto h = getCustomHeights();
+            if (apvts.state.hasProperty("custom")) builder->request(h);
+        }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new BZ16Processor(); }

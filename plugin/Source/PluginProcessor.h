@@ -1,10 +1,12 @@
 #pragma once
+#include "CustomShape.h"
 #include "Engine.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 
 class BZ16Processor : public juce::AudioProcessor {
 public:
     BZ16Processor();
+    ~BZ16Processor() override;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -32,10 +34,18 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     juce::MidiKeyboardState keyboardState;  // 画面の鍵盤 (PC のキーボードでも弾ける)
 
+    // 描いた形 (Surface = Custom)。高さは apvts.state のプロパティ "custom" に16個の数で保存する
+    using Heights = bz16::CustomBuilder::Heights;
+    Heights getCustomHeights() const;
+    void setCustomHeights(const Heights& h);  // 保存して計算を頼む (メッセージスレッドから)
+    bz16::CustomBuilder::Status customStatus() const { return builder->status(); }
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     bz16::ShapeTable table;
     bz16::Engine engine;
+    std::string tablesJson;
+    std::unique_ptr<bz16::CustomBuilder> builder;
     std::vector<float> mono;
     juce::SmoothedValue<float> volume;
 

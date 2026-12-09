@@ -35,10 +35,15 @@ juce_add_binary_data(BZ16Tables
         data/tables/saddle.bin
         data/tables/gutter.bin
         data/tables/free.bin
-        data/bowmap/bowmap.txt)
+        data/bowmap/bowmap.txt
+        data/mesh/mesh.bin)
 target_link_libraries(BZ16 PUBLIC BZ16Tables)
 
 target_sources(BZ16 PRIVATE plugin/Source/PluginProcessor.cpp plugin/Source/PluginEditor.cpp)
+
+# 描いた形の有限要素法 (ステップ5): Eigen (MPL2 の部分のみ) と Spectra (MPL2)
+target_include_directories(BZ16 PRIVATE external/eigen external/spectra/include)
+target_compile_definitions(BZ16 PRIVATE EIGEN_MPL2_ONLY)
 
 target_compile_definitions(BZ16
     PUBLIC
@@ -53,7 +58,7 @@ target_compile_definitions(BZ16
         JUCE_USE_WEBP=0)
 
 if(MSVC)
-    target_compile_options(BZ16 PRIVATE /utf-8 /arch:AVX2)
+    target_compile_options(BZ16 PRIVATE /utf-8 /arch:AVX2 /bigobj)
 endif()
 
 target_link_libraries(BZ16

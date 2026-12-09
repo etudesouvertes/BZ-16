@@ -5,6 +5,7 @@
 #include "../../cpp/src/ShapeTable.h"
 #include "Decimator.h"
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <sstream>
@@ -13,7 +14,8 @@
 
 namespace bz16 {
 
-enum class Surface { Dome = 0, Saddle, Gutter, Free };
+enum class Surface { Dome = 0, Saddle, Gutter, Free, Custom };
+constexpr int kCustomSurface = int(Surface::Custom);
 inline const char* surfaceKey(int s)
 {
     static const char* keys[] = {"dome", "saddle", "gutter", "free"};
@@ -72,7 +74,58 @@ public:
             table.stepValues(ax, Positions::strikeX, Positions::strikeY, c.ps.data());
             table.stepValues(ax, Positions::bowPickupX, Positions::bowPickupY, c.pq.data());
         }
+        // 描いた形の枠: 最初は全部の段を平板にしておく (まだ何も描いていない Custom は平板の音)
+        for (auto& sl : slots) {
+            auto& c = sl.cache;
+            const auto& f = cache[0];
+            const size_t SM = size_t(nSteps) * nm;
+            c.f.resize(SM); c.pb.resize(SM); c.pp.resize(SM); c.ps.resize(SM); c.pq.resize(SM);
+            for (size_t j = 0; j < SM; ++j) {
+                const size_t j0 = j % size_t(nm);
+                c.f[j] = f.f[j0]; c.pb[j] = f.pb[j0]; c.pp[j] = f.pp[j0]; c.ps[j] = f.ps[j0]; c.pq[j] = f.pq[j0];
+            }
+        }
+        curSlot = 0;
     }
+
+    // ---- 描いた形 (Custom) の受け渡し。作る側 (別スレッド) と音を作るスレッドの間でロックを使わない ----
+    // 作る側: freeSlot() で空いた枠を得て writeSlot() で書き、publish() で渡す。音を作る側は次のブロックで切り替える。
+    // 発音中のボイスは発音時の枠を使い続ける。枠が空いているかは、音を作る側が毎ブロック busy に書く
+    // (使っている枠のビット)。最後に渡した枠は、まだ切り替わっていないかもしれないので空きとみなさない。
+    static constexpr int kSlots = 8;
+    struct BowPoint { float fb = 0.35f, vb = 0.15f; };
+    struct AxisCache { std::vector<float> f, pb, pp, ps, pq; };  // pq: 弓・フィードバックの収音点
+
+    int freeSlot() const
+    {
+        const unsigned b = busy.load();
+        for (int i = 0; i < kSlots; ++i)
+            if (!(b & (1u << i)) && i != lastPublished && i != curSlotForBuilder()) return i;
+        return -1;
+    }
+
+    // 枠 i に、表 t の軸 axis と弓の動作点 bow[モード][k=0,0.25,..,1] を書く (作る側のスレッドで呼ぶ)
+    void writeSlot(int i, const ShapeTable& t, const std::string& axis, const BowPoint (&bow)[3][5])
+    {
+        auto& sl = slots[size_t(i)];
+        auto& c = sl.cache;
+        t.stepFreqs(axis, c.f.data());
+        t.stepValues(axis, Positions::bowX, Positions::bowY, c.pb.data());
+        t.stepValues(axis, Positions::pickupX, Positions::pickupY, c.pp.data());
+        t.stepValues(axis, Positions::strikeX, Positions::strikeY, c.ps.data());
+        t.stepValues(axis, Positions::bowPickupX, Positions::bowPickupY, c.pq.data());
+        for (int m = 0; m < 3; ++m)
+            for (int k = 0; k < 5; ++k) sl.bow[m][k] = bow[m][k];
+    }
+
+    void publish(int i)
+    {
+        lastPublished = i;
+        pending.store(i);
+    }
+
+    // 平板の地図の動作点 (k=0)。描いた形の地図の k=0 に使う
+    BowPoint flatBowPoint(int mi) const { return bowMap[mi][0][0]; }
 
     // 弓の地図 (cpp/tools/bowmap が作る data/bowmap/bowmap.txt) を読む
     void loadBowMap(const std::string& text)
@@ -97,6 +150,9 @@ public:
                 bowMap[mi][s][ki] = {float(fb), float(vb)};
             }
         }
+        for (auto& sl : slots)
+            for (int mi = 0; mi < 3; ++mi)
+                for (int ki = 0; ki < 5; ++ki) sl.bow[mi][ki] = bowMap[mi][0][0];
     }
 
     void prepare(double hostRate)
@@ -119,8 +175,13 @@ public:
     void noteOn(int note, float velocity)
     {
         Voice* v = nullptr;
+        // 同じ鍵は同じ板を鳴らし直す。ただし曲面・励振・描いた形が変わっていたら、新しいボイスで鳴らす
+        // (前の音はそのまま減衰する。描き換えた形が次の打鍵からすぐ聞こえるように)
+        const int surf = std::clamp(params.surface, 0, kCustomSurface);
         for (auto& x : voices)
-            if (x.active && x.note == note) { v = &x; break; }  // 同じ鍵は同じ板を鳴らし直す
+            if (x.active && x.note == note && x.surface == surf && x.exciter == params.exciter
+                && (x.exciter == int(Exciter::Mallet) || x.target == kBowModes[std::clamp(params.bowMode, 0, 2)])
+                && (surf != kCustomSurface || x.slot == curSlot)) { v = &x; break; }
         if (!v)
             for (auto& x : voices)
                 if (!x.active) { v = &x; break; }
@@ -133,7 +194,8 @@ public:
         const bool fresh = !v->active;
         if (fresh) {
             v->mv.reset();
-            v->surface = params.surface;
+            v->surface = std::clamp(params.surface, 0, kCustomSurface);
+            v->slot = curSlot;
             v->exciter = params.exciter;
             v->target = kBowModes[std::clamp(params.bowMode, 0, 2)];
             v->gain = kGain[v->exciter][std::clamp(params.bowMode, 0, 2)];
@@ -141,7 +203,7 @@ public:
             if (v->exciter == int(Exciter::Mallet)) {
                 v->ratio = keyHz / kC4;  // 平板の最低モードが鍵盤の音程
             } else {
-                v->ratio = keyHz / targetFreq(v->surface, v->target, kCur);  // 鳴らすモードが鍵盤の音程
+                v->ratio = keyHz / targetFreq(axisOf(*v), v->target, kCur);  // 鳴らすモードが鍵盤の音程
             }
             v->quiet = 0;
             v->bp = {};
@@ -160,7 +222,7 @@ public:
         } else {
             // 地図の動作点 (C4 に移調した板での値) を、音程に比例させる (周波数と弓圧を同じ倍率にすると力学は相似)
             const double r = kC4 * std::pow(2.0, (note - 60) / 12.0) / kC4;
-            const auto op = bowPoint(v->bowModeIndex(), v->surface, kCur);
+            const auto op = bowPoint(*v, kCur);
             v->fb = float(op.fb * r * params.pressure);
             v->vb = float(op.vb * params.speed);
             v->fbGain = float(0.05 * r * params.pressure);
@@ -234,7 +296,7 @@ private:
     struct Voice {
         ModalVoice<float> mv;
         bool active = false;
-        int note = -1, surface = 0, exciter = 0, target = 1, age = 0, quiet = 0;
+        int note = -1, surface = 0, exciter = 0, target = 1, age = 0, quiet = 0, slot = 0;
         double ratio = 1;
         // マレット
         int pulseLen = 0, pulsePos = 0;
@@ -246,8 +308,7 @@ private:
         float level = 0, gain = 1;
         int bowModeIndex() const { return target == kBowModes[0] ? 0 : target == kBowModes[1] ? 1 : 2; }
     };
-    struct AxisCache { std::vector<float> f, pb, pp, ps, pq; };  // pq: 弓・フィードバックの収音点
-    struct BowPoint { float fb = 0.35f, vb = 0.15f; };
+    struct Slot { AxisCache cache; BowPoint bow[3][5]; };
 
     const ShapeTable* tab = nullptr;
     int nm = 0, nSteps = 0;
@@ -256,6 +317,15 @@ private:
     std::array<Voice, kVoices> voices;
     std::array<AxisCache, 4> cache;
     BowPoint bowMap[3][4][5];  // [モード][曲面][k=0,0.25,...,1]
+    std::array<Slot, kSlots> slots;
+    int curSlot = 0;                       // 音を作るスレッドだけが書く
+    std::atomic<int> pending {-1};         // 作る側が渡した枠 (未切り替え)
+    std::atomic<unsigned> busy {1u};       // 音を作る側が使っている枠のビット
+    std::atomic<int> curSlotShared {0};    // curSlot の写し (作る側が読む)
+    int lastPublished = 0;                 // 作る側だけが読み書き
+    int curSlotForBuilder() const { return curSlotShared.load(); }
+
+    const AxisCache& axisOf(const Voice& v) const { return v.surface == kCustomSurface ? slots[size_t(v.slot)].cache : cache[size_t(v.surface)]; }
     Decimator2 dec;
     float kCur = 0, kAlpha = 0.1f, gateStep = 0.001f;
     int blockPos = 0;
@@ -294,6 +364,12 @@ private:
 
     void startBlock()
     {
+        const int p = pending.exchange(-1);
+        if (p >= 0) { curSlot = p; curSlotShared.store(p); }
+        unsigned b = 1u << curSlot;
+        for (const auto& v : voices)
+            if (v.active && v.surface == kCustomSurface) b |= 1u << v.slot;
+        busy.store(b);
         kCur += kAlpha * (params.shape - kCur);
         const int quietBlocks = int(0.2 * sr / kShapeBlock);
         for (auto& v : voices) {
@@ -312,28 +388,30 @@ private:
     }
 
     // C4 に合わせた板での、モード T の周波数 (曲面 s、変形量 k)
-    float targetFreq(int s, int T, float k) const
+    float targetFreq(const AxisCache& c, int T, float k) const
     {
         int i; double t;
         tab->stepOf(k, i, t);
-        const auto& f = cache[s].f;
+        const auto& f = c.f;
         return float((1 - t) * f[size_t(i) * nm + T] + t * f[size_t(i + 1) * nm + T]);
     }
 
-    BowPoint bowPoint(int mi, int s, float k) const
+    BowPoint bowPoint(const Voice& v, float k) const
     {
         const float x = std::clamp(k, 0.f, 1.f) * 4.f;
         const int i = std::min(int(x), 3);
         const float t = x - i;
-        const auto& a = bowMap[mi][s][i];
-        const auto& b = bowMap[mi][s][i + 1];
+        const int mi = v.bowModeIndex();
+        const auto* row = v.surface == kCustomSurface ? slots[size_t(v.slot)].bow[mi] : bowMap[mi][v.surface];
+        const auto& a = row[i];
+        const auto& b = row[i + 1];
         // 対数で補間 (格子が等比なので)
         return {std::exp((1 - t) * std::log(a.fb) + t * std::log(b.fb)), std::exp((1 - t) * std::log(a.vb) + t * std::log(b.vb))};
     }
 
     void updateShape(Voice& v)
     {
-        const auto& c = cache[v.surface];
+        const auto& c = axisOf(v);
         int i; double tt;
         tab->stepOf(kCur, i, tt);
         const float t = float(tt), u = 1.f - t;
