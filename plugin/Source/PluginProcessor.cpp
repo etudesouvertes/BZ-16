@@ -147,4 +147,60 @@ void BZ16Processor::setStateInformation(const void* data, int sizeInBytes)
         }
 }
 
+juce::File BZ16Processor::presetFolder()
+{
+    return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Etudes ouvertes/BZ-16/Presets");
+}
+
+juce::String BZ16Processor::savePreset(const juce::File& f) const
+{
+    auto* root = new juce::DynamicObject();
+    root->setProperty("format", "BZ-16 preset");
+    root->setProperty("version", 1);
+    auto* params = new juce::DynamicObject();
+    for (auto* p : getParameters()) {
+        auto* rp = dynamic_cast<juce::RangedAudioParameter*>(p);
+        if (!rp) continue;
+        // 選択は名前、数値はそのままの値で書く (人が読めて、選択肢が増えても崩れない)
+        if (auto* c = dynamic_cast<juce::AudioParameterChoice*>(rp)) params->setProperty(rp->getParameterID(), c->getCurrentChoiceName());
+        else params->setProperty(rp->getParameterID(), rp->convertFrom0to1(rp->getValue()));
+    }
+    root->setProperty("params", juce::var(params));
+    juce::Array<juce::var> hs;
+    for (double x : getCustomHeights()) hs.add(x);
+    root->setProperty("custom", hs);
+    f.getParentDirectory().createDirectory();
+    if (!f.replaceWithText(juce::JSON::toString(juce::var(root)))) return "Could not write " + f.getFullPathName();
+    return {};
+}
+
+juce::String BZ16Processor::loadPreset(const juce::File& f)
+{
+    const auto v = juce::JSON::parse(f.loadFileAsString());
+    if (v.getProperty("format", {}).toString() != "BZ-16 preset") return "Not a BZ-16 preset: " + f.getFileName();
+    const auto params = v.getProperty("params", {});
+    for (auto* p : getParameters()) {
+        auto* rp = dynamic_cast<juce::RangedAudioParameter*>(p);
+        if (!rp || !params.hasProperty(rp->getParameterID())) continue;  // ないものは今の値のまま
+        const auto x = params[rp->getParameterID().toRawUTF8()];
+        float norm;
+        if (auto* c = dynamic_cast<juce::AudioParameterChoice*>(rp)) {
+            const int i = c->choices.indexOf(x.toString());
+            if (i < 0) continue;
+            norm = c->convertTo0to1(float(i));
+        } else {
+            norm = rp->convertTo0to1(float(double(x)));
+        }
+        rp->beginChangeGesture();
+        rp->setValueNotifyingHost(norm);
+        rp->endChangeGesture();
+    }
+    if (const auto* hs = v.getProperty("custom", {}).getArray(); hs && hs->size() == 16) {
+        Heights h {};
+        for (int i = 0; i < 16; ++i) h[size_t(i)] = juce::jlimit(-1.0, 1.0, double((*hs)[i]));
+        if (h != getCustomHeights() || !apvts.state.hasProperty("custom")) setCustomHeights(h);
+    }
+    return {};
+}
+
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new BZ16Processor(); }

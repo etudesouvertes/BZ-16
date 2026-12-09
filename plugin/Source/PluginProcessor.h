@@ -42,6 +42,11 @@ public:
     void setCustomHeights(const Heights& h);  // 保存して計算を頼む (メッセージスレッドから)
     bz16::CustomStatus customStatus() const;
 
+    // 設定ファイル (JSON): 全パラメーターと描いた形の高さ。失敗したら理由を返す (成功は空)
+    juce::String savePreset(const juce::File& f) const;
+    juce::String loadPreset(const juce::File& f);
+    static juce::File presetFolder();  // 書類/Etudes ouvertes/BZ-16/Presets
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     bz16::ShapeTable table;

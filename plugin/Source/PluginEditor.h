@@ -33,6 +33,10 @@ private:
     std::array<Choice, 3> choices;
     std::array<Knob, 6> knobs;
     juce::TextButton octDown {"Oct -"}, octUp {"Oct +"};
+    juce::TextButton saveButton {"Save..."}, loadButton {"Load..."};
+    std::unique_ptr<juce::FileChooser> chooser;
+    void savePreset();
+    void loadPreset();
     juce::Label keysHint;
     juce::MidiKeyboardComponent keyboard;
     ShapeView shapeView;

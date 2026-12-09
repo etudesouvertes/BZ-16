@@ -33,6 +33,15 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         addAndMakeVisible(k.label);
     }
 
+    for (auto* b : {&saveButton, &loadButton}) {
+        b->setWantsKeyboardFocus(false);
+        addAndMakeVisible(*b);
+    }
+    saveButton.setTooltip("Save all settings and the custom shape to a file");
+    loadButton.setTooltip("Load settings and the custom shape from a file");
+    saveButton.onClick = [this] { savePreset(); };
+    loadButton.onClick = [this] { loadPreset(); };
+
     for (auto* b : {&octDown, &octUp}) {
         b->setWantsKeyboardFocus(false);
         addAndMakeVisible(*b);
@@ -61,6 +70,40 @@ void BZ16Editor::timerCallback()
     keyboard.grabKeyboardFocus();
 }
 
+void BZ16Editor::savePreset()
+{
+    const auto dir = BZ16Processor::presetFolder();
+    dir.createDirectory();
+    chooser = std::make_unique<juce::FileChooser>("Save preset", dir.getChildFile("My preset.json"), "*.json");
+    chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                             | juce::FileBrowserComponent::warnAboutOverwriting,
+                         [this](const juce::FileChooser& fc) {
+                             auto f = fc.getResult();
+                             if (f == juce::File {}) return;
+                             if (!f.hasFileExtension("json")) f = f.withFileExtension("json");
+                             const auto err = proc.savePreset(f);
+                             if (err.isNotEmpty())
+                                 juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "BZ-16", err);
+                             keyboard.grabKeyboardFocus();
+                         });
+}
+
+void BZ16Editor::loadPreset()
+{
+    const auto dir = BZ16Processor::presetFolder();
+    dir.createDirectory();
+    chooser = std::make_unique<juce::FileChooser>("Load preset", dir, "*.json");
+    chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                         [this](const juce::FileChooser& fc) {
+                             const auto f = fc.getResult();
+                             if (!f.existsAsFile()) return;
+                             const auto err = proc.loadPreset(f);
+                             if (err.isNotEmpty())
+                                 juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "BZ-16", err);
+                             keyboard.grabKeyboardFocus();
+                         });
+}
+
 void BZ16Editor::setOctave(int baseOctave)
 {
     octave = juce::jlimit(2, 8, baseOctave);
@@ -87,7 +130,12 @@ void BZ16Editor::resized()
     auto r = getLocalBounds().reduced(12);
     shapeView.setBounds(r.removeFromRight(300));
     r.removeFromRight(12);
-    r.removeFromTop(44);
+    {
+        auto top = r.removeFromTop(44).removeFromTop(28);
+        loadButton.setBounds(top.removeFromRight(80));
+        top.removeFromRight(6);
+        saveButton.setBounds(top.removeFromRight(80));
+    }
     auto choiceRow = r.removeFromTop(52);
     const int cw = choiceRow.getWidth() / 3;
     for (auto& c : choices) {
