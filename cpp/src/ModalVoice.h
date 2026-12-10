@@ -38,6 +38,7 @@ struct ModalVoice {
     alignas(32) T phb[kMaxModes] {};
     alignas(32) T phbd[kMaxModes] {};  // φ_b / (1 + σdt)
     alignas(32) T phsd[kMaxModes] {};  // φ_s / (1 + σdt)
+    alignas(32) T phs[kMaxModes] {};   // φ_s (打点の変位・速度を求める用)
     alignas(32) T php[kMaxModes] {};
     alignas(32) T php2[kMaxModes] {};  // 2つ目の収音点 (ステレオの右)
     T y2 = 0;                          // 直前の tick での2つ目の収音点の速度
@@ -79,6 +80,7 @@ struct ModalVoice {
             phb[i] = T(phB[i]);
             phbd[i] = T(phB[i]) * di;
             phsd[i] = T(phS[i]) * di;
+            phs[i] = T(phS[i]);
             php[i] = T(phP[i]);
             php2[i] = phP2 ? T(phP2[i]) : T(0);
             gg += T(phB[i]) * T(phB[i]) * dt * di;
@@ -137,6 +139,20 @@ struct ModalVoice {
     {
         T s = 0;
         for (int i = 0; i < nm; ++i) s += phb[i] * v[i];
+        return s;
+    }
+
+    // 打点の変位・速度 (マレットの接触の計算用)
+    T strikeDisp() const
+    {
+        T s = 0;
+        for (int i = 0; i < nm; ++i) s += phs[i] * q[i];
+        return s;
+    }
+    T strikeVel() const
+    {
+        T s = 0;
+        for (int i = 0; i < nm; ++i) s += phs[i] * v[i];
         return s;
     }
 

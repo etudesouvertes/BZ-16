@@ -72,3 +72,6 @@ add_executable(exprcheck tools/exprcheck.cpp)
 # 変形量の自動化 (エンベロープ・LFO) の確認
 add_executable(modcheck tools/modcheck.cpp)
 add_executable(fbcheck tools/fbcheck.cpp)
+
+# 繝槭Ξ繝�繝医�ｮ譚占ｳｪ縺ｮ隧ｦ閨ｴ
+add_executable(malletcheck tools/malletcheck.cpp)
