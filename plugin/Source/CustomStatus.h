@@ -39,6 +39,7 @@ struct CustomStatus {
     double seconds = 0;                    // 直近の計算時間
     bool preview = false;                  // いま鳴っている形は試し鳴らし (k=0.5・1 だけ解いて間を補間した表)
     double previewSeconds = 0;             // 試し鳴らしが鳴るまでの時間
+    bool bowMapped = true;                 // 弓の地図を作った (false なら bowable は未確認。マレットのときは作らない)
 };
 
 // 全部の高さがほぼ 0 なら平板

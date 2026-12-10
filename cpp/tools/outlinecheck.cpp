@@ -70,6 +70,7 @@ int main(int argc, char** argv)
     const auto flat = readAll(dir + "/tables/dome.bin");
     const auto mesh = readAll(dir + "/mesh/mesh.bin");
     CustomBuilder builder(eng, std::string(json.begin(), json.end()), flat.data(), flat.size(), mesh.data(), mesh.size(), threads);
+    builder.setNeedBowMap(true);
 
     const double ones[8] = {1, 1, 1, 1, 1, 1, 1, 1};
     const double pea[8] = {1, 1, 0.25, 1, 1, 1, 0.25, 1};

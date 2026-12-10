@@ -336,12 +336,13 @@ void ShapeView::paint(juce::Graphics& g)
         const bool previewing = !pendingCommit && status.preview && status.ready && status.heights == h && status.outline == o;
         g.drawText(pendingCommit ? juce::String("Waiting...")
                    : previewing ? "Preview playing (" + juce::String(status.previewSeconds, 1) + " s), refining... " + juce::String(int(status.progress * 100)) + "%"
+                   : built() && !status.bowMapped ? "Computing bow map... " + juce::String(int(status.progress * 100)) + "%"
                                 : "Computing shape... " + juce::String(int(status.progress * 100)) + "%",
                    r.removeFromTop(18), juce::Justification::centredLeft);
     } else if (built() || (bz16::isFlatHeights(h) && bz16::isStandardOutline(o))) {
         juce::StringArray weak;
         const char* names[] = {"Low", "Mid", "High"};
-        if (built())
+        if (built() && status.bowMapped)
             for (int i = 0; i < 3; ++i)
                 if (!status.bowable[i]) weak.add(names[i]);
         juce::String line = !built() ? juce::String("Flat plate")

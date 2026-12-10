@@ -90,6 +90,7 @@ int main(int argc, char** argv)
     const auto flat = readAll(dir + "/tables/dome.bin");
     const auto mesh = readAll(dir + "/mesh/mesh.bin");
     CustomBuilder builder(eng, std::string(json.begin(), json.end()), flat.data(), flat.size(), mesh.data(), mesh.size(), 0);
+    builder.setNeedBowMap(true);
 
     const std::vector<std::string> surfaces {"Dome", "Saddle", "Gutter", "Free", "Custom"};
     const std::vector<std::string> exciters {"Mallet", "Bow", "Feedback"};

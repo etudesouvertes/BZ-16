@@ -66,11 +66,17 @@ public:
         cv.notify_all();
     }
 
+    // 弓の地図が要るか (励振が弓・フィードバックのとき true)。音を作るスレッドから毎ブロック呼んでよい (ロックなし)。
+    // マレットだけのうちは地図を作らず (約1〜1.5秒の短縮)、弓・フィードバックに切り替えたときに作る
+    void setNeedBowMap(bool b) { needBow.store(b); }
+
     Status status() const
     {
         std::lock_guard<std::mutex> lk(mx);
         Status s = st;
-        if (s.busy) {
+        if (s.busy && mapOnlyRun) {
+            s.progress = std::min(1.f, float(mapDone.load()) / float(mapSims));
+        } else if (s.busy) {
             // 時間の割合の目安: 輪郭の準備 (メッシュ・平板・出発ブロック) 30%、有限要素法 50%、弓の地図 20%
             const float wi = baseRun ? 0.3f : 0.f, wf = (1.f - wi) * 0.73f, wm = 1.f - wi - wf;
             s.progress = std::min(1.f, wi * float(initDone.load()) / 2.f + wf * float(femDone.load()) / float(std::max(1, work.nSteps - 1))
@@ -115,6 +121,14 @@ private:
     Status st;
     std::atomic<int> initDone {0}, femDone {0}, mapDone {0};
     std::atomic<bool> newer {false};  // 計算中に新しい形が頼まれた
+    std::atomic<bool> needBow {false}; // 弓の地図が要る (励振が弓・フィードバック)
+    bool mapMissing = false;           // いま鳴っている形の弓の地図を作っていない (作る側だけが使う)
+    bool mapOnlyRun = false;           // mx で守る (弓の地図だけを作っている)
+    // いま鳴っている形 (地図だけを後で作るときに使う。作る側だけが使う)
+    Heights curH {};
+    Outline curO = standardOutline();
+    Engine::BowPoint curBow[3][5] {};
+    bool curBowable[3] = {true, true, true};
     bool previewDone = false;         // この形の試し鳴らしを渡した (作る側だけが使う)
     bool baseRun = false;  // mx で守る
     int mapSims = 300;     // mx で守る (弓の地図の計算回数の目安)
@@ -127,8 +141,24 @@ private:
             Outline o;
             {
                 std::unique_lock<std::mutex> lk(mx);
-                cv.wait(lk, [this] { return quit || hasWant; });
+                // needBow はロックなしで変わるので、0.1 秒ごとにも見る
+                while (!cv.wait_for(lk, std::chrono::milliseconds(100), [this] { return quit || hasWant || (mapMissing && needBow.load()); })) {}
                 if (quit) return;
+                if (!hasWant) {  // 弓の地図だけを作る
+                    st.busy = true;
+                    mapOnlyRun = true;
+                    mapDone = 0;
+                    mapSims = 300;
+                    lk.unlock();
+                    try {
+                        buildBowMap(std::chrono::steady_clock::now());
+                    } catch (...) {
+                    }
+                    lk.lock();
+                    mapOnlyRun = false;
+                    if (!hasWant) st.busy = false;
+                    continue;
+                }
                 h = want;
                 o = wantOutline;
                 hasWant = false;
@@ -296,6 +326,7 @@ private:
         const bool flat = isFlat(h);
         initDone = 0; femDone = 0; mapDone = 0;
         previewDone = false;
+        mapMissing = false;
         const bool sameBase = base.valid && base.outline == o;
         const bool standard = isStandardOutline(o);
         {
@@ -329,7 +360,7 @@ private:
             const auto blob = base.fem->buildAxis(h, flatF, flatV, M, kExtra, S, nThreads, &femDone, nullptr, {S / 2, S - 1}, &keep, &newer);
             if (blob.empty()) return;
             work.addAxis(axis, blob.data(), blob.size() * sizeof(float));
-            if (!publishShape(h, o, bow, bowable, true, t0)) return;
+            if (!publishShape(h, o, bow, bowable, true, t0, false)) return;
         }
         if (newer) return;  // 新しい形が来ていたら、仕上げはしない
         // 2) 仕上げ: 残りの段を解き、全段で追跡し直す (k=0.5・1 は解き直さない)
@@ -338,22 +369,40 @@ private:
             if (blob.empty()) return;
             work.addAxis(axis, blob.data(), blob.size() * sizeof(float));
         }
+        // 3) 弓の地図 (弓・フィードバックのときだけ。マレットなら後で切り替えたときに作る)
+        curH = h;
+        curO = o;
+        std::copy(&bow[0][0], &bow[0][0] + 15, &curBow[0][0]);
+        std::copy(bowable, bowable + 3, curBowable);
+        if (!needBow.load()) {
+            mapMissing = true;
+            publishShape(h, o, bow, bowable, false, t0, false);
+            return;
+        }
+        buildBowMap(t0);
+    }
+
+    // いま work にある形 (curH, curO) の弓の地図を作り、渡し直す
+    void buildBowMap(std::chrono::steady_clock::time_point t0)
+    {
+        const bow::Place place {base.spots.bowX, base.spots.bowY, base.spots.pickupX, base.spots.pickupY, base.spots.strikeX, base.spots.strikeY};
         const std::vector<int> tg(std::begin(base.targets), std::end(base.targets));
         const std::vector<double> ks {0.25, 0.5, 0.75, 1.0};
-        const auto map = bow::quickMap(work, axis, tg, place, nThreads, 0.01, &mapDone, nullptr, ks);
+        const auto map = bow::quickMap(work, "custom", tg, place, nThreads, 0.01, &mapDone, nullptr, ks);
         if (newer) return;
         for (int mi = 0; mi < 3; ++mi)
             for (size_t j = 0; j < ks.size(); ++j) {
                 const auto& p = map[size_t(mi)][j];
-                bow[mi][j + 1] = {float(p.fb), float(p.vb)};
-                if (p.robust == 0) bowable[mi] = false;
+                curBow[mi][j + 1] = {float(p.fb), float(p.vb)};
+                if (p.robust == 0) curBowable[mi] = false;
             }
-        publishShape(h, o, bow, bowable, false, t0);
+        mapMissing = false;
+        publishShape(curH, curO, curBow, curBowable, false, t0, true);
     }
 
     // work の "custom" 軸を空いた枠に書いて音源に渡し、状態を更新する (終了を頼まれたら false)
     bool publishShape(const Heights& h, const Outline& o, const Engine::BowPoint (&bow)[3][5], const bool (&bowable)[3], bool preview,
-                      std::chrono::steady_clock::time_point t0)
+                      std::chrono::steady_clock::time_point t0, bool mapped = true)
     {
         // 空いた枠を待つ (長く押さえたままの音が古い枠を使っている間)
         int slot;
@@ -372,6 +421,7 @@ private:
         st.heights = h;
         st.outline = o;
         st.preview = preview;
+        st.bowMapped = mapped;
         for (int i = 0; i < 3; ++i) { st.bowable[i] = bowable[i]; st.targets[i] = base.targets[i]; }
         if (preview) {
             st.previewSeconds = sec;

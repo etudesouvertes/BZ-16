@@ -100,6 +100,7 @@ void BZ16Processor::setCustomShape(const Heights& h, const Outline& o)
         apvts.state.setProperty("outline", to.joinIntoString(" "), nullptr);
     }
     // 保存した (丸めた) 値で計算する。画面の値と一致させるため
+    builder->setNeedBowMap(int(apvts.getRawParameterValue("exciter")->load()) != int(bz16::Exciter::Mallet));
     builder->request(getCustomHeights(), getCustomOutline());
 }
 
@@ -182,6 +183,7 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     p.lfoRate = apvts.getRawParameterValue("lforate")->load();
     p.lfoDepth = apvts.getRawParameterValue("lfodepth")->load();
     engine.setParams(p);
+    builder->setNeedBowMap(p.exciter != int(bz16::Exciter::Mallet));
     engine.setChannelPressure(channelPressure.load());
     const float w = apvts.getRawParameterValue("width")->load();
     volume.setTargetValue(juce::Decibels::decibelsToGain(apvts.getRawParameterValue("volume")->load()));
@@ -241,7 +243,8 @@ void BZ16Processor::setStateInformation(const void* data, int sizeInBytes)
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
             // 描いた形は保存していないので計算し直す (約10秒。その間 Custom は前の形)
             if (apvts.state.hasProperty("custom") || apvts.state.hasProperty("outline"))
-                builder->request(getCustomHeights(), getCustomOutline());
+                builder->setNeedBowMap(int(apvts.getRawParameterValue("exciter")->load()) != int(bz16::Exciter::Mallet));
+    builder->request(getCustomHeights(), getCustomOutline());
         }
 }
 
