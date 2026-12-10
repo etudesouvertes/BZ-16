@@ -52,7 +52,7 @@ OUTLINES = {
 
 def preset(name, note, surface="Dome", exciter="Mallet", bowmode="Low", shape=0.0, hardness=0.5,
            decay=1.0, pressure=1.0, speed=1.0, volume=-6.0, custom=FLAT, outline="Rounded square",
-           material="Aluminium", width=0.7):
+           material="Aluminium", width=0.7, envamount=0.0, envattack=0.0, envdecay=1.0, lforate=1.0, lfodepth=0.0):
     return name, {
         "format": "BZ-16 preset",
         "version": 1,
@@ -62,6 +62,8 @@ def preset(name, note, surface="Dome", exciter="Mallet", bowmode="Low", shape=0.
             "pressure": pressure, "speed": speed, "shape": shape,
             "hardness": hardness, "decay": decay, "volume": volume,
             "material": material, "width": width,
+            "envamount": envamount, "envattack": envattack, "envdecay": envdecay,
+            "lforate": lforate, "lfodepth": lfodepth,
         },
         # 高さは保存時と同じく小数4桁。輪郭は丸めない (今の輪郭かどうかの判定は 1e-6 の差まで)
         "custom": [round(x, 4) for x in custom],
@@ -106,6 +108,13 @@ PRESETS = [
            surface="Free", shape=0.0, hardness=0.6, decay=3.0, volume=2.0),
     preset("Morph - Bowed Wave", "Starts flat (Custom wave). Hold a bowed note and sweep Shape.",
            surface="Custom", exciter="Bow", bowmode="Low", shape=0.0, custom=WAVE, outline="Rounded rectangle"),
+    # 変形量の自動化 (Shape modulation)
+    preset("Morph - Bending Bell", "Strike a flat plate; it slowly bends into a dome by itself (shape envelope).",
+           surface="Dome", shape=0.0, hardness=0.7, decay=2.5, volume=0.0, envamount=1.0, envattack=1.5, envdecay=10.0),
+    preset("Morph - Gong Swell", "Struck fully curved, the saddle relaxes back to flat. A gong-like downward sweep.",
+           surface="Saddle", shape=0.0, hardness=0.55, decay=3.0, volume=0.0, envamount=1.0, envattack=0.0, envdecay=2.0),
+    preset("Morph - Shimmer Bow", "A bowed saddle with a gentle shape LFO: timbre and pitch waver together.",
+           surface="Saddle", exciter="Bow", bowmode="Low", shape=0.4, lforate=5.0, lfodepth=0.15),
 ]
 
 

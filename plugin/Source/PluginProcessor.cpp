@@ -129,6 +129,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
     }
     // 0 = 左右同じ (モノラル)、1 = 左右の収音点をそのまま
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"width", 1}, "Width", NormalisableRange<float>(0.f, 1.f), 0.7f));
+    // 変形量の自動化 (ボイスごと、打鍵で始まる)。既定は効かない値
+    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"envamount", 1}, "Shape env amount", NormalisableRange<float>(-1.f, 1.f), 0.f));
+    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"envattack", 1}, "Shape env attack",
+                                                NormalisableRange<float>(0.f, 2.f, 0.f, 0.4f), 0.f));
+    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"envdecay", 1}, "Shape env decay",
+                                                NormalisableRange<float>(0.05f, bz16::Engine::kEnvHold, 0.f, 0.35f), 1.f));
+    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"lforate", 1}, "Shape LFO rate",
+                                                NormalisableRange<float>(0.05f, 10.f, 0.f, 0.3f), 1.f));
+    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"lfodepth", 1}, "Shape LFO depth", NormalisableRange<float>(0.f, 0.5f), 0.f));
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"volume", 1}, "Volume",
                                                 NormalisableRange<float>(-36.f, 6.f), -6.f));
     return l;
@@ -167,6 +176,11 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     p.speed = apvts.getRawParameterValue("speed")->load();
     p.material = int(apvts.getRawParameterValue("material")->load());
     p.wheel = wheel.load();
+    p.envAmount = apvts.getRawParameterValue("envamount")->load();
+    p.envAttack = apvts.getRawParameterValue("envattack")->load();
+    p.envDecay = apvts.getRawParameterValue("envdecay")->load();
+    p.lfoRate = apvts.getRawParameterValue("lforate")->load();
+    p.lfoDepth = apvts.getRawParameterValue("lfodepth")->load();
     engine.setParams(p);
     engine.setChannelPressure(channelPressure.load());
     const float w = apvts.getRawParameterValue("width")->load();

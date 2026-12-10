@@ -68,3 +68,6 @@ target_include_directories(pickupsearch PRIVATE ${BZ16_EXTERNAL}/CDT/CDT/include
 
 # 演奏中の操作 (ホイール・アフタータッチ) の確認
 add_executable(exprcheck tools/exprcheck.cpp)
+
+# 変形量の自動化 (エンベロープ・LFO) の確認
+add_executable(modcheck tools/modcheck.cpp)

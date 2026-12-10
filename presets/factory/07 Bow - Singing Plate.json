@@ -13,7 +13,12 @@
     "decay": 1.0,
     "volume": -6.0,
     "material": "Aluminium",
-    "width": 0.7
+    "width": 0.7,
+    "envamount": 0.0,
+    "envattack": 0.0,
+    "envdecay": 1.0,
+    "lforate": 1.0,
+    "lfodepth": 0.0
   },
   "custom": [
     0.0,

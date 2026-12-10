@@ -76,7 +76,14 @@ public:
         float speed = 1.f;        // 弓速 (地図の値に対する倍率、0.7〜1.4)
         int material = 0;         // kMaterials の番号 (発音中の音にもかかる)
         float wheel = 0.f;        // モジュレーションホイール 0〜1: 変形量 = shape + wheel·(1 − shape)
+        // 変形量の自動化 (ボイスごと、打鍵で始まる)。ボイスの変形量 = 上の値 + envAmount·env + lfoDepth·sin (0〜1 に収める)
+        float envAmount = 0.f;    // -1〜1
+        float envAttack = 0.f;    // 0 から 1 に上がる時間 (秒)
+        float envDecay = 1.f;     // 1 から 0 に戻る時間 (秒、約 5% まで)。kEnvHold 以上なら戻らない
+        float lfoRate = 1.f;      // Hz
+        float lfoDepth = 0.f;     // 0〜0.5
     };
+    static constexpr float kEnvHold = 10.f;
 
     // テーブルを読み込んだ後に1回呼ぶ。位置は固定なので、全段のモード値を軸ごとに前計算する
     void init(const ShapeTable& table)
@@ -211,6 +218,7 @@ public:
         blockPos = 0;
         const double blockSec = kShapeBlock / sr;
         kAlpha = float(1.0 - std::exp(-blockSec / 0.03));      // 変形量のなめらかさ (時定数 30ms)
+        kVoiceAlpha = float(1.0 - std::exp(-blockSec / 0.005)); // ボイスの変形量 (5ms。打ち直しの跳びを消し、10Hz の LFO はほぼ通す)
         gateStep = float(1.0 / (0.03 * sr));                    // 弓を当てる・離す速さ (30ms)
     }
 
@@ -250,10 +258,20 @@ public:
             if (v->exciter == int(Exciter::Mallet)) {
                 v->ratio = keyHz / kC4;  // 平板の最低モードが鍵盤の音程
             } else {
-                v->ratio = keyHz / targetFreq(axisOf(*v), v->target, kCur);  // 鳴らすモードが鍵盤の音程
+                v->ratio = keyHz / targetFreq(axisOf(*v), v->target, v->k);  // 鳴らすモードが鍵盤の音程
             }
             v->quiet = 0;
             v->bp = {};
+        }
+        // 変形量の自動化を打鍵ごとに始め直す (鳴っているボイスの打ち直しでは、変形量はなめらかに追う)
+        v->envTime = 0;
+        v->lfoPhase = 0;
+        if (fresh) {
+            v->k = voiceK(*v);
+            // 弓・フィードバックの音程は、落ち着いた後の形 (エンベロープが戻った後・LFO の中心) で鍵盤に合わせる
+            // (打鍵の瞬間の形で合わせると、エンベロープが戻った持続部分の音程がずれる)
+            if (v->exciter != int(Exciter::Mallet))
+                v->ratio = kC4 * std::pow(2.0, (note - 60) / 12.0) / targetFreq(axisOf(*v), v->target, restK());
             updateShape(*v);
         }
         v->active = true;
@@ -269,7 +287,7 @@ public:
         } else {
             // 地図の動作点 (C4 に移調した板での値) を、音程に比例させる (周波数と弓圧を同じ倍率にすると力学は相似)
             const double r = kC4 * std::pow(2.0, (note - 60) / 12.0) / kC4;
-            const auto op = bowPoint(*v, kCur);
+            const auto op = bowPoint(*v, v->k);
             v->fb0 = float(op.fb * r);
             v->vb0 = float(op.vb);
             v->fbGain0 = float(0.05 * r);
@@ -369,6 +387,8 @@ private:
         float fb = 0, vb = 0, gate = 0, gateTarget = 0, fbGain = 0, kickAmp = 0, vd = 0;
         float fb0 = 0, vb0 = 0, fbGain0 = 0;  // 倍率をかける前 (地図の動作点を音程に合わせた値)
         float pm = 1, sm = 1, press = 0;       // 弓圧・弓速の倍率 (なめらかに追従)、ポリのアフタータッチ
+        float k = 0;                           // このボイスの変形量
+        float envTime = 0, lfoPhase = 0;       // 打鍵からの時間 (秒)、LFO の位相 (ラジアン)
         int rampLen = 1, elapsed = 0, kick = 0;
         Biquad bp;
         float level = 0, gain = 1, gainR = 1;
@@ -410,7 +430,24 @@ private:
         v.vb = v.vb0 * v.sm;
         v.fbGain = v.fbGain0 * v.pm;
     }
-    float kCur = 0, kAlpha = 0.1f, gateStep = 0.001f;
+    float kCur = 0, kAlpha = 0.1f, kVoiceAlpha = 0.5f, gateStep = 0.001f;
+
+    // 落ち着いた後の変形量 (エンベロープが戻った後、Hold なら上がりきった後。LFO は中心)
+    float restK() const
+    {
+        return std::clamp(kCur + (params.envDecay >= kEnvHold ? params.envAmount : 0.f), 0.f, 1.f);
+    }
+
+    // ボイスの変形量の目標 (共通の変形量 + エンベロープ + LFO)
+    float voiceK(const Voice& v) const
+    {
+        const float a = std::max(0.f, params.envAttack), d = std::max(0.05f, params.envDecay), t = v.envTime;
+        float e;
+        if (t < a) e = t / a;
+        else if (d >= kEnvHold) e = 1.f;
+        else e = std::exp(-3.f * (t - a) / d);
+        return std::clamp(kCur + params.envAmount * e + params.lfoDepth * std::sin(v.lfoPhase), 0.f, 1.f);
+    }
     int blockPos = 0;
 
     float tickVoice(Voice& v)
@@ -469,6 +506,15 @@ private:
                 v.quiet = 0;
             }
             v.level = 0;
+            {
+                const float blockSec = float(kShapeBlock / sr);
+                v.envTime += blockSec;
+                v.lfoPhase += 6.2831853f * std::max(0.f, params.lfoRate) * blockSec;
+                if (v.lfoPhase > 6.2831853f) v.lfoPhase -= 6.2831853f;
+                // 自動化を使わないときは共通の変形量そのまま (以前と同じ音)。使うときは打ち直しの跳びをならす
+                if (params.envAmount == 0.f && params.lfoDepth == 0.f) v.k = voiceK(v);
+                else v.k += kVoiceAlpha * (voiceK(v) - v.k);
+            }
             if (v.exciter != int(Exciter::Mallet)) {
                 v.pm += aMul * (pressureMul(v) - v.pm);
                 v.sm += aMul * (speedMul(v) - v.sm);
@@ -504,7 +550,7 @@ private:
     {
         const auto& c = axisOf(v);
         int i; double tt;
-        tab->stepOf(kCur, i, tt);
+        tab->stepOf(v.k, i, tt);
         const float t = float(tt), u = 1.f - t;
         const size_t o0 = size_t(i) * nm, o1 = o0 + nm;
         const bool mallet = v.exciter == int(Exciter::Mallet);

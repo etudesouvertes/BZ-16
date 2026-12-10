@@ -100,7 +100,8 @@ int main(int argc, char** argv)
         const auto raw = readAll(path.string());
         const std::string s(raw.begin(), raw.end());
         const std::string name = path.stem().string();
-        const bool morph = name.find("Morph") != std::string::npos;
+        // "Morph" で始まり、変形量の自動化を使わないものは Shape を手で動かす代わりに 0→1→0 に動かす
+        bool morph = name.find("Morph") != std::string::npos;
 
         Engine::Params p;
         p.surface = indexOf(surfaces, str(s, "surface"));
@@ -117,6 +118,11 @@ int main(int argc, char** argv)
             for (int i = 0; i < kNumMaterials; ++i) if (m == kMaterials[i].name) p.material = i;
         }
         const float width = has(s, "width") ? float(num(s, "width")) : 0.7f;
+        if (has(s, "envamount")) p.envAmount = float(num(s, "envamount"));
+        if (has(s, "envattack")) p.envAttack = float(num(s, "envattack"));
+        if (has(s, "envdecay")) p.envDecay = float(num(s, "envdecay"));
+        if (has(s, "lforate")) p.lfoRate = float(num(s, "lforate"));
+        if (has(s, "lfodepth")) p.lfoDepth = float(num(s, "lfodepth"));
 
         std::string warn;
         double secs = 0;
@@ -143,6 +149,7 @@ int main(int argc, char** argv)
         std::vector<Note> notes;
         double dur;
         std::function<double(double)> shape = [&](double) { return double(p.shape); };
+        if (p.envAmount != 0.f || p.lfoDepth != 0.f) morph = false;
         if (morph) {
             if (mallet) notes = {{0.1, 0, 60, 0.7f}, {0.1, 0, 64, 0.7f}, {0.1, 0, 67, 0.7f}};
             else notes = {{0.1, 6.5, 60, 0.6f}};

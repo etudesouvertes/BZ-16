@@ -33,6 +33,31 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         addAndMakeVisible(k.label);
     }
 
+    {
+        const char* mids[] = {"envamount", "envattack", "envdecay", "lforate", "lfodepth"};
+        const char* mnames[] = {"Env amount", "Env attack", "Env decay", "LFO rate", "LFO depth"};
+        for (int i = 0; i < 5; ++i) {
+            auto& k = modKnobs[size_t(i)];
+            k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+            k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 70, 18);
+            k.slider.setWantsKeyboardFocus(false);
+            addAndMakeVisible(k.slider);
+            k.attachment = std::make_unique<SliderAttachment>(p.apvts, mids[i], k.slider);
+            k.label.setText(mnames[i], juce::dontSendNotification);
+            k.label.setJustificationType(juce::Justification::centred);
+            addAndMakeVisible(k.label);
+        }
+        modKnobs[2].slider.textFromValueFunction = [](double v) {
+            return v >= bz16::Engine::kEnvHold - 1e-3 ? juce::String("Hold") : juce::String(v, 2) + " s";
+        };
+        modKnobs[1].slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " s"; };
+        modKnobs[3].slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " Hz"; };
+        for (int i : {1, 2, 3}) modKnobs[size_t(i)].slider.updateText();
+        modTitle.setText("Shape modulation (per note)", juce::dontSendNotification);
+        modTitle.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.6f));
+        addAndMakeVisible(modTitle);
+    }
+
     for (auto* b : {&saveButton, &loadButton}) {
         b->setWantsKeyboardFocus(false);
         addAndMakeVisible(*b);
@@ -92,7 +117,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     addAndMakeVisible(keyboard);
     setOctave(octave);
 
-    setSize(1140, 420);
+    setSize(1140, 540);
     startTimer(400);  // 開いた直後に鍵盤へキーボードの入力を向ける
 }
 
@@ -219,6 +244,16 @@ void BZ16Editor::resized()
         auto c = controls.removeFromLeft(w).reduced(6, 0);
         k.label.setBounds(c.removeFromTop(20));
         k.slider.setBounds(c);
+    }
+    r.removeFromTop(4);
+    modTitle.setBounds(r.removeFromTop(18).reduced(6, 0));
+    {
+        auto row2 = r.removeFromTop(100);
+        for (auto& k : modKnobs) {
+            auto c = row2.removeFromLeft(w).reduced(6, 0);
+            k.label.setBounds(c.removeFromTop(18));
+            k.slider.setBounds(c);
+        }
     }
 
     r.removeFromTop(6);

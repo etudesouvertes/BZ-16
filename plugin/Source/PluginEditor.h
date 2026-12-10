@@ -32,6 +32,8 @@ private:
     BZ16Processor& proc;
     std::array<Choice, 4> choices;
     std::array<Knob, 7> knobs;
+    std::array<Knob, 5> modKnobs;  // 変形量の自動化 (エンベロープと LFO)
+    juce::Label modTitle;
     // 確認用: モジュレーションホイールとアフタータッチの代わり (MIDI の値と同じ所に書く)
     juce::Slider wheelSlider, pressSlider;
     juce::Label wheelLabel, pressLabel;
