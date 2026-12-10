@@ -4,16 +4,20 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     : AudioProcessorEditor(&p), proc(p),
       keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), shapeView(p), positionView(p)
 {
-    addAndMakeVisible(shapeView);
+    addChildComponent(shapeView);
     addChildComponent(positionView);
-    for (auto* b : {&mainTab, &positionTab}) {
+    for (auto* b : {&mainTab, &shapeTab, &modTab, &positionTab}) {
         b->setClickingTogglesState(false);
         b->setWantsKeyboardFocus(false);
         b->setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff4f6f9a));
         addAndMakeVisible(*b);
     }
     mainTab.onClick = [this] { setPage(0); };
-    positionTab.onClick = [this] { setPage(1); };
+    shapeTab.onClick = [this] { setPage(1); };
+    modTab.onClick = [this] { setPage(2); };
+    positionTab.onClick = [this] { setPage(3); };
+    shapeTab.setTooltip("Draw the custom shape (height and outline)");
+    modTab.setTooltip("Shape modulation per note (envelope and LFO)");
     positionTab.setTooltip("Strike, bow and pickup positions");
     const char* choiceIds[] = {"surface", "exciter", "bowmode", "mallet", "material"};
     const char* choiceNames[] = {"Surface", "Exciter", "Bow mode", "Mallet", "Material"};
@@ -63,7 +67,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         modKnobs[1].slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " s"; };
         modKnobs[3].slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " Hz"; };
         for (int i : {1, 2, 3}) modKnobs[size_t(i)].slider.updateText();
-        modTitle.setText("Shape modulation (per note)", juce::dontSendNotification);
+        modTitle.setText("Shape modulation (per note): the plate bends on each note by an envelope and an LFO, added to Shape and the mod wheel", juce::dontSendNotification);
         modTitle.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.6f));
         addAndMakeVisible(modTitle);
     }
@@ -136,17 +140,19 @@ BZ16Editor::~BZ16Editor() { stopTimer(); }
 
 void BZ16Editor::setPage(int p)
 {
-    page = juce::jlimit(0, 1, p);
+    page = juce::jlimit(0, 3, p);
     proc.editorPage = page;
-    const bool main = page == 0;
+    const bool main = page == 0, mod = page == 2;
     for (auto& c : choices) { c.box.setVisible(main); c.label.setVisible(main); }
     for (auto& k : knobs) { k.slider.setVisible(main); k.label.setVisible(main); }
-    for (auto& k : modKnobs) { k.slider.setVisible(main); k.label.setVisible(main); }
-    modTitle.setVisible(main);
-    shapeView.setVisible(main);
-    positionView.setVisible(page == 1);
+    for (auto& k : modKnobs) { k.slider.setVisible(mod); k.label.setVisible(mod); }
+    modTitle.setVisible(mod);
+    shapeView.setVisible(page == 1);
+    positionView.setVisible(page == 3);
     mainTab.setToggleState(main, juce::dontSendNotification);
-    positionTab.setToggleState(page == 1, juce::dontSendNotification);
+    shapeTab.setToggleState(page == 1, juce::dontSendNotification);
+    modTab.setToggleState(mod, juce::dontSendNotification);
+    positionTab.setToggleState(page == 3, juce::dontSendNotification);
     keyboard.grabKeyboardFocus();
 }
 
@@ -248,68 +254,76 @@ void BZ16Editor::resized()
 {
     auto r = getLocalBounds().reduced(12);
     {
-        // Position ページ: 上の段の下から、鍵盤の行の上まで (右の形の編集の列も使う)
-        auto pr = r.withTrimmedTop(50);
-        pr.removeFromBottom(26 + 6 + 140 + 6);
-        positionView.setBounds(pr);
-    }
-    {
-        auto tabs = getLocalBounds().reduced(12).removeFromTop(28);
-        tabs.removeFromLeft(200);
-        mainTab.setBounds(tabs.removeFromLeft(80));
-        tabs.removeFromLeft(4);
-        positionTab.setBounds(tabs.removeFromLeft(90));
-    }
-    shapeView.setBounds(r.removeFromRight(300));
-    r.removeFromRight(12);
-    {
         auto top = r.removeFromTop(44).removeFromTop(28);
         loadButton.setBounds(top.removeFromRight(80));
         top.removeFromRight(6);
         saveButton.setBounds(top.removeFromRight(80));
         top.removeFromRight(6);
         factoryBox.setBounds(top.removeFromRight(240));
-    }
-    auto choiceRow = r.removeFromTop(52);
-    const int cw = choiceRow.getWidth() / int(choices.size());
-    for (auto& c : choices) {
-        auto a = choiceRow.removeFromLeft(cw).reduced(8, 0);
-        c.label.setBounds(a.removeFromTop(20));
-        c.box.setBounds(a.removeFromTop(28).withTrimmedTop(2));
+        top.removeFromLeft(200);
+        for (auto [b, w] : {std::pair {&mainTab, 70}, std::pair {&shapeTab, 70}, std::pair {&modTab, 104}, std::pair {&positionTab, 84}}) {
+            b->setBounds(top.removeFromLeft(w));
+            top.removeFromLeft(4);
+        }
     }
     r.removeFromTop(6);
-    auto controls = r.removeFromTop(120);
-    const int w = controls.getWidth() / int(knobs.size());
-    for (auto& k : knobs) {
-        auto c = controls.removeFromLeft(w).reduced(6, 0);
-        k.label.setBounds(c.removeFromTop(20));
-        k.slider.setBounds(c);
-    }
-    r.removeFromTop(4);
-    modTitle.setBounds(r.removeFromTop(18).reduced(6, 0));
+
+    // 下: 鍵盤の行と鍵盤 (どのページでも出す)
+    auto bottom = r.removeFromBottom(26 + 6 + 134);
+    r.removeFromBottom(6);
     {
-        auto row2 = r.removeFromTop(100);
-        for (auto& k : modKnobs) {
-            auto c = row2.removeFromLeft(w).reduced(6, 0);
-            k.label.setBounds(c.removeFromTop(18));
+        auto row = bottom.removeFromTop(26);
+        octDown.setBounds(row.removeFromLeft(60));
+        row.removeFromLeft(6);
+        octUp.setBounds(row.removeFromLeft(60));
+        row.removeFromLeft(10);
+        keysHint.setBounds(row);
+        bottom.removeFromTop(6);
+        for (auto [s, l] : {std::pair {&wheelSlider, &wheelLabel}, std::pair {&pressSlider, &pressLabel}}) {
+            auto c = bottom.removeFromLeft(40);
+            l->setBounds(c.removeFromBottom(16));
+            s->setBounds(c);
+            bottom.removeFromLeft(4);
+        }
+        bottom.removeFromLeft(4);
+        keyboard.setBounds(bottom);
+        // 範囲 (C1〜C8、白鍵 50) が幅いっぱいに収まるように
+        keyboard.setScrollButtonsVisible(false);
+        keyboard.setLowestVisibleKey(24);
+        keyboard.setKeyWidth(float(bottom.getWidth()) / 50.f);
+    }
+
+    // ページの中身 (r)
+    positionView.setBounds(r);
+    shapeView.setBounds(r);
+    {
+        auto m = r;
+        auto choiceRow = m.removeFromTop(52);
+        const int cw = choiceRow.getWidth() / int(choices.size());
+        for (auto& c : choices) {
+            auto a = choiceRow.removeFromLeft(cw).reduced(8, 0);
+            c.label.setBounds(a.removeFromTop(20));
+            c.box.setBounds(a.removeFromTop(28).withTrimmedTop(2));
+        }
+        m.removeFromTop(16);
+        auto controls = m.removeFromTop(130);
+        const int w = controls.getWidth() / int(knobs.size());
+        for (auto& k : knobs) {
+            auto c = controls.removeFromLeft(w).reduced(6, 0);
+            k.label.setBounds(c.removeFromTop(20));
             k.slider.setBounds(c);
         }
     }
-
-    r.removeFromTop(6);
-    auto row = r.removeFromTop(26);
-    octDown.setBounds(row.removeFromLeft(60));
-    row.removeFromLeft(6);
-    octUp.setBounds(row.removeFromLeft(60));
-    row.removeFromLeft(10);
-    keysHint.setBounds(row);
-    r.removeFromTop(6);
-    for (auto [s, l] : {std::pair {&wheelSlider, &wheelLabel}, std::pair {&pressSlider, &pressLabel}}) {
-        auto c = r.removeFromLeft(40);
-        l->setBounds(c.removeFromBottom(16));
-        s->setBounds(c);
-        r.removeFromLeft(4);
+    {
+        auto m = r;
+        modTitle.setBounds(m.removeFromTop(22).reduced(6, 0));
+        m.removeFromTop(6);
+        auto row2 = m.removeFromTop(130);
+        const int w = r.getWidth() / int(knobs.size());
+        for (auto& k : modKnobs) {
+            auto c = row2.removeFromLeft(w).reduced(6, 0);
+            k.label.setBounds(c.removeFromTop(20));
+            k.slider.setBounds(c);
+        }
     }
-    r.removeFromLeft(4);
-    keyboard.setBounds(r);
 }

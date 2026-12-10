@@ -1,4 +1,4 @@
-// 最小限の画面: 選択3つ・つまみ6つと、クリックや PC のキーボードで弾ける鍵盤、右に描いた形の編集
+// 画面: 上段のタブでページ (Main・Shape・Modulation・Position) を切り替える。下の鍵盤 (クリックや PC のキーボードで弾ける) はどのページでも出す
 #pragma once
 #include "PluginProcessor.h"
 #include "PositionView.h"
@@ -48,8 +48,8 @@ private:
     juce::MidiKeyboardComponent keyboard;
     ShapeView shapeView;
     PositionView positionView;
-    // ページ (AD-6 と同じく、操作する対象ごとのタブ)。0 = Main、1 = Position
-    juce::TextButton mainTab {"Main"}, positionTab {"Position"};
+    // ページ (AD-6 と同じく、操作する対象ごとのタブ)。0 = Main、1 = Shape、2 = Modulation、3 = Position
+    juce::TextButton mainTab {"Main"}, shapeTab {"Shape"}, modTab {"Modulation"}, positionTab {"Position"};
     int page = 0;
     void setPage(int p);
     int octave = 5;  // PC キーボードの A が C4 (ノート60)

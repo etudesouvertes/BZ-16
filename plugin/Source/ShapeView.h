@@ -51,6 +51,7 @@ private:
     std::vector<juce::Point<double>> poly;  // 輪郭 (m、正規化済み)
     double bx0 = 0, by0 = 0, bx1 = 1, by1 = 1;  // 輪郭の外接矩形 (高さのベジェ曲面の範囲)
     juce::Rectangle<float> area;            // 図を描く範囲
+    juce::Rectangle<int> titleArea, statusArea;
     juce::Image picture;                    // 高さで色分けした図 (外接矩形の範囲)
     int drag = -1;
     double dragStart = 0;

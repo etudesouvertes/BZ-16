@@ -2,7 +2,7 @@
 #include "../../cpp/src/OutlineMesh.h"
 
 namespace {
-constexpr int kRes = 220;          // 図の解像度 (長い辺の画素数)
+constexpr int kRes = 300;          // 図の解像度 (長い辺の画素数)
 constexpr float kPointR = 7.f;     // 制御点の半径
 constexpr float kDragPx = 120.f;   // 高さ 1 を動かすドラッグの量 (画素)
 
@@ -273,7 +273,7 @@ void ShapeView::paint(juce::Graphics& g)
 {
     g.setColour(juce::Colours::white.withAlpha(0.85f));
     g.setFont(juce::FontOptions(14.f, juce::Font::bold));
-    g.drawText("Custom shape", 0, 0, getWidth(), 24, juce::Justification::centredLeft);
+    g.drawText("Custom shape", titleArea, juce::Justification::centredLeft);
 
     const auto tl = toScreen(bx0, by1), br = toScreen(bx1, by0);
     const juce::Rectangle<float> plate(tl, br);
@@ -324,7 +324,7 @@ void ShapeView::paint(juce::Graphics& g)
     }
 
     // 状態
-    auto r = getLocalBounds().withTop(int(area.getBottom()) + 6).removeFromTop(38);
+    auto r = statusArea;
     g.setFont(juce::FontOptions(12.f));
     if (status.busy || pendingCommit) {
         auto bar = r.removeFromTop(14).toFloat();
@@ -362,18 +362,24 @@ void ShapeView::paint(juce::Graphics& g)
 
 void ShapeView::resized()
 {
+    // 左に板の図 (高さいっぱいの正方形)、右に切り替え・初期値・状態・説明
     auto r = getLocalBounds();
-    auto top = r.removeFromTop(24);
-    outlineTab.setBounds(top.removeFromRight(64).reduced(0, 1));
-    top.removeFromRight(4);
-    heightTab.setBounds(top.removeFromRight(64).reduced(0, 1));
-    auto buttons = r.removeFromBottom(26);
-    heightPreset.setBounds(buttons.reduced(2, 0));
-    outlinePreset.setBounds(buttons.reduced(2, 0));
-    r.removeFromBottom(4);
-    hint.setBounds(r.removeFromBottom(30));
-    r.removeFromBottom(46);  // 状態の表示
-    area = r.toFloat().reduced(kPointR + 2, kPointR + 14);
+    auto left = r.removeFromLeft(juce::jmin(r.getHeight() + 40, r.getWidth() / 2));
+    area = left.toFloat().reduced(kPointR + 2, kPointR + 14);
+    r.removeFromLeft(24);
+    auto top = r.removeFromTop(26);
+    titleArea = top.removeFromLeft(130);
+    heightTab.setBounds(top.removeFromLeft(72).reduced(0, 1));
+    top.removeFromLeft(4);
+    outlineTab.setBounds(top.removeFromLeft(72).reduced(0, 1));
+    r.removeFromTop(10);
+    auto buttons = r.removeFromTop(26).removeFromLeft(260);
+    heightPreset.setBounds(buttons);
+    outlinePreset.setBounds(buttons);
+    r.removeFromTop(14);
+    statusArea = r.removeFromTop(40).removeFromLeft(560);
+    r.removeFromTop(8);
+    hint.setBounds(r.removeFromTop(60).removeFromLeft(560));
     rebuildGeometry(false);
 }
 
