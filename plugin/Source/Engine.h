@@ -111,6 +111,26 @@ public:
         // 試験用 (malletcheck): 0 でなければ kMallets の K・gain の代わりに使う
         float malletKOverride = 0.f, malletGainOverride = 0.f;
     };
+    // 半陰的オイラー法の周波数のずれの補正。ModalVoice の更新 (v' = c1·v − c2·q、q' = q + dt·v') の 1 サンプルで進む位相 θ は
+    // cos θ = (1 − ω²dt²/2) / √(1 − σ²dt²) で、ωdt が大きいと連続の減衰振動 √(ω² − σ²) より速い (ノート 127 で約 +50 セント)。
+    // θ = dt·√(Ω² − σ²) になる ω に置き換える (Ω が狙いの角周波数)。低い音ではほぼ Ω のまま
+    // 速さのため、分岐なし・割り算なしの float でまとめて計算する (自動でベクトル化される):
+    // ω² = 4·sin²(θ/2)/dt² + cos θ·σ² (σ²dt² の 2 次以上は省く。σdt は 0.01 以下)。
+    // sin の多項式は θ/2 ≤ 1 で誤差 1e-8 程度 (鳴らすのは f < 0.3·sr なので θ/2 < 0.95)。消したモード (ω = 0) は 0 のまま
+    void warpOmegas(float* w, const float* sig, int n) const
+    {
+        const float dt = float(1.0 / sr), halfDt = 0.5f * dt, invDt2x4 = 4.f / (dt * dt);
+        for (int m = 0; m < n; ++m) {
+            const float o = w[m], sg = sig[m];
+            const float d2 = std::max(o * o - sg * sg, 0.f);
+            const float h = std::sqrt(d2) * halfDt, h2 = h * h;
+            const float sh = h * (1.f - h2 * (1.f / 6.f) * (1.f - h2 * (1.f / 20.f) * (1.f - h2 * (1.f / 42.f) * (1.f - h2 * (1.f / 72.f) * (1.f - h2 * (1.f / 110.f))))));
+            const float s2 = sh * sh;
+            const float w2 = s2 * invDt2x4 + (1.f - 2.f * s2) * sg * sg;
+            w[m] = d2 > 0.f ? std::sqrt(std::max(w2, 0.f)) : o;
+        }
+    }
+
     static constexpr float kEnvHold = 10.f;
     static constexpr float kBowSigmaKnee = 2093.f;  // 弓・フィードバックで鳴らすモードの減衰の抑え方を変える周波数 (C7)
     static constexpr float kMalletSpeed = 3.f;  // 物理モデルのマレットを強さ 1 で打つ速さ (m/s)
@@ -860,10 +880,12 @@ private:
                 float sm = mat.a + mat.b * f * f;
                 // 弓・フィードバックで鳴らすモードは、減衰をアルミ以下に抑える (地図はアルミで作ったので、
                 // 減衰の大きい材質 (Wood) では弓が負けて持続しない。ほかのモードは材質どおり)
-                // さらに C7 (kBowSigmaKnee) より上では、減衰を C7 の値で頭打ちにする (f² のままだと減衰が大きすぎて、
-                // Mid は約 3.3kHz・High は約 8kHz より上で弓が負け、低いモードが鳴る。rangecheck)。C7 以下は以前と同じ
+                // さらに弓では C7 (kBowSigmaKnee) より上で、減衰を C7 の値で頭打ちにする (f² のままだと減衰が大きすぎて、
+                // Mid は約 3.3kHz・High は約 8kHz より上で弓が負け、低いモードが鳴る。rangecheck)。C7 以下は以前と同じ。
+                // フィードバックには使わない (振幅 ≈ 力/σ で力は音程に比例するので、頭打ちにすると高音で大きくなりすぎて割れる)
                 if (!mallet && m == v.target) {
-                    const float alu = f > kBowSigmaKnee ? (kMaterials[0].a + kMaterials[0].b * kBowSigmaKnee * kBowSigmaKnee)
+                    const bool bow = v.exciter == int(Exciter::Bow);
+                    const float alu = bow && f > kBowSigmaKnee ? (kMaterials[0].a + kMaterials[0].b * kBowSigmaKnee * kBowSigmaKnee)
                                                         : kMaterials[0].a + kMaterials[0].b * f * f;
                     sm = std::min(sm, alu);
                 }
@@ -877,6 +899,7 @@ private:
                 w[m] = 0; sig[m] = float(sr); pb[m] = pp[m] = ps[m] = pr[m] = 0;
             }
         }
+        warpOmegas(w, sig, nm);
         v.mv.setShape(w, sig, pb, pp, ps, pr);
         if (v.exciter == int(Exciter::Feedback)) {
             // フィードバックの強さの補正: 鳴らすモードの振幅が既定の位置と同じになるように (振幅 ∝ ψ·力/σ)。
