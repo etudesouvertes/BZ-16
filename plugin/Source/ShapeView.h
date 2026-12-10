@@ -4,6 +4,7 @@
 // 指を離して少し後に計算を頼む。進み具合と、弓で鳴りにくいモードを表示する。
 #pragma once
 #include "PluginProcessor.h"
+#include "Shape3DView.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 
 class ShapeView : public juce::Component, private juce::Timer {
@@ -65,6 +66,7 @@ private:
     juce::ComboBox heightPreset, outlinePreset;  // 形の初期値 (選ぶとその形になり、計算する)
     void syncPresetBoxes();                      // 今の形がどれかの初期値と同じなら、その名前を出す
     juce::Label hint;
+    Shape3DView view3d;  // 右の立体の図 (見るだけ)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ShapeView)
 };

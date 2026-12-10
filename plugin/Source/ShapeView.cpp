@@ -106,6 +106,7 @@ ShapeView::ShapeView(BZ16Processor& p) : proc(p)
     hint.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.5f));
     hint.setJustificationType(juce::Justification::topLeft);
     addAndMakeVisible(hint);
+    addAndMakeVisible(view3d);
 
     h = proc.getCustomHeights();
     o = proc.getCustomOutline();
@@ -230,6 +231,7 @@ void ShapeView::rebuildImage()
             if (half > 1e-6f && band - std::floor(band) < 0.08f) c = c.darker(0.5f);
             picture.setPixelAt(xx, yy, c);
         }
+    view3d.setShape(h, poly, bx0, by0, bx1, by1);
 }
 
 juce::Point<float> ShapeView::heightPointPos(int i, int j) const
@@ -363,6 +365,13 @@ void ShapeView::resized()
     auto left = r.removeFromLeft(juce::jmin(r.getHeight() + 40, r.getWidth() / 2));
     area = left.toFloat().reduced(kPointR + 2, kPointR + 14);
     r.removeFromLeft(24);
+    // 真ん中の列 (幅 340) の右に立体の図
+    {
+        auto right = r;
+        right.removeFromLeft(340 + 16);
+        view3d.setBounds(right);
+        r = r.removeFromLeft(340);
+    }
     auto top = r.removeFromTop(26);
     titleArea = top.removeFromLeft(130);
     heightTab.setBounds(top.removeFromLeft(72).reduced(0, 1));
@@ -373,9 +382,9 @@ void ShapeView::resized()
     heightPreset.setBounds(buttons);
     outlinePreset.setBounds(buttons);
     r.removeFromTop(14);
-    statusArea = r.removeFromTop(40).removeFromLeft(560);
+    statusArea = r.removeFromTop(40);
     r.removeFromTop(8);
-    hint.setBounds(r.removeFromTop(60).removeFromLeft(560));
+    hint.setBounds(r.removeFromTop(80));
     rebuildGeometry(false);
 }
 
