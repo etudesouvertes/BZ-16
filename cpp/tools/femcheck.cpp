@@ -52,6 +52,36 @@ int main(int argc, char** argv)
         {"free", {0, 1, -1, 0, 1, -1, 1, -1, -1, 1, -0.5, 1, 0, -1, 1, 0.5}},
     };
 
+    // 試験: 試し鳴らしの表 (k=0.5・1 だけ解いて補間) を全段の表と比べる
+    if (std::getenv("BZ_PREVIEWTEST")) {
+        const auto ref = readFloats(dir + "/tables/dome.bin");
+        const float* refF = ref.data();
+        const float* refV = ref.data() + size_t(2) * S * M;
+        fem.flatStart(M + E);
+        for (const auto& ax : axes) {
+            std::vector<ShellFem::Modes> keep;
+            t0 = Clock::now();
+            const auto pv = fem.buildAxis(ax.second, refF, refV, M, E, S, threads, nullptr, nullptr, {S / 2, S - 1}, &keep);
+            const double tp = secs(t0);
+            t0 = Clock::now();
+            const auto full = fem.buildAxis(ax.second, refF, refV, M, E, S, threads, nullptr, nullptr, {}, &keep);
+            const double tf = secs(t0);
+            std::printf("%-7s 試し %.2f 秒  仕上げ %.2f 秒\n", ax.first.c_str(), tp, tf);
+            for (int s = 1; s < S; ++s) {
+                double maxC = 0, sumC = 0, low3 = 0;
+                for (int m = 0; m < M; ++m) {
+                    const double c = 1200 * std::abs(std::log2(double(pv[size_t(s) * M + m]) / full[size_t(s) * M + m]));
+                    maxC = std::max(maxC, c);
+                    sumC += c;
+                    if (m == 1 || m == 7 || m == 11 || m == 0) low3 = std::max(low3, c);
+                }
+                std::printf("  k=%.1f  周波数の差 平均 %5.1f セント  最大 %6.1f セント  (モード 0・1・7・11 で最大 %5.1f)\n",
+                            double(s) / (S - 1), sumC / M, maxC, low3);
+            }
+        }
+        return 0;
+    }
+
     // 試験: まとめて解く方式 (平板のモードから出発) を Spectra と比べる
     if (std::getenv("BZ_BLOCKTEST")) {
         const int extra = std::getenv("BZ_EXTRA") ? std::atoi(std::getenv("BZ_EXTRA")) : 8;

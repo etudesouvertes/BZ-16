@@ -333,7 +333,10 @@ void ShapeView::paint(juce::Graphics& g)
         g.setColour(juce::Colour(0xffe0893a));
         g.fillRoundedRectangle(bar.withWidth(bar.getWidth() * (pendingCommit ? 0.f : status.progress)), 3.f);
         g.setColour(juce::Colours::white.withAlpha(0.7f));
-        g.drawText(pendingCommit ? "Waiting..." : "Computing shape... " + juce::String(int(status.progress * 100)) + "%",
+        const bool previewing = !pendingCommit && status.preview && status.ready && status.heights == h && status.outline == o;
+        g.drawText(pendingCommit ? juce::String("Waiting...")
+                   : previewing ? "Preview playing (" + juce::String(status.previewSeconds, 1) + " s), refining... " + juce::String(int(status.progress * 100)) + "%"
+                                : "Computing shape... " + juce::String(int(status.progress * 100)) + "%",
                    r.removeFromTop(18), juce::Justification::centredLeft);
     } else if (built() || (bz16::isFlatHeights(h) && bz16::isStandardOutline(o))) {
         juce::StringArray weak;
@@ -341,7 +344,9 @@ void ShapeView::paint(juce::Graphics& g)
         if (built())
             for (int i = 0; i < 3; ++i)
                 if (!status.bowable[i]) weak.add(names[i]);
-        juce::String line = built() ? "Ready (" + juce::String(status.seconds, 1) + " s)" : juce::String("Flat plate");
+        juce::String line = !built() ? juce::String("Flat plate")
+                            : status.previewSeconds > 0 ? "Ready (" + juce::String(status.seconds, 1) + " s, preview " + juce::String(status.previewSeconds, 1) + " s)"
+                                                        : "Ready (" + juce::String(status.seconds, 1) + " s)";
         if (built() && !bz16::isStandardOutline(o))
             line << "   bow modes " << status.targets[0] << ", " << status.targets[1] << ", " << status.targets[2];
         g.setColour(juce::Colours::white.withAlpha(0.7f));
@@ -504,7 +509,7 @@ void ShapeView::timerCallback()
         }
     }
     const auto s = proc.customStatus();
-    const bool changed = s.busy != status.busy || s.ready != status.ready || std::abs(s.progress - status.progress) > 0.005f
+    const bool changed = s.busy != status.busy || s.ready != status.ready || s.preview != status.preview || std::abs(s.progress - status.progress) > 0.005f
                          || s.heights != status.heights || s.outline != status.outline;
     status = s;
     if (changed || pendingCommit) repaint();

@@ -181,35 +181,56 @@ public:
     // 1つの形の表 (ShapeTable の1軸と同じ並び: freqs[S][M], sigma[S][M], values[S][G][M]、float32)。
     // 段 0 (平板) は既存の表の値を使う (モード番号と符号をほかの軸とそろえるため)。
     // flatF: [M+extra 以上]、flatV: [G][M] (M = nModes)。段1以降は nModes+nExtra 個を解き、MAC と周波数で追跡する。
+    // 試し鳴らし用: steps に段の番号を渡すと、その段だけを解き、間の段は両隣の解いた段から線形に補間する
+    // (追跡も解いた段どうしで行う)。keep を渡すと、解いた結果をそこに残し、次の呼び出しでは解き直さない。
+    // cancel が立ったら途中でやめて空を返す。
     std::vector<float> buildAxis(const std::array<double, 16>& HcRaw, const float* flatF, const float* flatV, int nModes,
                                  int nExtra, int nSteps, int threads, std::atomic<int>* progress = nullptr,
-                                 std::vector<double>* minMac = nullptr) const
+                                 std::vector<double>* minMac = nullptr, const std::vector<int>& steps = {},
+                                 std::vector<Modes>* keep = nullptr, const std::atomic<bool>* cancel = nullptr) const
     {
         const auto Hc = normalizeHeights(HcRaw);
         const auto sm = shapeMatrices(Hc);
         const int M = nModes, ME = nModes + nExtra, G = mesh->ng;
         const Eigen::MatrixXd* X0 = blockDepth > 0 ? &flatStart(ME) : nullptr;
-        std::vector<Modes> res(static_cast<size_t>(nSteps));
-        std::atomic<int> next {1};
+        std::vector<Modes> local;
+        if (!keep) keep = &local;
+        if (int(keep->size()) != nSteps) keep->assign(size_t(nSteps), Modes {});
+        auto& res = *keep;
+        std::vector<char> use(size_t(nSteps), steps.empty() ? 1 : 0);
+        use[0] = 1;
+        for (int s : steps) use[size_t(s)] = 1;
+        std::vector<int> todo;
+        for (int s = 1; s < nSteps; ++s)
+            if (use[size_t(s)] && res[size_t(s)].freqs.empty()) todo.push_back(s);
+        // 段の数がスレッドより少ないときは、1つの段を複数のスレッドで解く (疎行列の積と前進・後退代入)
+        const int nt = std::max(1, threads);
+        const int perStep = todo.empty() ? 1 : std::max(1, nt / int(todo.size()));
+        std::atomic<int> next {0};
         auto worker = [&] {
-            for (int s; (s = next++) < nSteps;) {
+            for (int i; (i = next++) < int(todo.size());) {
+                if (cancel && cancel->load()) return;
+                const int s = todo[size_t(i)];
                 const double k = double(s) / (nSteps - 1);
-                res[size_t(s)] = blockDepth > 0 ? solveBlock(sm, k, ME, *X0, blockDepth, 1) : solve(sm, k, ME);
+                res[size_t(s)] = blockDepth > 0 ? solveBlock(sm, k, ME, *X0, blockDepth, perStep) : solve(sm, k, ME);
                 if (progress) ++*progress;
             }
         };
         std::vector<std::thread> pool;
-        for (int i = 0; i < std::max(1, threads); ++i) pool.emplace_back(worker);
+        for (int i = 0; i < std::max(1, std::min(nt, int(todo.size()))); ++i) pool.emplace_back(worker);
         for (auto& th : pool) th.join();
+        if (cancel && cancel->load()) return {};
 
         // 追跡 (export_tables.track と同じ: cost = (1 - MAC) + 2 |log(f_prev / f_cur)|、割り当て問題)
         std::vector<double> Ft(size_t(nSteps) * M), Vt(size_t(nSteps) * G * M);
         for (int m = 0; m < M; ++m) Ft[size_t(m)] = flatF[m];
         for (size_t i = 0; i < size_t(G) * M; ++i) Vt[i] = flatV[i];
         if (minMac) minMac->assign(size_t(nSteps), 1.0);
+        int prev = 0;
         for (int s = 1; s < nSteps; ++s) {
-            const double* pv = &Vt[size_t(s - 1) * G * M];
-            const double* pf = &Ft[size_t(s - 1) * M];
+            if (!use[size_t(s)]) continue;
+            const double* pv = &Vt[size_t(prev) * G * M];
+            const double* pf = &Ft[size_t(prev) * M];
             const auto& r = res[size_t(s)];
             std::vector<double> mac(size_t(M) * ME), cost(size_t(M) * ME);
             std::vector<double> np(size_t(M), 0), nc(size_t(ME), 0);
@@ -240,6 +261,42 @@ public:
                     for (int g = 0; g < G; ++g) cv[size_t(g) * M + i] = -cv[size_t(g) * M + i];
                 if (minMac) (*minMac)[size_t(s)] = std::min((*minMac)[size_t(s)], mac[size_t(i) * ME + j]);
             }
+            // 間の段 (解いていない段) は線形に補間する
+            for (int q = prev + 1; q < s; ++q) {
+                const double t = double(q - prev) / double(s - prev);
+                for (int m = 0; m < M; ++m)
+                    Ft[size_t(q) * M + m] = (1 - t) * pf[m] + t * cf[m];
+                double* qv = &Vt[size_t(q) * G * M];
+                for (size_t i = 0; i < size_t(G) * M; ++i) qv[i] = (1 - t) * pv[i] + t * cv[i];
+            }
+            prev = s;
+        }
+        // 間の段の周波数は、解いた段のうち近い3つを通る2次式で f² を補間する (K = K0 + k K1 + k² K2 なので
+        // 固有値は k のなめらかな関数。線形補間では k の小さい側で最大 2 半音ずれた)
+        std::vector<int> solved;
+        for (int s = 0; s < nSteps; ++s)
+            if (use[size_t(s)]) solved.push_back(s);
+        if (solved.size() >= 3 && solved.size() < size_t(nSteps)) {
+            for (int q = 1; q < nSteps; ++q) {
+                if (use[size_t(q)]) continue;
+                size_t a = 0;  // 窓 [a, a+3) は q を含み、なるべく q を中央にする
+                while (a + 3 < solved.size() && solved[a + 1] < q) ++a;
+                const int x0 = solved[a], x1 = solved[a + 1], x2 = solved[a + 2];
+                const double L0 = double(q - x1) * (q - x2) / (double(x0 - x1) * (x0 - x2));
+                const double L1 = double(q - x0) * (q - x2) / (double(x1 - x0) * (x1 - x2));
+                const double L2 = double(q - x0) * (q - x1) / (double(x2 - x0) * (x2 - x1));
+                for (int m = 0; m < M; ++m) {
+                    const double f0 = Ft[size_t(x0) * M + m], f1 = Ft[size_t(x1) * M + m], f2 = Ft[size_t(x2) * M + m];
+                    const double l = L0 * f0 * f0 + L1 * f1 * f1 + L2 * f2 * f2;
+                    if (l > 0) Ft[size_t(q) * M + m] = std::sqrt(l);
+                }
+            }
+        }
+        for (int q = prev + 1; q < nSteps; ++q) {  // 最後に解いた段より先は、その段のまま
+            std::copy(Ft.begin() + std::ptrdiff_t(size_t(prev) * M), Ft.begin() + std::ptrdiff_t(size_t(prev + 1) * M),
+                      Ft.begin() + std::ptrdiff_t(size_t(q) * M));
+            std::copy(Vt.begin() + std::ptrdiff_t(size_t(prev) * G * M), Vt.begin() + std::ptrdiff_t(size_t(prev + 1) * G * M),
+                      Vt.begin() + std::ptrdiff_t(size_t(q) * G * M));
         }
         std::vector<float> blob(size_t(nSteps) * M * 2 + size_t(nSteps) * G * M);
         for (size_t i = 0; i < size_t(nSteps) * M; ++i) {

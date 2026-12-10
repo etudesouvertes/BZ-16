@@ -61,6 +61,7 @@ public:
             wantOutline = o;
             hasWant = true;
             st.busy = true;
+            newer = true;  // 計算中の形の仕上げ (全段の計算) はやめて、新しい形に移る (loop が取り出すときに戻す。順序のため mx の中で)
         }
         cv.notify_all();
     }
@@ -113,6 +114,8 @@ private:
     bool hasWant = false, quit = false;
     Status st;
     std::atomic<int> initDone {0}, femDone {0}, mapDone {0};
+    std::atomic<bool> newer {false};  // 計算中に新しい形が頼まれた
+    bool previewDone = false;         // この形の試し鳴らしを渡した (作る側だけが使う)
     bool baseRun = false;  // mx で守る
     int mapSims = 300;     // mx で守る (弓の地図の計算回数の目安)
     std::thread worker;
@@ -129,6 +132,7 @@ private:
                 h = want;
                 o = wantOutline;
                 hasWant = false;
+                newer = false;
             }
             try {
                 build(h, o);
@@ -291,6 +295,7 @@ private:
         const int M = work.nModes, S = work.nSteps;
         const bool flat = isFlat(h);
         initDone = 0; femDone = 0; mapDone = 0;
+        previewDone = false;
         const bool sameBase = base.valid && base.outline == o;
         const bool standard = isStandardOutline(o);
         {
@@ -305,48 +310,77 @@ private:
         bool bowable[3] = {true, true, true};
         const char* axis = "custom";
         const bow::Place place {base.spots.bowX, base.spots.bowY, base.spots.pickupX, base.spots.pickupY, base.spots.strikeX, base.spots.strikeY};
-        if (flat) {
-            work.addAxis(axis, base.flatAxis.data(), base.flatAxis.size() * sizeof(float));
-        } else {
-            const float* flatF = base.flatAxis.data();
-            const float* flatV = base.flatAxis.data() + size_t(2) * S * M;
-            const auto blob = base.fem->buildAxis(h, flatF, flatV, M, kExtra, S, nThreads, &femDone);
-            work.addAxis(axis, blob.data(), blob.size() * sizeof(float));
-        }
         // k=0 (平板): 今の輪郭は平板の地図、ほかの輪郭はモードを選んだときの点。平らな形は全段が平板
         for (int mi = 0; mi < 3; ++mi) {
             const auto b0 = base.standard ? engine.flatBowPoint(mi) : base.flatBow[mi];
             for (int k = 0; k < 5; ++k) bow[mi][k] = b0;
             if (!base.standard && !base.flatBowable[mi]) bowable[mi] = false;
         }
-        const std::vector<int> tg(std::begin(base.targets), std::end(base.targets));
-        if (!flat) {
-            const std::vector<double> ks {0.25, 0.5, 0.75, 1.0};
-            const auto map = bow::quickMap(work, axis, tg, place, nThreads, 0.01, &mapDone, nullptr, ks);
-            for (int mi = 0; mi < 3; ++mi)
-                for (size_t j = 0; j < ks.size(); ++j) {
-                    const auto& p = map[size_t(mi)][j];
-                    bow[mi][j + 1] = {float(p.fb), float(p.vb)};
-                    if (p.robust == 0) bowable[mi] = false;
-                }
+        if (flat) {
+            work.addAxis(axis, base.flatAxis.data(), base.flatAxis.size() * sizeof(float));
+            publishShape(h, o, bow, bowable, false, t0);
+            return;
         }
+        const float* flatF = base.flatAxis.data();
+        const float* flatV = base.flatAxis.data() + size_t(2) * S * M;
+        std::vector<ShellFem::Modes> keep;
+        // 1) 試し鳴らし: k=0.5 と 1 だけを解き、間は補間する。弓の動作点は全段で平板の点 (地図は仕上げで作る)
+        {
+            const auto blob = base.fem->buildAxis(h, flatF, flatV, M, kExtra, S, nThreads, &femDone, nullptr, {S / 2, S - 1}, &keep, &newer);
+            if (blob.empty()) return;
+            work.addAxis(axis, blob.data(), blob.size() * sizeof(float));
+            if (!publishShape(h, o, bow, bowable, true, t0)) return;
+        }
+        if (newer) return;  // 新しい形が来ていたら、仕上げはしない
+        // 2) 仕上げ: 残りの段を解き、全段で追跡し直す (k=0.5・1 は解き直さない)
+        {
+            const auto blob = base.fem->buildAxis(h, flatF, flatV, M, kExtra, S, nThreads, &femDone, nullptr, {}, &keep, &newer);
+            if (blob.empty()) return;
+            work.addAxis(axis, blob.data(), blob.size() * sizeof(float));
+        }
+        const std::vector<int> tg(std::begin(base.targets), std::end(base.targets));
+        const std::vector<double> ks {0.25, 0.5, 0.75, 1.0};
+        const auto map = bow::quickMap(work, axis, tg, place, nThreads, 0.01, &mapDone, nullptr, ks);
+        if (newer) return;
+        for (int mi = 0; mi < 3; ++mi)
+            for (size_t j = 0; j < ks.size(); ++j) {
+                const auto& p = map[size_t(mi)][j];
+                bow[mi][j + 1] = {float(p.fb), float(p.vb)};
+                if (p.robust == 0) bowable[mi] = false;
+            }
+        publishShape(h, o, bow, bowable, false, t0);
+    }
+
+    // work の "custom" 軸を空いた枠に書いて音源に渡し、状態を更新する (終了を頼まれたら false)
+    bool publishShape(const Heights& h, const Outline& o, const Engine::BowPoint (&bow)[3][5], const bool (&bowable)[3], bool preview,
+                      std::chrono::steady_clock::time_point t0)
+    {
         // 空いた枠を待つ (長く押さえたままの音が古い枠を使っている間)
         int slot;
         while ((slot = engine.freeSlot()) < 0) {
             {
                 std::lock_guard<std::mutex> lk(mx);
-                if (quit) return;
+                if (quit) return false;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
-        engine.writeSlot(slot, work, axis, bow, base.spots, base.targets);
+        engine.writeSlot(slot, work, "custom", bow, base.spots, base.targets);
         engine.publish(slot);
+        const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         std::lock_guard<std::mutex> lk(mx);
         st.ready = true;
         st.heights = h;
         st.outline = o;
+        st.preview = preview;
         for (int i = 0; i < 3; ++i) { st.bowable[i] = bowable[i]; st.targets[i] = base.targets[i]; }
-        st.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        if (preview) {
+            st.previewSeconds = sec;
+            previewDone = true;
+        } else {
+            st.seconds = sec;
+            if (!previewDone) st.previewSeconds = 0;
+        }
+        return true;
     }
 };
 

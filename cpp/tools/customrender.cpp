@@ -70,7 +70,7 @@ int main(int argc, char** argv)
     out.reserve(size_t(DUR * SR));
     const auto t0 = Clock::now();
     double nextMallet = 0.5;
-    bool bowOn = false, reqB = false, wasBusy = false;
+    bool bowOn = false, reqB = false, wasBusy = false, wasPreview = false;
     std::vector<double> onsets;  // 打鍵の時刻 (打鍵直後の立ち上がりは跳びに数えない)
     builder.request(shapeA);
     std::printf("0.0 秒: 形 A (角) を依頼\n");
@@ -97,6 +97,9 @@ int main(int argc, char** argv)
         }
         if (t >= 24.0 && bowOn) { eng.noteOff(60); bowOn = false; }
         const auto st = builder.status();
+        if (st.preview && !wasPreview)
+            std::printf("%.1f 秒: 試し鳴らしを渡した (%.1f 秒)\n", t, st.previewSeconds);
+        wasPreview = st.preview;
         if (wasBusy && !st.busy)
             std::printf("%.1f 秒: 計算終了 (%.1f 秒)  鳴る: Low %d Mid %d High %d\n", t, st.seconds, st.bowable[0], st.bowable[1], st.bowable[2]);
         wasBusy = st.busy;
