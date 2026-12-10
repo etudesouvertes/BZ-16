@@ -75,3 +75,6 @@ add_executable(fbcheck tools/fbcheck.cpp)
 
 # マレットの材質の試聴
 add_executable(malletcheck tools/malletcheck.cpp)
+
+# 弓の位置を動かしたときに持続するかの地図
+add_executable(poscheck tools/poscheck.cpp)

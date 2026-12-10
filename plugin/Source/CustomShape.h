@@ -108,6 +108,8 @@ private:
         int nx = 0, ny = 0;
         double x0 = 0, y0 = 0, flatF0 = 0;
         Engine::Spots spots;
+        std::vector<Vec2> poly;            // 輪郭 (今の輪郭なら空)
+        std::vector<double> cands;         // 位置を内側へ寄せる候補 (outline::mapCandidates)
         int targets[3] = {kBowModes[0], kBowModes[1], kBowModes[2]};  // Low・Mid・High で鳴らすモード
         Engine::BowPoint flatBow[3];       // k=0 の動作点 (ほかの輪郭のとき)
         bool flatBowable[3] = {true, true, true};
@@ -241,6 +243,8 @@ private:
                 mp(Positions::bowPickupX, Positions::bowPickupY, sp.bowPickupX, sp.bowPickupY);
                 mp(Positions::pickupRX, Positions::pickupRY, sp.pickupRX, sp.pickupRY);
                 mp(Positions::bowPickupRX, Positions::bowPickupRY, sp.bowPickupRX, sp.bowPickupRY);
+                base.poly = poly;
+                base.cands = outline::mapCandidates(poly, base.mesh.norm);
                 setTableHeader();
                 chooseTargets();
             }
@@ -413,7 +417,8 @@ private:
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
-        engine.writeSlot(slot, work, "custom", bow, base.spots, base.targets);
+        engine.writeSlot(slot, work, "custom", bow, base.spots, base.targets, base.standard ? nullptr : &base.poly,
+                         base.standard ? nullptr : &base.cands);
         engine.publish(slot);
         const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         std::lock_guard<std::mutex> lk(mx);

@@ -1,0 +1,306 @@
+#include "PositionView.h"
+
+namespace {
+constexpr float kMarkR = 9.f;
+const char* kIds[8] = {"strikex", "strikey", "bowx", "bowy", "pickuplx", "pickuply", "pickuprx", "pickupry"};
+const char* kGroupNames[4] = {"Strike (S)", "Bow (B)", "Pickup L", "Pickup R"};
+const juce::Colour kColours[4] = {juce::Colour(0xffe0893a), juce::Colour(0xff4fc3d9), juce::Colour(0xffe8e8e8), juce::Colour(0xffa8b0bc)};
+const char* kLetters[4] = {"S", "B", "L", "R"};
+
+// 初期位置 (m)
+bz16::Vec2 defaultPos(int pt)
+{
+    using P = bz16::Positions;
+    switch (pt) {
+        case 0: return {P::strikeX, P::strikeY};
+        case 1: return {P::bowX, P::bowY};
+        case 2: return {P::pickupX, P::pickupY};
+        default: return {P::pickupRX, P::pickupRY};
+    }
+}
+
+bz16::outline::Anchors anchorsOf(const bz16::CustomOutline& o)
+{
+    bz16::outline::Anchors a;
+    for (int i = 0; i < bz16::outline::kAnchors; ++i) a[size_t(i)] = {o[size_t(2 * i)], o[size_t(2 * i + 1)]};
+    return a;
+}
+
+std::vector<double> gridPoints()
+{
+    std::vector<double> pts;
+    for (double y = -0.25; y <= 0.25; y += 0.004)
+        for (double x = -0.25; x <= 0.25; x += 0.004) { pts.push_back(x); pts.push_back(y); }
+    return pts;
+}
+}  // namespace
+
+PositionView::PositionView(BZ16Processor& p) : proc(p)
+{
+    stdPoly = bz16::outline::polygon(bz16::outline::standard());
+    stdCands = bz16::outline::mapCandidates(stdPoly, gridPoints(), 100000);
+    poly = stdPoly;
+    cands = stdCands;
+
+    for (int i = 0; i < 8; ++i) {
+        auto& k = knobs[size_t(i)];
+        k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 70, 18);
+        k.slider.setWantsKeyboardFocus(false);
+        addAndMakeVisible(k.slider);
+        k.attachment = std::make_unique<SliderAttachment>(proc.apvts, kIds[i], k.slider);
+        k.slider.textFromValueFunction = [](double v) { return juce::String(v, 1) + " cm"; };
+        k.slider.updateText();
+        k.label.setText(i % 2 == 0 ? "X" : "Y", juce::dontSendNotification);
+        k.label.setJustificationType(juce::Justification::centred);
+        addAndMakeVisible(k.label);
+        // 収音点のつまみを Auto のまま回したら Manual にする
+        if (i >= 4) k.slider.onDragStart = [this] { ensureManual(); };
+    }
+    for (int g = 0; g < 4; ++g) {
+        auto& l = groupLabels[size_t(g)];
+        l.setText(kGroupNames[g], juce::dontSendNotification);
+        l.setJustificationType(juce::Justification::centred);
+        l.setColour(juce::Label::textColourId, kColours[g]);
+        addAndMakeVisible(l);
+    }
+    pickupBox.addItemList({"Auto", "Manual"}, 1);
+    pickupBox.setWantsKeyboardFocus(false);
+    pickupBox.setTooltip("Auto: the default pickups (different for mallet and bow). Manual: the L and R points");
+    addAndMakeVisible(pickupBox);
+    pickupAttachment = std::make_unique<ComboAttachment>(proc.apvts, "pickup", pickupBox);
+    pickupLabel.setText("Pickup", juce::dontSendNotification);
+    pickupLabel.setJustificationType(juce::Justification::centredRight);
+    addAndMakeVisible(pickupLabel);
+
+    warning.setColour(juce::Label::textColourId, juce::Colour(0xffe0a040));
+    warning.setJustificationType(juce::Justification::topLeft);
+    addAndMakeVisible(warning);
+    hint.setText("Drag S (strike), B (bow / feedback), L and R (pickups) on the plate. Double-click a point to reset it. "
+                 "Positions follow the outline when Custom has a different outline.",
+                 juce::dontSendNotification);
+    hint.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.55f));
+    hint.setJustificationType(juce::Justification::topLeft);
+    hint.setFont(juce::FontOptions(12.f));
+    addAndMakeVisible(hint);
+    startTimerHz(15);
+}
+
+PositionView::~PositionView() { stopTimer(); }
+
+float PositionView::param(const char* id) const { return proc.apvts.getRawParameterValue(id)->load(); }
+
+void PositionView::setParam(const char* id, float v)
+{
+    auto* p = proc.apvts.getParameter(id);
+    p->setValueNotifyingHost(p->convertTo0to1(v));
+}
+
+bool PositionView::manual() const { return param("pickup") > 0.5f; }
+bool PositionView::mallet() const { return int(param("exciter")) == int(bz16::Exciter::Mallet); }
+
+bz16::Vec2 PositionView::paramPos(int pt) const
+{
+    if (pt >= PickL && !manual()) {
+        using P = bz16::Positions;
+        if (mallet()) return pt == PickL ? bz16::Vec2 {P::pickupX, P::pickupY} : bz16::Vec2 {P::pickupRX, P::pickupRY};
+        return pt == PickL ? bz16::Vec2 {P::bowPickupX, P::bowPickupY} : bz16::Vec2 {P::bowPickupRX, P::bowPickupRY};
+    }
+    return {param(kIds[2 * pt]) * 0.01, param(kIds[2 * pt + 1]) * 0.01};
+}
+
+bz16::Vec2 PositionView::shown(int pt) const
+{
+    return bz16::outline::mapPointFast(stdPoly, standard ? stdPoly : poly, paramPos(pt), standard ? stdCands : cands);
+}
+
+void PositionView::setParamPos(int pt, bz16::Vec2 q)
+{
+    // 表示している輪郭の上の点 → 今の輪郭の座標 (音源の写し方の逆)。今の輪郭の内側 (縁から 5mm) に収める
+    const auto P = standard ? bz16::outline::mapPointFast(stdPoly, stdPoly, q, stdCands)
+                            : bz16::outline::mapPointFast(poly, stdPoly, q, stdCands);
+    setParam(kIds[2 * pt], float(P.x * 100));
+    setParam(kIds[2 * pt + 1], float(P.y * 100));
+}
+
+void PositionView::ensureManual()
+{
+    if (manual()) return;
+    const auto l = paramPos(PickL), r = paramPos(PickR);
+    setParam(kIds[4], float(l.x * 100)); setParam(kIds[5], float(l.y * 100));
+    setParam(kIds[6], float(r.x * 100)); setParam(kIds[7], float(r.y * 100));
+    setParam("pickup", 1.f);
+}
+
+void PositionView::resetPoint(int pt)
+{
+    const auto d = defaultPos(pt);
+    if (pt >= PickL) ensureManual();
+    setParam(kIds[2 * pt], float(d.x * 100));
+    setParam(kIds[2 * pt + 1], float(d.y * 100));
+}
+
+void PositionView::refreshOutline()
+{
+    const int surf = int(param("surface"));
+    const auto o = proc.getCustomOutline();
+    if (surf == shownSurface && o == shownOutline && !poly.empty()) return;
+    shownSurface = surf;
+    shownOutline = o;
+    standard = surf != bz16::kCustomSurface || bz16::isStandardOutline(o);
+    if (standard) {
+        poly = stdPoly;
+        cands = stdCands;
+    } else {
+        poly = bz16::outline::polygon(anchorsOf(o));
+        cands = bz16::outline::mapCandidates(poly, gridPoints(), 100000);
+    }
+    resized();
+}
+
+void PositionView::timerCallback()
+{
+    if (!isShowing()) return;
+    refreshOutline();
+    juce::String w;
+    if (!mallet()) {
+        const float c = proc.bowCoupling();
+        const bool fb = int(param("exciter")) == int(bz16::Exciter::Feedback);
+        const juce::String what = fb ? "Feedback" : "Bow";
+        const juce::String amt = "(" + juce::String(c, 2) + " x the default point)";
+        if (fb ? c < 0.1f : c < 0.25f)
+            w = what + " point is on a node of the bowed mode " + amt + ": it will not sustain here.";
+        else if (!fb && c < 0.5f)
+            w = what + " point is close to a node " + amt + ": it may not sustain, or sound quiet.";
+    }
+    if (warning.getText() != w) warning.setText(w, juce::dontSendNotification);
+    // Auto の収音点のつまみは薄く (回すと Manual になる)
+    const float alpha = manual() ? 1.f : 0.45f;
+    for (int i = 4; i < 8; ++i) knobs[size_t(i)].slider.setAlpha(alpha);
+    repaint(plateArea.toNearestInt().expanded(int(kMarkR) + 4));
+}
+
+void PositionView::visibilityChanged()
+{
+    if (isVisible()) refreshOutline();
+}
+
+juce::Point<float> PositionView::toScreen(bz16::Vec2 q) const
+{
+    return {float(plateArea.getCentreX() + (q.x - cx) * scale), float(plateArea.getCentreY() - (q.y - cy) * scale)};
+}
+
+bz16::Vec2 PositionView::toMetres(juce::Point<float> p) const
+{
+    return {cx + (p.x - plateArea.getCentreX()) / scale, cy - (p.y - plateArea.getCentreY()) / scale};
+}
+
+int PositionView::hit(juce::Point<float> p) const
+{
+    // 上に描いたもの (R, L, B, S の順) を先に拾う
+    for (int pt = kNumPts - 1; pt >= 0; --pt)
+        if (toScreen(shown(pt)).getDistanceFrom(p) <= kMarkR + 4) return pt;
+    return -1;
+}
+
+void PositionView::paint(juce::Graphics& g)
+{
+    juce::Path pa;
+    for (size_t i = 0; i < poly.size(); ++i) {
+        const auto q = toScreen(poly[i]);
+        if (i == 0) pa.startNewSubPath(q); else pa.lineTo(q);
+    }
+    pa.closeSubPath();
+    g.setColour(juce::Colour(0xff3a3f47));
+    g.fillPath(pa);
+    g.setColour(juce::Colours::white.withAlpha(0.35f));
+    g.strokePath(pa, juce::PathStrokeType(1.5f));
+
+    const bool mal = mallet(), man = manual();
+    for (int pt = 0; pt < kNumPts; ++pt) {
+        const auto c = toScreen(shown(pt));
+        // 今の励振で使わない点 (マレットの弓、弓・フィードバックの打点) は薄く、Auto の収音点は中抜き
+        const bool used = pt == Strike ? mal : pt == Bow ? !mal : true;
+        auto col = kColours[pt].withAlpha(used ? 1.f : 0.35f);
+        const juce::Rectangle<float> r(c.x - kMarkR, c.y - kMarkR, 2 * kMarkR, 2 * kMarkR);
+        if (pt >= PickL && !man) {
+            g.setColour(col);
+            g.drawEllipse(r, 2.f);
+        } else {
+            g.setColour(col);
+            g.fillEllipse(r);
+            g.setColour(juce::Colour(0xff1e2126));
+        }
+        g.setFont(juce::FontOptions(12.f, juce::Font::bold));
+        g.drawText(kLetters[pt], r, juce::Justification::centred);
+    }
+    g.setColour(juce::Colours::white.withAlpha(0.5f));
+    g.setFont(juce::FontOptions(11.f));
+    const juce::String outlineName = standard ? "Rounded square" : "Custom outline";
+    g.drawText(outlineName + (man ? "" : "   (pickups: Auto)"), plateArea.toNearestInt().removeFromBottom(14).translated(0, 16),
+               juce::Justification::centred);
+}
+
+void PositionView::resized()
+{
+    auto r = getLocalBounds();
+    auto left = r.removeFromLeft(juce::jmin(r.getHeight() - 20, 320));
+    plateArea = left.withTrimmedBottom(20).toFloat().reduced(6);
+    double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const auto& q : poly) { x0 = std::min(x0, q.x); y0 = std::min(y0, q.y); x1 = std::max(x1, q.x); y1 = std::max(y1, q.y); }
+    if (x1 > x0 && y1 > y0) {
+        scale = 0.94 * std::min(plateArea.getWidth() / (x1 - x0), plateArea.getHeight() / (y1 - y0));
+        cx = 0.5 * (x0 + x1);
+        cy = 0.5 * (y0 + y1);
+    }
+    r.removeFromLeft(16);
+    auto row = r.removeFromTop(130);
+    const int gw = row.getWidth() / 4;
+    for (int g = 0; g < 4; ++g) {
+        auto col = row.removeFromLeft(gw).reduced(4, 0);
+        groupLabels[size_t(g)].setBounds(col.removeFromTop(20));
+        for (int k = 0; k < 2; ++k) {
+            auto& kn = knobs[size_t(2 * g + k)];
+            auto c = col.removeFromLeft(col.getWidth() / (2 - k)).reduced(2, 0);
+            kn.label.setBounds(c.removeFromTop(16));
+            kn.slider.setBounds(c);
+        }
+    }
+    r.removeFromTop(8);
+    auto prow = r.removeFromTop(26);
+    pickupLabel.setBounds(prow.removeFromLeft(60));
+    prow.removeFromLeft(6);
+    pickupBox.setBounds(prow.removeFromLeft(110));
+    r.removeFromTop(10);
+    warning.setBounds(r.removeFromTop(40));
+    hint.setBounds(r.removeFromTop(50));
+}
+
+void PositionView::mouseDown(const juce::MouseEvent& e)
+{
+    drag = hit(e.position);
+    if (drag < 0) return;
+    if (drag >= PickL) ensureManual();
+    for (int k = 0; k < 2; ++k) proc.apvts.getParameter(kIds[2 * drag + k])->beginChangeGesture();
+}
+
+void PositionView::mouseDrag(const juce::MouseEvent& e)
+{
+    if (drag < 0) return;
+    setParamPos(drag, toMetres(e.position));
+    repaint();
+}
+
+void PositionView::mouseUp(const juce::MouseEvent&)
+{
+    if (drag >= 0)
+        for (int k = 0; k < 2; ++k) proc.apvts.getParameter(kIds[2 * drag + k])->endChangeGesture();
+    drag = -1;
+}
+
+void PositionView::mouseDoubleClick(const juce::MouseEvent& e)
+{
+    const int pt = hit(e.position);
+    if (pt >= 0) resetPoint(pt);
+    repaint();
+}

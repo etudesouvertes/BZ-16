@@ -122,6 +122,12 @@ int main(int argc, char** argv)
             const auto m = str(s, "mallet");
             for (int i = 0; i < kNumMallets; ++i) if (m == kMallets[i].name) p.mallet = i;
         }
+        {
+            auto cm = [&](const char* k, float& dst) { if (has(s, k)) dst = float(num(s, k)) * 0.01f; };
+            cm("strikex", p.strikeX); cm("strikey", p.strikeY); cm("bowx", p.bowX); cm("bowy", p.bowY);
+            cm("pickuplx", p.pickLX); cm("pickuply", p.pickLY); cm("pickuprx", p.pickRX); cm("pickupry", p.pickRY);
+            if (has(s, "pickup")) p.pickupManual = str(s, "pickup") == "Manual";
+        }
         const float width = has(s, "width") ? float(num(s, "width")) : 0.7f;
         if (has(s, "envamount")) p.envAmount = float(num(s, "envamount"));
         if (has(s, "envattack")) p.envAttack = float(num(s, "envattack"));

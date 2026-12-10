@@ -47,7 +47,7 @@ juce_add_binary_data(BZ16Presets
     SOURCES ${BZ16_FACTORY_PRESETS})
 target_link_libraries(BZ16 PUBLIC BZ16Presets)
 
-target_sources(BZ16 PRIVATE plugin/Source/PluginProcessor.cpp plugin/Source/PluginEditor.cpp plugin/Source/ShapeView.cpp)
+target_sources(BZ16 PRIVATE plugin/Source/PluginProcessor.cpp plugin/Source/PluginEditor.cpp plugin/Source/ShapeView.cpp plugin/Source/PositionView.cpp)
 
 # 描いた形の有限要素法 (ステップ5): Eigen (MPL2 の部分のみ)、Spectra (MPL2)、CDT (MPL2、中の predicates.h は BSD-3)
 target_include_directories(BZ16 PRIVATE external/eigen external/spectra/include external/CDT/CDT/include)

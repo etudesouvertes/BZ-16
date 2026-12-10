@@ -2,9 +2,19 @@
 
 BZ16Editor::BZ16Editor(BZ16Processor& p)
     : AudioProcessorEditor(&p), proc(p),
-      keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), shapeView(p)
+      keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), shapeView(p), positionView(p)
 {
     addAndMakeVisible(shapeView);
+    addChildComponent(positionView);
+    for (auto* b : {&mainTab, &positionTab}) {
+        b->setClickingTogglesState(false);
+        b->setWantsKeyboardFocus(false);
+        b->setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff4f6f9a));
+        addAndMakeVisible(*b);
+    }
+    mainTab.onClick = [this] { setPage(0); };
+    positionTab.onClick = [this] { setPage(1); };
+    positionTab.setTooltip("Strike, bow and pickup positions");
     const char* choiceIds[] = {"surface", "exciter", "bowmode", "mallet", "material"};
     const char* choiceNames[] = {"Surface", "Exciter", "Bow mode", "Mallet", "Material"};
     for (int i = 0; i < 5; ++i) {
@@ -118,10 +128,27 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     setOctave(octave);
 
     setSize(1140, 540);
+    setPage(proc.editorPage);
     startTimer(400);  // 開いた直後に鍵盤へキーボードの入力を向ける
 }
 
 BZ16Editor::~BZ16Editor() { stopTimer(); }
+
+void BZ16Editor::setPage(int p)
+{
+    page = juce::jlimit(0, 1, p);
+    proc.editorPage = page;
+    const bool main = page == 0;
+    for (auto& c : choices) { c.box.setVisible(main); c.label.setVisible(main); }
+    for (auto& k : knobs) { k.slider.setVisible(main); k.label.setVisible(main); }
+    for (auto& k : modKnobs) { k.slider.setVisible(main); k.label.setVisible(main); }
+    modTitle.setVisible(main);
+    shapeView.setVisible(main);
+    positionView.setVisible(page == 1);
+    mainTab.setToggleState(main, juce::dontSendNotification);
+    positionTab.setToggleState(page == 1, juce::dontSendNotification);
+    keyboard.grabKeyboardFocus();
+}
 
 void BZ16Editor::timerCallback()
 {
@@ -220,6 +247,19 @@ void BZ16Editor::paint(juce::Graphics& g)
 void BZ16Editor::resized()
 {
     auto r = getLocalBounds().reduced(12);
+    {
+        // Position ページ: 上の段の下から、鍵盤の行の上まで (右の形の編集の列も使う)
+        auto pr = r.withTrimmedTop(50);
+        pr.removeFromBottom(26 + 6 + 140 + 6);
+        positionView.setBounds(pr);
+    }
+    {
+        auto tabs = getLocalBounds().reduced(12).removeFromTop(28);
+        tabs.removeFromLeft(200);
+        mainTab.setBounds(tabs.removeFromLeft(80));
+        tabs.removeFromLeft(4);
+        positionTab.setBounds(tabs.removeFromLeft(90));
+    }
     shapeView.setBounds(r.removeFromRight(300));
     r.removeFromRight(12);
     {

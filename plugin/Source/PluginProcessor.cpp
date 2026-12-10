@@ -144,6 +144,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"lforate", 1}, "Shape LFO rate",
                                                 NormalisableRange<float>(0.05f, 10.f, 0.f, 0.3f), 1.f));
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"lfodepth", 1}, "Shape LFO depth", NormalisableRange<float>(0.f, 0.5f), 0.f));
+    // 打点・弓・収音点の位置 (cm、今の輪郭の上の座標。ほかの輪郭では輪郭に合わせて写す)
+    {
+        auto pos = [&](const char* id, const char* name, double def) {
+            l.add(std::make_unique<AudioParameterFloat>(ParameterID {id, 1}, name, NormalisableRange<float>(-15.f, 15.f, 0.f), float(def * 100)));
+        };
+        using P = bz16::Positions;
+        pos("strikex", "Strike X", P::strikeX);
+        pos("strikey", "Strike Y", P::strikeY);
+        pos("bowx", "Bow X", P::bowX);
+        pos("bowy", "Bow Y", P::bowY);
+        l.add(std::make_unique<AudioParameterChoice>(ParameterID {"pickup", 1}, "Pickup", StringArray {"Auto", "Manual"}, 0));
+        pos("pickuplx", "Pickup L X", P::pickupX);
+        pos("pickuply", "Pickup L Y", P::pickupY);
+        pos("pickuprx", "Pickup R X", P::pickupRX);
+        pos("pickupry", "Pickup R Y", P::pickupRY);
+    }
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"volume", 1}, "Volume",
                                                 NormalisableRange<float>(-36.f, 6.f), -6.f));
     return l;
@@ -188,6 +204,14 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     p.envDecay = apvts.getRawParameterValue("envdecay")->load();
     p.lfoRate = apvts.getRawParameterValue("lforate")->load();
     p.lfoDepth = apvts.getRawParameterValue("lfodepth")->load();
+    {
+        auto cm = [&](const char* id) { return apvts.getRawParameterValue(id)->load() * 0.01f; };
+        p.strikeX = cm("strikex"); p.strikeY = cm("strikey");
+        p.bowX = cm("bowx"); p.bowY = cm("bowy");
+        p.pickupManual = apvts.getRawParameterValue("pickup")->load() > 0.5f;
+        p.pickLX = cm("pickuplx"); p.pickLY = cm("pickuply");
+        p.pickRX = cm("pickuprx"); p.pickRY = cm("pickupry");
+    }
     engine.setParams(p);
     builder->setNeedBowMap(p.exciter != int(bz16::Exciter::Mallet));
     engine.setChannelPressure(channelPressure.load());
@@ -293,7 +317,18 @@ juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce:
     const auto params = v.getProperty("params", {});
     for (auto* p : getParameters()) {
         auto* rp = dynamic_cast<juce::RangedAudioParameter*>(p);
-        if (!rp || !params.hasProperty(rp->getParameterID())) continue;  // ないものは今の値のまま
+        if (!rp) continue;
+        if (!params.hasProperty(rp->getParameterID())) {
+            // ないものは今の値のまま。ただし後から足したマレットの種類と位置は、ない古いファイルでは既定 (以前の音) にする
+            static const juce::StringArray resetIfMissing {"mallet", "strikex", "strikey", "bowx", "bowy", "pickup",
+                                                           "pickuplx", "pickuply", "pickuprx", "pickupry"};
+            if (resetIfMissing.contains(rp->getParameterID())) {
+                rp->beginChangeGesture();
+                rp->setValueNotifyingHost(rp->getDefaultValue());
+                rp->endChangeGesture();
+            }
+            continue;
+        }
         const auto x = params[rp->getParameterID().toRawUTF8()];
         float norm;
         if (auto* c = dynamic_cast<juce::AudioParameterChoice*>(rp)) {

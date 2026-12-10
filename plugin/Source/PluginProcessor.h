@@ -56,6 +56,10 @@ public:
     const juce::Array<FactoryPreset>& factoryPresets() const { return factory; }
     static juce::File presetFolder();  // 書類/Etudes ouvertes/BZ-16/Presets
 
+    // 今の曲面・Bow mode・変形量で、弓の位置のモード値が既定の位置の何倍か (Position ページの警告用)
+    float bowCoupling() const { return engine.bowCoupling(); }
+    int editorPage = 0;  // 画面で開いていたページ (0 = Main, 1 = Position)。開き直したときに同じページから始める
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     bz16::ShapeTable table;

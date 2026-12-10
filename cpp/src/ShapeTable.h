@@ -61,6 +61,15 @@ public:
 
     bool hasAxis(const std::string& name) const { return data.count(name) != 0; }
 
+    // 表 t の見出し (格子の大きさなど) と軸 axis だけを写す (描いた形の枠に、位置を後から動かせるよう格子ごと持たせる)
+    void copyAxisFrom(const ShapeTable& t, const std::string& axis)
+    {
+        nModes = t.nModes; nSteps = t.nSteps; nx = t.nx; ny = t.ny;
+        x0 = t.x0; y0 = t.y0; dx = t.dx; flatF0 = t.flatF0; scale = t.scale;
+        data.clear();
+        data[axis] = t.data.at(axis);
+    }
+
     // k ∈ [0,1] での周波数 (Hz、C4 合わせの倍率込み)
     template <typename T>
     void freqs(const std::string& axis, double k, T* out) const

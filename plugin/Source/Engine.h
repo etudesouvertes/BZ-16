@@ -2,6 +2,7 @@
 // 励振: マレット (叩く)、弓 (Bilbao の摩擦曲線)、フィードバック (E-bow 式)。発音中の変形に対応。
 #pragma once
 #include "../../cpp/src/ModalVoice.h"
+#include "../../cpp/src/OutlineGeom.h"
 #include "../../cpp/src/ShapeTable.h"
 #include "Decimator.h"
 #include <array>
@@ -99,6 +100,14 @@ public:
         float lfoRate = 1.f;      // Hz
         float lfoDepth = 0.f;     // 0〜0.5
         int mallet = 0;           // kMallets の番号 (発音時に決まる)
+        // 打点・弓・収音点の位置 (m、今の輪郭の上の座標。ほかの輪郭では輪郭に合わせて写す。縁から 5mm より外は内側へ寄せる)。
+        // 発音中の音にもかかる。既定は Positions と同じ (既定のままなら以前と同じ音)
+        float strikeX = float(Positions::strikeX), strikeY = float(Positions::strikeY);
+        float bowX = float(Positions::bowX), bowY = float(Positions::bowY);
+        // 収音点: pickupManual が false なら以前どおり (マレットと弓・フィードバックで別の点)。true なら左右とも下の点
+        bool pickupManual = false;
+        float pickLX = float(Positions::pickupX), pickLY = float(Positions::pickupY);
+        float pickRX = float(Positions::pickupRX), pickRY = float(Positions::pickupRY);
         // 試験用 (malletcheck): 0 でなければ kMallets の K・gain の代わりに使う
         float malletKOverride = 0.f, malletGainOverride = 0.f;
     };
@@ -123,7 +132,18 @@ public:
             table.stepValues(ax, Positions::bowPickupX, Positions::bowPickupY, c.pq.data());
             table.stepValues(ax, Positions::pickupRX, Positions::pickupRY, c.ppR.data());
             table.stepValues(ax, Positions::bowPickupRX, Positions::bowPickupRY, c.pqR.data());
+            c.pbRef = c.pb;
         }
+        // 今の輪郭 (位置を内側へ寄せる・写すのに使う)。候補は 4mm 格子の内側の点
+        stdPoly = outline::polygon(outline::standard());
+        {
+            std::vector<double> pts;
+            for (double y = -0.2; y <= 0.2; y += 0.004)
+                for (double x = -0.2; x <= 0.2; x += 0.004) { pts.push_back(x); pts.push_back(y); }
+            stdCands = outline::mapCandidates(stdPoly, pts, 100000);
+        }
+        for (auto& h : axisHave) h = PosKey::of(Params {});
+        wantPos = PosKey::of(params);
         // 描いた形の枠: 最初は全部の段を平板にしておく (まだ何も描いていない Custom は平板の音)
         for (auto& sl : slots) {
             auto& c = sl.cache;
@@ -133,8 +153,11 @@ public:
             for (size_t j = 0; j < SM; ++j) {
                 const size_t j0 = j % size_t(nm);
                 c.f[j] = f.f[j0]; c.pb[j] = f.pb[j0]; c.pp[j] = f.pp[j0]; c.ps[j] = f.ps[j0]; c.pq[j] = f.pq[j0];
-                c.ppR[j] = f.ppR[j0]; c.pqR[j] = f.pqR[j0];
+                c.ppR[j] = f.ppR[j0]; c.pqR[j] = f.pqR[j0]; c.pbRef[j] = f.pbRef[j0];
             }
+            sl.standard = true;
+            sl.have = PosKey::of(Params {});
+            sl.hasTab = false;
         }
         curSlot = 0;
     }
@@ -146,9 +169,10 @@ public:
     static constexpr int kSlots = 8;
     struct BowPoint { float fb = 0.35f, vb = 0.15f; };
     // pq: 弓・フィードバックの収音点。ppR・pqR はステレオの右
+    // pbRef: 既定の弓の位置でのモード値 (弓を動かしたときの強さの補正に使う。動かさない)
     struct AxisCache {
-        std::vector<float> f, pb, pp, ps, pq, ppR, pqR;
-        void resize(size_t n) { for (auto* v : {&f, &pb, &pp, &ps, &pq, &ppR, &pqR}) v->resize(n); }
+        std::vector<float> f, pb, pp, ps, pq, ppR, pqR, pbRef;
+        void resize(size_t n) { for (auto* v : {&f, &pb, &pp, &ps, &pq, &ppR, &pqR, &pbRef}) v->resize(n); }
     };
 
     int freeSlot() const
@@ -171,8 +195,9 @@ public:
 
     // 枠 i に、表 t の軸 axis と弓の動作点 bow[モード][k=0,0.25,..,1] を書く (作る側のスレッドで呼ぶ)
     // targets: Low・Mid・High で鳴らすモードの番号 (今の輪郭では kBowModes)
+    // poly・cands: 輪郭を変えたときの輪郭の多角形と、位置を寄せる候補 (outline::mapCandidates)。null なら今の輪郭
     void writeSlot(int i, const ShapeTable& t, const std::string& axis, const BowPoint (&bow)[3][5], const Spots& sp = {},
-                   const int (&targets)[3] = kBowModes)
+                   const int (&targets)[3] = kBowModes, const std::vector<Vec2>* poly = nullptr, const std::vector<double>* cands = nullptr)
     {
         auto& sl = slots[size_t(i)];
         for (int m = 0; m < 3; ++m) sl.targets[m] = targets[m];
@@ -184,8 +209,18 @@ public:
         t.stepValues(axis, sp.bowPickupX, sp.bowPickupY, c.pq.data());
         t.stepValues(axis, sp.pickupRX, sp.pickupRY, c.ppR.data());
         t.stepValues(axis, sp.bowPickupRX, sp.bowPickupRY, c.pqR.data());
+        c.pbRef = c.pb;
         for (int m = 0; m < 3; ++m)
             for (int k = 0; k < 5; ++k) sl.bow[m][k] = bow[m][k];
+        // 位置を後から動かせるよう、格子ごと写しておく (音を作る側が、使うときに今の位置で計算し直す)
+        sl.tab.copyAxisFrom(t, axis);
+        sl.axis = axis;
+        sl.hasTab = true;
+        sl.spots = sp;
+        sl.standard = poly == nullptr;
+        if (poly) sl.poly = *poly; else sl.poly.clear();
+        if (cands) sl.cands = *cands; else sl.cands.clear();
+        sl.have = PosKey::of(Params {});  // 上で既定の位置で計算した
     }
 
     void publish(int i)
@@ -274,6 +309,10 @@ public:
             v->exciter = params.exciter;
             v->bowMode = std::clamp(params.bowMode, 0, 2);
             v->mallet = std::clamp(params.mallet, 0, kNumMallets - 1);
+            // 位置は使っている曲面だけ計算してあるので、この曲面も今の位置にしておく
+            wantPos = PosKey::of(params);
+            if (v->surface < kCustomSurface) refreshAxis(v->surface);
+            else refreshSlot(slots[size_t(curSlot)]);
             // 鳴らすモード: 描いた形で輪郭を変えたときは、輪郭ごとに選んだモード (枠に書いてある)
             v->target = v->surface == kCustomSurface ? slots[size_t(curSlot)].targets[v->bowMode] : kBowModes[v->bowMode];
             v->gain = kGain[v->exciter][std::clamp(params.bowMode, 0, 2)];
@@ -419,6 +458,9 @@ public:
     double internalRate() const { return sr; }
     double contactRate() const { return sr; }
 
+    // 今の曲面・Bow mode・変形量で、弓の位置のモード値が既定の位置の何倍か (画面の警告用、音を作るスレッドが毎ブロック書く)
+    float bowCoupling() const { return bowCouplingShared.load(); }
+
     int activeVoices() const
     {
         int c = 0;
@@ -464,6 +506,7 @@ private:
         int rampLen = 1, elapsed = 0, kick = 0;
         Biquad bp;
         float level = 0, gain = 1, gainR = 1;
+        float posComp = 1;                     // 弓の位置の補正 (applyBowMul)
         // マレットの物理モデル (Classic 以外)
         bool hz = false;
         bool hzIn = false;
@@ -471,7 +514,112 @@ private:
         int hzLeft = 0, contactSamples = 0, contacts = 0;
         int bowModeIndex() const { return bowMode; }
     };
-    struct Slot { AxisCache cache; BowPoint bow[3][5]; int targets[3] = {kBowModes[0], kBowModes[1], kBowModes[2]}; };
+    // ---- 打点・弓・収音点の位置 ----
+    struct PosKey {
+        float v[8] {};
+        bool manual = false;
+        static PosKey of(const Params& p)
+        {
+            PosKey k;
+            const float a[8] = {p.strikeX, p.strikeY, p.bowX, p.bowY, p.pickLX, p.pickLY, p.pickRX, p.pickRY};
+            for (int i = 0; i < 8; ++i) k.v[i] = a[i];
+            k.manual = p.pickupManual;
+            return k;
+        }
+        bool sameStrike(const PosKey& o) const { return v[0] == o.v[0] && v[1] == o.v[1]; }
+        bool sameBow(const PosKey& o) const { return v[2] == o.v[2] && v[3] == o.v[3]; }
+        bool samePick(const PosKey& o) const { return manual == o.manual && (!manual || (v[4] == o.v[4] && v[5] == o.v[5] && v[6] == o.v[6] && v[7] == o.v[7])); }
+    };
+    struct Slot {
+        AxisCache cache;
+        BowPoint bow[3][5];
+        int targets[3] = {kBowModes[0], kBowModes[1], kBowModes[2]};
+        // 位置を動かすための情報 (writeSlot が書く)
+        ShapeTable tab;                  // この形の軸だけ (格子つき)
+        std::string axis;
+        bool hasTab = false, standard = true;
+        Spots spots;                     // 既定の位置をこの輪郭に写したもの
+        std::vector<Vec2> poly;          // 輪郭 (standard なら空)
+        std::vector<double> cands;
+        PosKey have;                     // どの位置で計算したか (今の位置と違えば計算し直す)
+    };
+
+    PosKey wantPos;                 // 今のパラメーターの位置
+    std::array<PosKey, 4> axisHave; // 曲面ごとに、どの位置で計算したか
+    std::vector<Vec2> stdPoly;
+    std::vector<double> stdCands;
+
+    // 位置 (今の輪郭の座標) を、この輪郭の上の点にする。既定の位置そのものなら def (以前と同じ値) を使う
+    Vec2 placePoint(float x, float y, double defX, double defY, double defMx, double defMy, const std::vector<Vec2>* poly,
+                    const std::vector<double>& cands) const
+    {
+        // 既定の位置 (画面のつまみを経由した丸めの差 0.01mm まではそのものとみなす)
+        if (std::abs(double(x) - defX) < 1e-5 && std::abs(double(y) - defY) < 1e-5) return {defMx, defMy};
+        return outline::mapPointFast(stdPoly, poly ? *poly : stdPoly, {double(x), double(y)}, cands);
+    }
+
+    // 位置の組 (cache の 6 つの値) を、表 t の軸 axis で計算し直す。which: 1=打点 2=弓 4=収音点
+    void computeSpots(AxisCache& c, const ShapeTable& t, const std::string& axis, const Spots& def, const std::vector<Vec2>* poly,
+                      const std::vector<double>& cands, int which) const
+    {
+        const PosKey& k = wantPos;
+        if (which & 1) {
+            const auto q = placePoint(k.v[0], k.v[1], Positions::strikeX, Positions::strikeY, def.strikeX, def.strikeY, poly, cands);
+            t.stepValues(axis, q.x, q.y, c.ps.data());
+        }
+        if (which & 2) {
+            const auto q = placePoint(k.v[2], k.v[3], Positions::bowX, Positions::bowY, def.bowX, def.bowY, poly, cands);
+            t.stepValues(axis, q.x, q.y, c.pb.data());
+        }
+        if (which & 4) {
+            if (!k.manual) {
+                t.stepValues(axis, def.pickupX, def.pickupY, c.pp.data());
+                t.stepValues(axis, def.bowPickupX, def.bowPickupY, c.pq.data());
+                t.stepValues(axis, def.pickupRX, def.pickupRY, c.ppR.data());
+                t.stepValues(axis, def.bowPickupRX, def.bowPickupRY, c.pqR.data());
+            } else {
+                const auto l = placePoint(k.v[4], k.v[5], Positions::pickupX, Positions::pickupY, def.pickupX, def.pickupY, poly, cands);
+                const auto r = placePoint(k.v[6], k.v[7], Positions::pickupRX, Positions::pickupRY, def.pickupRX, def.pickupRY, poly, cands);
+                t.stepValues(axis, l.x, l.y, c.pp.data());
+                c.pq = c.pp;
+                t.stepValues(axis, r.x, r.y, c.ppR.data());
+                c.pqR = c.ppR;
+            }
+        }
+    }
+
+    static int diffOf(const PosKey& have, const PosKey& want)
+    {
+        return (want.sameStrike(have) ? 0 : 1) | (want.sameBow(have) ? 0 : 2) | (want.samePick(have) ? 0 : 4);
+    }
+
+    // 曲面 s の値を今の位置で計算し直す (変わった点だけ)
+    void refreshAxis(int s)
+    {
+        const int which = diffOf(axisHave[size_t(s)], wantPos);
+        if (!which) return;
+        axisHave[size_t(s)] = wantPos;
+        computeSpots(cache[size_t(s)], *tab, surfaceKey(s), Spots {}, nullptr, stdCands, which);
+    }
+
+    void refreshSlot(Slot& sl)
+    {
+        const int which = diffOf(sl.have, wantPos);
+        if (!which) return;
+        sl.have = wantPos;
+        if (!sl.hasTab) {
+            // まだ何も描いていない枠 (全段が平板): 平板 (曲面の段 0) の値を全段に写す
+            refreshAxis(0);
+            const auto& f = cache[0];
+            auto& c = sl.cache;
+            for (size_t j = 0; j < c.f.size(); ++j) {
+                const size_t j0 = j % size_t(nm);
+                c.pb[j] = f.pb[j0]; c.pp[j] = f.pp[j0]; c.ps[j] = f.ps[j0]; c.pq[j] = f.pq[j0]; c.ppR[j] = f.ppR[j0]; c.pqR[j] = f.pqR[j0];
+            }
+            return;
+        }
+        computeSpots(sl.cache, sl.tab, sl.axis, sl.spots, sl.standard ? nullptr : &sl.poly, sl.standard ? stdCands : sl.cands, which);
+    }
 
     const ShapeTable* tab = nullptr;
     int nm = 0, nSteps = 0;
@@ -485,6 +633,7 @@ private:
     std::atomic<int> pending {-1};         // 作る側が渡した枠 (未切り替え)
     std::atomic<unsigned> busy {1u};       // 音を作る側が使っている枠のビット
     std::atomic<int> curSlotShared {0};    // curSlot の写し (作る側が読む)
+    std::atomic<float> bowCouplingShared {1.f};
     int lastPublished = 0;                 // 作る側だけが読み書き
     int curSlotForBuilder() const { return curSlotShared.load(); }
 
@@ -492,6 +641,7 @@ private:
     Decimator2 dec, decR;
     float chanPress = 0;
     static constexpr float kAfterDepth = 0.3f, kMulMax = 1.4f;
+    static constexpr float kPosCompMax = 4.f, kPosCompMin = 0.25f;
 
     float pressureMul(const Voice& v) const
     {
@@ -503,9 +653,11 @@ private:
     }
     void applyBowMul(Voice& v)
     {
+        // posComp: フィードバックの位置を動かした分の補正 (既定の位置でのモード値 / 今の位置のモード値)。
+        // 弓は補正しない (poscheck: 弓圧を ψ² や ψ で補正すると、節の近くでほかのモードが鳴って失敗が増えた)
         v.fb = v.fb0 * v.pm;
         v.vb = v.vb0 * v.sm;
-        v.fbGain = v.fbGain0 * v.pm;
+        v.fbGain = v.fbGain0 * v.pm * v.posComp;
     }
     float kCur = 0, kAlpha = 0.1f, kVoiceAlpha = 0.5f, gateStep = 0.001f;
 
@@ -601,6 +753,29 @@ private:
         for (const auto& v : voices)
             if (v.active && v.surface == kCustomSurface) b |= 1u << v.slot;
         busy.store(b);
+        // 位置が動いたら計算し直す。使っている曲面と枠だけ (ほかは使うときに計算する。空いた枠は作る側が
+        // 書いているかもしれないので触らない)
+        wantPos = PosKey::of(params);
+        {
+            unsigned used = params.surface < kCustomSurface ? 1u << std::clamp(params.surface, 0, 3) : 0u;
+            for (const auto& v : voices)
+                if (v.active && v.surface < kCustomSurface) used |= 1u << v.surface;
+            for (int s = 0; s < 4; ++s)
+                if (used & (1u << s)) refreshAxis(s);
+        }
+        for (int i = 0; i < kSlots; ++i)
+            if (b & (1u << i)) refreshSlot(slots[size_t(i)]);
+        {
+            const int surf = std::clamp(params.surface, 0, kCustomSurface), bm = std::clamp(params.bowMode, 0, 2);
+            const auto& c = surf == kCustomSurface ? slots[size_t(curSlot)].cache : cache[size_t(surf)];
+            const size_t T = size_t(surf == kCustomSurface ? slots[size_t(curSlot)].targets[bm] : kBowModes[bm]);
+            int i; double tt;
+            tab->stepOf(kCur, i, tt);
+            const float t = float(tt), u = 1.f - t;
+            const size_t o0 = size_t(i) * nm + T, o1 = o0 + nm;
+            const float ref = std::abs(u * c.pbRef[o0] + t * c.pbRef[o1]), now = std::abs(u * c.pb[o0] + t * c.pb[o1]);
+            bowCouplingShared.store(ref > 0 ? now / ref : 1.f);
+        }
         const float kWant = params.shape + std::clamp(params.wheel, 0.f, 1.f) * (1.f - params.shape);
         kCur += kAlpha * (kWant - kCur);
         // 弓圧・弓速の倍率は約 30ms でなめらかに追従させる (弓が安定領域から急に外れないように)
@@ -696,6 +871,13 @@ private:
             }
         }
         v.mv.setShape(w, sig, pb, pp, ps, pr);
+        if (v.exciter == int(Exciter::Feedback)) {
+            // フィードバックの強さの補正: 鳴らすモードの振幅が既定の位置と同じになるように (振幅 ∝ ψ·力/σ)。
+            // 節の上で大きくなりすぎないよう kPosCompMax 倍まで
+            const size_t T = size_t(v.target);
+            const float ref = std::abs(u * c.pbRef[o0 + T] + t * c.pbRef[o1 + T]), now = std::abs(u * c.pb[o0 + T] + t * c.pb[o1 + T]);
+            v.posComp = now >= ref ? (now > 0 ? std::max(kPosCompMin, ref / now) : 1.f) : std::min(kPosCompMax, ref / std::max(now, 1e-12f));
+        }
         if (v.exciter == int(Exciter::Feedback))
             v.bp.set((u * c.f[o0 + v.target] + t * c.f[o1 + v.target]) * v.ratio, 30.0, sr);
     }
