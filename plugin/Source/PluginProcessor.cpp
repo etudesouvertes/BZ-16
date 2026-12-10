@@ -122,6 +122,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
                                                 NormalisableRange<float>(0.f, 1.f), 0.5f));
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"decay", 1}, "Decay",
                                                 NormalisableRange<float>(0.25f, 4.f, 0.f, 0.5f), 1.f));
+    {
+        StringArray mats;
+        for (const auto& m : bz16::kMaterials) mats.add(m.name);
+        l.add(std::make_unique<AudioParameterChoice>(ParameterID {"material", 1}, "Material", mats, 0));
+    }
+    // 0 = 左右同じ (モノラル)、1 = 左右の収音点をそのまま
+    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"width", 1}, "Width", NormalisableRange<float>(0.f, 1.f), 0.7f));
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"volume", 1}, "Volume",
                                                 NormalisableRange<float>(-36.f, 6.f), -6.f));
     return l;
@@ -131,6 +138,7 @@ void BZ16Processor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     engine.prepare(sampleRate);
     mono.assign(size_t(samplesPerBlock), 0.f);
+    right.assign(size_t(samplesPerBlock), 0.f);
     volume.reset(sampleRate, 0.02);
     volume.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(apvts.getRawParameterValue("volume")->load()));
 }
@@ -146,6 +154,7 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
     if (int(mono.size()) < n) mono.resize(size_t(n));
+    if (int(right.size()) < n) right.resize(size_t(n));
 
     bz16::Engine::Params p;
     p.surface = int(apvts.getRawParameterValue("surface")->load());
@@ -156,7 +165,11 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     p.bowMode = int(apvts.getRawParameterValue("bowmode")->load());
     p.pressure = apvts.getRawParameterValue("pressure")->load();
     p.speed = apvts.getRawParameterValue("speed")->load();
+    p.material = int(apvts.getRawParameterValue("material")->load());
+    p.wheel = wheel.load();
     engine.setParams(p);
+    engine.setChannelPressure(channelPressure.load());
+    const float w = apvts.getRawParameterValue("width")->load();
     volume.setTargetValue(juce::Decibels::decibelsToGain(apvts.getRawParameterValue("volume")->load()));
 
     keyboardState.processNextMidiBuffer(midi, 0, n, true);  // 画面の鍵盤の操作を MIDI に混ぜる
@@ -165,14 +178,36 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     for (const auto meta : midi) {
         const auto msg = meta.getMessage();
         const int at = juce::jlimit(0, n, meta.samplePosition);
-        if (at > pos) { engine.render(mono.data() + pos, at - pos); pos = at; }
+        if (at > pos) { engine.render(mono.data() + pos, right.data() + pos, at - pos); pos = at; }
         if (msg.isNoteOn()) engine.noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
         else if (msg.isNoteOff()) engine.noteOff(msg.getNoteNumber());
+        else if (msg.isController() && msg.getControllerNumber() == 1) {
+            // モジュレーションホイール → 変形量 (次のブロックから)
+            wheel.store(float(msg.getControllerValue()) / 127.f);
+            p.wheel = wheel.load();
+            engine.setParams(p);
+        } else if (msg.isChannelPressure()) {
+            channelPressure.store(float(msg.getChannelPressureValue()) / 127.f);
+            engine.setChannelPressure(channelPressure.load());
+        } else if (msg.isAftertouch()) {
+            engine.setPolyPressure(msg.getNoteNumber(), float(msg.getAfterTouchValue()) / 127.f);
+        }
     }
-    if (pos < n) engine.render(mono.data() + pos, n - pos);
+    if (pos < n) engine.render(mono.data() + pos, right.data() + pos, n - pos);
 
-    for (int i = 0; i < n; ++i) mono[size_t(i)] *= volume.getNextValue();
-    for (int ch = 0; ch < buffer.getNumChannels(); ++ch) buffer.copyFrom(ch, 0, mono.data(), n);
+    // 左 = 左の収音点、右 = 左と右の収音点を Width で混ぜる (Width 0 なら左右同じ = 以前の音)
+    const bool stereo = buffer.getNumChannels() > 1;
+    for (int i = 0; i < n; ++i) {
+        const float g = volume.getNextValue();
+        const float l = mono[size_t(i)], r = right[size_t(i)];
+        mono[size_t(i)] = l * g;
+        right[size_t(i)] = ((1 - w) * l + w * r) * g;
+    }
+    buffer.copyFrom(0, 0, mono.data(), n);
+    if (stereo) {
+        buffer.copyFrom(1, 0, right.data(), n);
+        for (int ch = 2; ch < buffer.getNumChannels(); ++ch) buffer.clear(ch, 0, n);
+    }
 }
 
 juce::AudioProcessorEditor* BZ16Processor::createEditor()

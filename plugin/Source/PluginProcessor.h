@@ -35,7 +35,9 @@ public:
     void setStateInformation(const void* data, int sizeInBytes) override;
 
     juce::AudioProcessorValueTreeState apvts;
-    juce::MidiKeyboardState keyboardState;  // 画面の鍵盤 (PC のキーボードでも弾ける)
+    juce::MidiKeyboardState keyboardState;
+    // モジュレーションホイールとアフタータッチ (0〜1)。MIDI と画面の確認用スライダーの、最後に動かした方
+    std::atomic<float> wheel {0.f}, channelPressure {0.f};  // 画面の鍵盤 (PC のキーボードでも弾ける)
 
     // 描いた形 (Surface = Custom)。高さは apvts.state のプロパティ "custom"、輪郭は "outline" に16個の数で保存する
     using Heights = bz16::CustomHeights;
@@ -60,7 +62,7 @@ private:
     bz16::Engine engine;
     std::string tablesJson;
     std::unique_ptr<bz16::CustomBuilder> builder;
-    std::vector<float> mono;
+    std::vector<float> mono, right;
     juce::Array<FactoryPreset> factory;
     int currentProgram = 0;
     std::shared_ptr<bool> aliveToken = std::make_shared<bool>(true);  // 後で呼ばれる処理が、消えた後の this を使わないため

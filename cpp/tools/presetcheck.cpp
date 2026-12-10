@@ -26,16 +26,17 @@ static std::vector<char> readAll(const std::string& path)
     return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
 }
 
-static void writeWav(const std::string& path, const std::vector<float>& x, int sr)
+static void writeWav(const std::string& path, const std::vector<float>& l, const std::vector<float>& r, int sr)
 {
     std::ofstream f(path, std::ios::binary);
     auto u32 = [&](uint32_t v) { f.write(reinterpret_cast<const char*>(&v), 4); };
     auto u16 = [&](uint16_t v) { f.write(reinterpret_cast<const char*>(&v), 2); };
-    const uint32_t bytes = uint32_t(x.size() * 2);
+    const uint32_t bytes = uint32_t(l.size() * 4);
     f.write("RIFF", 4); u32(36 + bytes); f.write("WAVEfmt ", 8);
-    u32(16); u16(1); u16(1); u32(uint32_t(sr)); u32(uint32_t(sr * 2)); u16(2); u16(16);
+    u32(16); u16(1); u16(2); u32(uint32_t(sr)); u32(uint32_t(sr * 4)); u16(4); u16(16);
     f.write("data", 4); u32(bytes);
-    for (float s : x) u16(uint16_t(int16_t(std::max(-1.f, std::min(1.f, s)) * 32767)));
+    for (size_t i = 0; i < l.size(); ++i)
+        for (float s : {l[i], r[i]}) u16(uint16_t(int16_t(std::max(-1.f, std::min(1.f, s)) * 32767)));
 }
 
 // make_factory_presets.py / プラグインの Save... が書く形だけを読む簡単な読み取り
@@ -51,6 +52,7 @@ static std::string str(const std::string& s, const std::string& key)
     return s.substr(a, s.find('"', a) - a);
 }
 static double num(const std::string& s, const std::string& key) { return std::stod(s.substr(findKey(s, key))); }
+static bool has(const std::string& s, const std::string& key) { return s.find("\"" + key + "\"") != std::string::npos; }
 static std::array<double, 16> arr(const std::string& s, const std::string& key)
 {
     std::array<double, 16> v {};
@@ -110,6 +112,11 @@ int main(int argc, char** argv)
         p.hardness = float(num(s, "hardness"));
         p.decay = float(num(s, "decay"));
         const float gain = float(std::pow(10.0, num(s, "volume") / 20));
+        if (has(s, "material")) {
+            const auto m = str(s, "material");
+            for (int i = 0; i < kNumMaterials; ++i) if (m == kMaterials[i].name) p.material = i;
+        }
+        const float width = has(s, "width") ? float(num(s, "width")) : 0.7f;
 
         std::string warn;
         double secs = 0;
@@ -152,7 +159,7 @@ int main(int argc, char** argv)
         eng.prepare(SR);
         eng.setParams(p);
         const int n = int(dur * SR);
-        std::vector<float> out(size_t(n), 0.f);
+        std::vector<float> out(size_t(n), 0.f), outR(size_t(n), 0.f);
         struct Ev { double t; bool on; int note; float vel; };
         std::vector<Ev> ev;
         for (const auto& x : notes) {
@@ -170,18 +177,27 @@ int main(int argc, char** argv)
                 if (ev[k].on) eng.noteOn(ev[k].note, ev[k].vel); else eng.noteOff(ev[k].note);
                 ++k;
             }
-            eng.render(out.data() + i, m);
+            eng.render(out.data() + i, outR.data() + i, m);
         }
         // 次のプリセットに音を持ち越さない
         for (int nn = 0; nn < 128; ++nn) eng.noteOff(nn);
 
         int nan = 0;
         float peak = 0;
-        for (auto& x : out) {
-            if (!std::isfinite(x)) { ++nan; x = 0; continue; }
-            x *= gain;
-            peak = std::max(peak, std::abs(x));
+        double eL = 0, eR = 0, eS = 0;  // 左右の収音点の生のエネルギー、左右を足したもの
+        for (size_t i = 0; i < out.size(); ++i) {
+            float& x = out[i];
+            float r = outR[i];
+            if (!std::isfinite(x) || !std::isfinite(r)) { ++nan; x = 0; outR[i] = 0; continue; }
+            eL += double(x) * x; eR += double(r) * r; eS += double(x + r) * (x + r);
+            r = (1 - width) * x + width * r;
+            x *= gain; r *= gain;
+            outR[i] = r;
+            peak = std::max(peak, std::max(std::abs(x), std::abs(r)));
         }
+        // 右/左の音量 (dB) と、左右を足したときの増え方 (+3dB = 無相関、+6dB = 同じ音、それ未満は打ち消し)
+        char lr[96];
+        std::snprintf(lr, sizeof lr, "  R/L %+.1f dB  L+R %+.1f dB", 10 * std::log10(eR / eL), 10 * std::log10(eS / (eL + eR)) + 3.0);
         // 音ごとの RMS (打鍵から 0.1〜1.0 秒、弓は 0.5〜2.0 秒)
         std::string rms;
         if (!morph) {
@@ -196,11 +212,11 @@ int main(int argc, char** argv)
                 rms += buf;
             }
         }
-        std::printf("%-34s peak %6.1f dBFS  RMS%s%s%s\n", name.c_str(), 20 * std::log10(std::max(peak, 1e-9f)), rms.c_str(),
+        std::printf("%-34s peak %6.1f dBFS  RMS%s%s%s%s\n", name.c_str(), 20 * std::log10(std::max(peak, 1e-9f)), rms.c_str(), lr,
                     nan ? "  NaN!" : "", warn.c_str());
         if (secs > 0) std::printf("%34s (shape %.1f s)\n", "", secs);
         if (nan || peak > 1.f) ++bad;
-        writeWav((fs::path(outDir) / (name + ".wav")).string(), out, SR);
+        writeWav((fs::path(outDir) / (name + ".wav")).string(), out, outR, SR);
     }
     return bad ? 1 : 0;
 }

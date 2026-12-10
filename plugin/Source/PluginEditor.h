@@ -30,8 +30,11 @@ private:
     void setOctave(int baseOctave);
 
     BZ16Processor& proc;
-    std::array<Choice, 3> choices;
-    std::array<Knob, 6> knobs;
+    std::array<Choice, 4> choices;
+    std::array<Knob, 7> knobs;
+    // 確認用: モジュレーションホイールとアフタータッチの代わり (MIDI の値と同じ所に書く)
+    juce::Slider wheelSlider, pressSlider;
+    juce::Label wheelLabel, pressLabel;
     juce::TextButton octDown {"Oct -"}, octUp {"Oct +"};
     juce::TextButton saveButton {"Save..."}, loadButton {"Load..."};
     juce::ComboBox factoryBox;  // 工場出荷のプリセット

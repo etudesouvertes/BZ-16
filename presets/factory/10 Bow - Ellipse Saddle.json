@@ -11,7 +11,9 @@
     "shape": 0.5,
     "hardness": 0.5,
     "decay": 1.0,
-    "volume": -6.0
+    "volume": -6.0,
+    "material": "Aluminium",
+    "width": 0.7
   },
   "custom": [
     1,

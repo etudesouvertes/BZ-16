@@ -51,7 +51,8 @@ OUTLINES = {
 
 
 def preset(name, note, surface="Dome", exciter="Mallet", bowmode="Low", shape=0.0, hardness=0.5,
-           decay=1.0, pressure=1.0, speed=1.0, volume=-6.0, custom=FLAT, outline="Rounded square"):
+           decay=1.0, pressure=1.0, speed=1.0, volume=-6.0, custom=FLAT, outline="Rounded square",
+           material="Aluminium", width=0.7):
     return name, {
         "format": "BZ-16 preset",
         "version": 1,
@@ -60,6 +61,7 @@ def preset(name, note, surface="Dome", exciter="Mallet", bowmode="Low", shape=0.
             "surface": surface, "exciter": exciter, "bowmode": bowmode,
             "pressure": pressure, "speed": speed, "shape": shape,
             "hardness": hardness, "decay": decay, "volume": volume,
+            "material": material, "width": width,
         },
         # 高さは保存時と同じく小数4桁。輪郭は丸めない (今の輪郭かどうかの判定は 1e-6 の差まで)
         "custom": [round(x, 4) for x in custom],

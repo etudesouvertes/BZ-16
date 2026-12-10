@@ -205,6 +205,8 @@ private:
                 mp(Positions::pickupX, Positions::pickupY, sp.pickupX, sp.pickupY);
                 mp(Positions::strikeX, Positions::strikeY, sp.strikeX, sp.strikeY);
                 mp(Positions::bowPickupX, Positions::bowPickupY, sp.bowPickupX, sp.bowPickupY);
+                mp(Positions::pickupRX, Positions::pickupRY, sp.pickupRX, sp.pickupRY);
+                mp(Positions::bowPickupRX, Positions::bowPickupRY, sp.bowPickupRX, sp.bowPickupRY);
                 setTableHeader();
                 chooseTargets();
             }

@@ -61,3 +61,10 @@ target_compile_definitions(presetcheck PRIVATE EIGEN_MPL2_ONLY)
 if (MSVC)
     target_compile_options(presetcheck PRIVATE /bigobj)
 endif()
+
+# ã‚¹ãƒ†ãƒ¬ã‚ªã®å³ãƒãƒ£ãƒ³ãƒãƒ«ç”¨ã®åéŸ³ç‚¹ã‚’æ¢ã™
+add_executable(pickupsearch tools/pickupsearch.cpp)
+target_include_directories(pickupsearch PRIVATE ${BZ16_EXTERNAL}/CDT/CDT/include)
+
+# ‰‰‘t’†‚Ì‘€ì (ƒzƒC[ƒ‹EƒAƒtƒ^[ƒ^ƒbƒ`) ‚ÌŠm”F
+add_executable(exprcheck tools/exprcheck.cpp)

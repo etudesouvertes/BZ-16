@@ -39,6 +39,8 @@ struct ModalVoice {
     alignas(32) T phbd[kMaxModes] {};  // φ_b / (1 + σdt)
     alignas(32) T phsd[kMaxModes] {};  // φ_s / (1 + σdt)
     alignas(32) T php[kMaxModes] {};
+    alignas(32) T php2[kMaxModes] {};  // 2つ目の収音点 (ステレオの右)
+    T y2 = 0;                          // 直前の tick での2つ目の収音点の速度
     T g = 0;  // Σ φ_b² dt / (1 + σdt)
 
     // 弓の状態
@@ -64,7 +66,7 @@ struct ModalVoice {
     }
 
     template <typename S>
-    void setShape(const S* w, const S* sig, const S* phB, const S* phP, const S* phS)
+    void setShape(const S* w, const S* sig, const S* phB, const S* phP, const S* phS, const S* phP2 = nullptr)
     {
         T gg = 0;
         for (int i = 0; i < nm; ++i) {
@@ -78,6 +80,7 @@ struct ModalVoice {
             phbd[i] = T(phB[i]) * di;
             phsd[i] = T(phS[i]) * di;
             php[i] = T(phP[i]);
+            php2[i] = phP2 ? T(phP2[i]) : T(0);
             gg += T(phB[i]) * T(phB[i]) * dt * di;
         }
         g = gg;
@@ -111,12 +114,14 @@ struct ModalVoice {
             F = -Fb * s2a * vr * std::exp(-a * vr * vr + T(0.5));
         }
         const T fdt = F * dt;
-        T y = 0;
+        T y = 0, yy = 0;
         for (int i = 0; i < nm; ++i) {
             v[i] = vt[i] + phbd[i] * fdt;
             q[i] += dt * v[i];
             y += php[i] * v[i];
+            yy += php2[i] * v[i];
         }
+        y2 = yy;
         if (++sampleCount == ctrlBlock) {
             sampleCount = 0;
             controlBlock(Fb, energy);

@@ -5,9 +5,9 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
       keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), shapeView(p)
 {
     addAndMakeVisible(shapeView);
-    const char* choiceIds[] = {"surface", "exciter", "bowmode"};
-    const char* choiceNames[] = {"Surface", "Exciter", "Bow mode"};
-    for (int i = 0; i < 3; ++i) {
+    const char* choiceIds[] = {"surface", "exciter", "bowmode", "material"};
+    const char* choiceNames[] = {"Surface", "Exciter", "Bow mode", "Material"};
+    for (int i = 0; i < 4; ++i) {
         auto& c = choices[size_t(i)];
         auto* param = dynamic_cast<juce::AudioParameterChoice*>(p.apvts.getParameter(choiceIds[i]));
         c.box.addItemList(param->choices, 1);
@@ -19,9 +19,9 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         addAndMakeVisible(c.label);
     }
 
-    const char* ids[] = {"shape", "hardness", "pressure", "speed", "decay", "volume"};
-    const char* names[] = {"Shape", "Hardness", "Pressure", "Speed", "Decay", "Volume"};
-    for (int i = 0; i < 6; ++i) {
+    const char* ids[] = {"shape", "hardness", "pressure", "speed", "decay", "width", "volume"};
+    const char* names[] = {"Shape", "Hardness", "Pressure", "Speed", "Decay", "Width", "Volume"};
+    for (int i = 0; i < 7; ++i) {
         auto& k = knobs[size_t(i)];
         k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
         k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 70, 18);
@@ -65,6 +65,25 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     octUp.onClick = [this] { setOctave(octave + 1); };
     keysHint.setJustificationType(juce::Justification::centredLeft);
     addAndMakeVisible(keysHint);
+
+    {
+        auto setup = [this](juce::Slider& s, juce::Label& l, const char* name, const char* tip, std::atomic<float>& target) {
+            s.setSliderStyle(juce::Slider::LinearVertical);
+            s.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+            s.setRange(0.0, 1.0);
+            s.setValue(target.load(), juce::dontSendNotification);
+            s.setWantsKeyboardFocus(false);
+            s.setTooltip(tip);
+            s.onValueChange = [&s, &target] { target.store(float(s.getValue())); };
+            addAndMakeVisible(s);
+            l.setText(name, juce::dontSendNotification);
+            l.setJustificationType(juce::Justification::centred);
+            l.setFont(juce::FontOptions(11.f));
+            addAndMakeVisible(l);
+        };
+        setup(wheelSlider, wheelLabel, "Wheel", "Mod wheel: bends the plate from Shape towards fully curved", p.wheel);
+        setup(pressSlider, pressLabel, "Press", "Aftertouch: bow pressure and speed (up to x1.3)", p.channelPressure);
+    }
 
     keyboard.setOctaveForMiddleC(4);     // ノート60 を C4 と表示
     keyboard.setAvailableRange(24, 108);
@@ -187,7 +206,7 @@ void BZ16Editor::resized()
         factoryBox.setBounds(top.removeFromRight(240));
     }
     auto choiceRow = r.removeFromTop(52);
-    const int cw = choiceRow.getWidth() / 3;
+    const int cw = choiceRow.getWidth() / int(choices.size());
     for (auto& c : choices) {
         auto a = choiceRow.removeFromLeft(cw).reduced(8, 0);
         c.label.setBounds(a.removeFromTop(20));
@@ -195,7 +214,7 @@ void BZ16Editor::resized()
     }
     r.removeFromTop(6);
     auto controls = r.removeFromTop(120);
-    const int w = controls.getWidth() / 6;
+    const int w = controls.getWidth() / int(knobs.size());
     for (auto& k : knobs) {
         auto c = controls.removeFromLeft(w).reduced(6, 0);
         k.label.setBounds(c.removeFromTop(20));
@@ -210,5 +229,12 @@ void BZ16Editor::resized()
     row.removeFromLeft(10);
     keysHint.setBounds(row);
     r.removeFromTop(6);
+    for (auto [s, l] : {std::pair {&wheelSlider, &wheelLabel}, std::pair {&pressSlider, &pressLabel}}) {
+        auto c = r.removeFromLeft(40);
+        l->setBounds(c.removeFromBottom(16));
+        s->setBounds(c);
+        r.removeFromLeft(4);
+    }
+    r.removeFromLeft(4);
     keyboard.setBounds(r);
 }

@@ -35,7 +35,24 @@ struct Positions {
     // (板の右端近く。変形による音量の変化は 2.7dB 以内、2026-12-09 の探索)
     static constexpr double bowPickupX = 0.124, bowPickupY = -0.056;
     static constexpr double strikeX = 0.06, strikeY = 0.035;
+    // ステレオの右の収音点 (上の2つは左)。cpp/tools/pickupsearch で選んだ (2026-12-10)
+    // マレット: 最低モードが節にかからず左と同じ符号、左とのモード値の相関がほぼ 0
+    static constexpr double pickupRX = 0.110, pickupRY = 0.070;
+    // 弓・フィードバック: Low・Mid・High が4形状・全変形量で節にかからない (符号はボイスごとに左に合わせる)
+    static constexpr double bowPickupRX = -0.110, bowPickupRY = 0.045;
 };
+
+// 材質: 減衰 σ = a + b·f² (f は Hz)。アルミは Python の実験と同じ値。ほかは耳で決める前提の仮の値
+// (T60 = 6.91/σ。アルミ 262Hz 約5秒・3kHz 約0.4秒)
+struct Material { const char* name; float a, b; };
+constexpr Material kMaterials[] = {
+    {"Aluminium", 1.2f, 1.75e-6f},
+    {"Steel", 0.6f, 0.6e-6f},    // 長く、高域も残る (262Hz 約11秒・3kHz 約1.2秒)
+    {"Brass", 0.8f, 2.5e-6f},    // 低域は長く、高域は早く消える (約7秒・約0.3秒)
+    {"Glass", 1.5f, 0.25e-6f},   // 高域がよく残る (約4.5秒・約1.8秒)
+    {"Wood", 6.0f, 1.2e-5f},     // 短く、こもる (約1秒・約0.06秒)
+};
+constexpr int kNumMaterials = int(sizeof(kMaterials) / sizeof(kMaterials[0]));
 
 class Engine {
 public:
@@ -45,6 +62,8 @@ public:
     // 出力の倍率 (仮) [励振][鳴らすモード]。マレット: 硬い・最強・1音でピーク約 -12dBFS。
     // 弓・フィードバック: C4・強さ 0.6 で持続部の RMS が約 -20dBFS (render の測定から)
     static constexpr float kGain[3][3] = {{40.f, 40.f, 40.f}, {0.91f, 0.70f, 0.78f}, {1.29f, 0.87f, 0.78f}};
+    // 右の収音点の音量合わせ [励振]。工場プリセット16個で右/左の平均がマレット約 +2dB、弓・フィードバック約 -2.5dB だったので逆にかける
+    static constexpr float kRightGain[3] = {0.79f, 1.26f, 1.33f};
 
     struct Params {
         int surface = 0;          // 発音時に決まる
@@ -55,6 +74,8 @@ public:
         float decay = 1.f;        // 余韻の長さの倍率 (σ を割る)
         float pressure = 1.f;     // 弓圧 / フィードバックの強さ (地図の値に対する倍率、0.7〜1.4)
         float speed = 1.f;        // 弓速 (地図の値に対する倍率、0.7〜1.4)
+        int material = 0;         // kMaterials の番号 (発音中の音にもかかる)
+        float wheel = 0.f;        // モジュレーションホイール 0〜1: 変形量 = shape + wheel·(1 − shape)
     };
 
     // テーブルを読み込んだ後に1回呼ぶ。位置は固定なので、全段のモード値を軸ごとに前計算する
@@ -66,23 +87,26 @@ public:
         for (int s = 0; s < 4; ++s) {
             auto& c = cache[s];
             const size_t SM = size_t(nSteps) * nm;
-            c.f.resize(SM); c.pb.resize(SM); c.pp.resize(SM); c.ps.resize(SM); c.pq.resize(SM);
+            c.resize(SM);
             const std::string ax = surfaceKey(s);
             table.stepFreqs(ax, c.f.data());
             table.stepValues(ax, Positions::bowX, Positions::bowY, c.pb.data());
             table.stepValues(ax, Positions::pickupX, Positions::pickupY, c.pp.data());
             table.stepValues(ax, Positions::strikeX, Positions::strikeY, c.ps.data());
             table.stepValues(ax, Positions::bowPickupX, Positions::bowPickupY, c.pq.data());
+            table.stepValues(ax, Positions::pickupRX, Positions::pickupRY, c.ppR.data());
+            table.stepValues(ax, Positions::bowPickupRX, Positions::bowPickupRY, c.pqR.data());
         }
         // 描いた形の枠: 最初は全部の段を平板にしておく (まだ何も描いていない Custom は平板の音)
         for (auto& sl : slots) {
             auto& c = sl.cache;
             const auto& f = cache[0];
             const size_t SM = size_t(nSteps) * nm;
-            c.f.resize(SM); c.pb.resize(SM); c.pp.resize(SM); c.ps.resize(SM); c.pq.resize(SM);
+            c.resize(SM);
             for (size_t j = 0; j < SM; ++j) {
                 const size_t j0 = j % size_t(nm);
                 c.f[j] = f.f[j0]; c.pb[j] = f.pb[j0]; c.pp[j] = f.pp[j0]; c.ps[j] = f.ps[j0]; c.pq[j] = f.pq[j0];
+                c.ppR[j] = f.ppR[j0]; c.pqR[j] = f.pqR[j0];
             }
         }
         curSlot = 0;
@@ -94,7 +118,11 @@ public:
     // (使っている枠のビット)。最後に渡した枠は、まだ切り替わっていないかもしれないので空きとみなさない。
     static constexpr int kSlots = 8;
     struct BowPoint { float fb = 0.35f, vb = 0.15f; };
-    struct AxisCache { std::vector<float> f, pb, pp, ps, pq; };  // pq: 弓・フィードバックの収音点
+    // pq: 弓・フィードバックの収音点。ppR・pqR はステレオの右
+    struct AxisCache {
+        std::vector<float> f, pb, pp, ps, pq, ppR, pqR;
+        void resize(size_t n) { for (auto* v : {&f, &pb, &pp, &ps, &pq, &ppR, &pqR}) v->resize(n); }
+    };
 
     int freeSlot() const
     {
@@ -110,6 +138,8 @@ public:
         double pickupX = Positions::pickupX, pickupY = Positions::pickupY;
         double strikeX = Positions::strikeX, strikeY = Positions::strikeY;
         double bowPickupX = Positions::bowPickupX, bowPickupY = Positions::bowPickupY;
+        double pickupRX = Positions::pickupRX, pickupRY = Positions::pickupRY;
+        double bowPickupRX = Positions::bowPickupRX, bowPickupRY = Positions::bowPickupRY;
     };
 
     // 枠 i に、表 t の軸 axis と弓の動作点 bow[モード][k=0,0.25,..,1] を書く (作る側のスレッドで呼ぶ)
@@ -125,6 +155,8 @@ public:
         t.stepValues(axis, sp.pickupX, sp.pickupY, c.pp.data());
         t.stepValues(axis, sp.strikeX, sp.strikeY, c.ps.data());
         t.stepValues(axis, sp.bowPickupX, sp.bowPickupY, c.pq.data());
+        t.stepValues(axis, sp.pickupRX, sp.pickupRY, c.ppR.data());
+        t.stepValues(axis, sp.bowPickupRX, sp.bowPickupRY, c.pqR.data());
         for (int m = 0; m < 3; ++m)
             for (int k = 0; k < 5; ++k) sl.bow[m][k] = bow[m][k];
     }
@@ -174,6 +206,7 @@ public:
             v.active = false;
         }
         dec.prepare();
+        decR.prepare();
         kCur = params.shape;
         blockPos = 0;
         const double blockSec = kShapeBlock / sr;
@@ -212,6 +245,7 @@ public:
             // 鳴らすモード: 描いた形で輪郭を変えたときは、輪郭ごとに選んだモード (枠に書いてある)
             v->target = v->surface == kCustomSurface ? slots[size_t(curSlot)].targets[v->bowMode] : kBowModes[v->bowMode];
             v->gain = kGain[v->exciter][std::clamp(params.bowMode, 0, 2)];
+            v->gainR = v->gain * kRightGain[std::clamp(v->exciter, 0, 2)];
             const double keyHz = kC4 * std::pow(2.0, (note - 60) / 12.0);
             if (v->exciter == int(Exciter::Mallet)) {
                 v->ratio = keyHz / kC4;  // 平板の最低モードが鍵盤の音程
@@ -236,9 +270,12 @@ public:
             // 地図の動作点 (C4 に移調した板での値) を、音程に比例させる (周波数と弓圧を同じ倍率にすると力学は相似)
             const double r = kC4 * std::pow(2.0, (note - 60) / 12.0) / kC4;
             const auto op = bowPoint(*v, kCur);
-            v->fb = float(op.fb * r * params.pressure);
-            v->vb = float(op.vb * params.speed);
-            v->fbGain = float(0.05 * r * params.pressure);
+            v->fb0 = float(op.fb * r);
+            v->vb0 = float(op.vb);
+            v->fbGain0 = float(0.05 * r);
+            v->press = 0.f;
+            if (fresh) { v->pm = pressureMul(*v); v->sm = speedMul(*v); }
+            applyBowMul(*v);
             v->gateTarget = 1.f;
             if (fresh) {
                 v->gate = 0.f;
@@ -259,23 +296,37 @@ public:
         // マレットで叩いた板は離鍵後も鳴り続ける (ダンパーは後で検討)
     }
 
-    // ホストのレートで n サンプル (モノラル) を書き込む
-    void render(float* out, int n)
+    // ホストのレートで n サンプル (モノラル = 左の収音点) を書き込む
+    void render(float* out, int n) { render(out, nullptr, n); }
+
+    // ステレオ: 左右の収音点 (right が null なら左だけ)
+    void render(float* left, float* right, int n)
     {
         for (int i = 0; i < n; ++i) {
-            float s[2];
+            float s[2], s2[2];
             for (int j = 0; j < 2; ++j) {
                 if (blockPos == 0) startBlock();
-                float y = 0;
+                float y = 0, y2 = 0;
                 for (auto& v : voices) {
                     if (!v.active) continue;
                     y += tickVoice(v) * v.gain;
+                    y2 += v.mv.y2 * v.gainR;
                 }
                 s[j] = y;
+                s2[j] = y2;
                 blockPos = (blockPos + 1) % kShapeBlock;
             }
-            out[i] = dec.process(s[0], s[1]);
+            left[i] = dec.process(s[0], s[1]);
+            if (right) right[i] = decR.process(s2[0], s2[1]);
         }
+    }
+
+    // アフタータッチ (0〜1)。弓圧・弓速・フィードバックの強さを最大 1.3 倍 (つまみと合わせて 1.4 倍まで)
+    void setChannelPressure(float p) { chanPress = std::clamp(p, 0.f, 1.f); }
+    void setPolyPressure(int note, float p)
+    {
+        for (auto& v : voices)
+            if (v.active && v.note == note) v.press = std::clamp(p, 0.f, 1.f);
     }
 
     int activeVoices() const
@@ -316,9 +367,11 @@ private:
         float pulsePeak = 0;
         // 弓・フィードバック
         float fb = 0, vb = 0, gate = 0, gateTarget = 0, fbGain = 0, kickAmp = 0, vd = 0;
+        float fb0 = 0, vb0 = 0, fbGain0 = 0;  // 倍率をかける前 (地図の動作点を音程に合わせた値)
+        float pm = 1, sm = 1, press = 0;       // 弓圧・弓速の倍率 (なめらかに追従)、ポリのアフタータッチ
         int rampLen = 1, elapsed = 0, kick = 0;
         Biquad bp;
-        float level = 0, gain = 1;
+        float level = 0, gain = 1, gainR = 1;
         int bowModeIndex() const { return bowMode; }
     };
     struct Slot { AxisCache cache; BowPoint bow[3][5]; int targets[3] = {kBowModes[0], kBowModes[1], kBowModes[2]}; };
@@ -339,7 +392,24 @@ private:
     int curSlotForBuilder() const { return curSlotShared.load(); }
 
     const AxisCache& axisOf(const Voice& v) const { return v.surface == kCustomSurface ? slots[size_t(v.slot)].cache : cache[size_t(v.surface)]; }
-    Decimator2 dec;
+    Decimator2 dec, decR;
+    float chanPress = 0;
+    static constexpr float kAfterDepth = 0.3f, kMulMax = 1.4f;
+
+    float pressureMul(const Voice& v) const
+    {
+        return std::min(kMulMax, params.pressure * (1.f + kAfterDepth * std::max(chanPress, v.press)));
+    }
+    float speedMul(const Voice& v) const
+    {
+        return std::min(kMulMax, params.speed * (1.f + kAfterDepth * std::max(chanPress, v.press)));
+    }
+    void applyBowMul(Voice& v)
+    {
+        v.fb = v.fb0 * v.pm;
+        v.vb = v.vb0 * v.sm;
+        v.fbGain = v.fbGain0 * v.pm;
+    }
     float kCur = 0, kAlpha = 0.1f, gateStep = 0.001f;
     int blockPos = 0;
 
@@ -383,7 +453,10 @@ private:
         for (const auto& v : voices)
             if (v.active && v.surface == kCustomSurface) b |= 1u << v.slot;
         busy.store(b);
-        kCur += kAlpha * (params.shape - kCur);
+        const float kWant = params.shape + std::clamp(params.wheel, 0.f, 1.f) * (1.f - params.shape);
+        kCur += kAlpha * (kWant - kCur);
+        // 弓圧・弓速の倍率は約 30ms でなめらかに追従させる (弓が安定領域から急に外れないように)
+        const float aMul = float(kShapeBlock / (0.03 * sr));
         const int quietBlocks = int(0.2 * sr / kShapeBlock);
         for (auto& v : voices) {
             if (!v.active) continue;
@@ -396,6 +469,11 @@ private:
                 v.quiet = 0;
             }
             v.level = 0;
+            if (v.exciter != int(Exciter::Mallet)) {
+                v.pm += aMul * (pressureMul(v) - v.pm);
+                v.sm += aMul * (speedMul(v) - v.sm);
+                applyBowMul(v);
+            }
             updateShape(v);
         }
     }
@@ -429,23 +507,38 @@ private:
         tab->stepOf(kCur, i, tt);
         const float t = float(tt), u = 1.f - t;
         const size_t o0 = size_t(i) * nm, o1 = o0 + nm;
-        const auto& cp = v.exciter == int(Exciter::Mallet) ? c.pp : c.pq;
-        float w[kMaxModes], sig[kMaxModes], pb[kMaxModes], pp[kMaxModes], ps[kMaxModes];
+        const bool mallet = v.exciter == int(Exciter::Mallet);
+        const auto& cp = mallet ? c.pp : c.pq;
+        const auto& cr = mallet ? c.ppR : c.pqR;
+        // 弓・フィードバックでは、右の極性を鳴らすモードで左に合わせる (足しても打ち消さない)
+        float pol = 1.f;
+        if (!mallet) {
+            const size_t T = size_t(v.target);
+            const float l = u * cp[o0 + T] + t * cp[o1 + T], r = u * cr[o0 + T] + t * cr[o1 + T];
+            pol = l * r < 0 ? -1.f : 1.f;
+        }
+        const auto& mat = kMaterials[std::clamp(params.material, 0, kNumMaterials - 1)];
+        float w[kMaxModes], sig[kMaxModes], pb[kMaxModes], pp[kMaxModes], ps[kMaxModes], pr[kMaxModes];
         const float fmax = float(0.3 * sr);  // これより高いモードは鳴らさない (半陰的オイラーの安定条件 ωdt<2 に余裕を持たせる)
         for (int m = 0; m < nm; ++m) {
             const float f = (u * c.f[o0 + m] + t * c.f[o1 + m]) * float(v.ratio);
             if (f < fmax) {
                 w[m] = 6.2831853f * f;
-                sig[m] = (1.2f + 1.75e-6f * f * f) / params.decay;
+                float sm = mat.a + mat.b * f * f;
+                // 弓・フィードバックで鳴らすモードは、減衰をアルミ以下に抑える (地図はアルミで作ったので、
+                // 減衰の大きい材質 (Wood) では弓が負けて持続しない。ほかのモードは材質どおり)
+                if (!mallet && m == v.target) sm = std::min(sm, kMaterials[0].a + kMaterials[0].b * f * f);
+                sig[m] = sm / params.decay;
                 pb[m] = u * c.pb[o0 + m] + t * c.pb[o1 + m];
                 pp[m] = u * cp[o0 + m] + t * cp[o1 + m];
                 ps[m] = u * c.ps[o0 + m] + t * c.ps[o1 + m];
+                pr[m] = pol * (u * cr[o0 + m] + t * cr[o1 + m]);
             } else {
                 // 消す: σdt=1 で (1-σdt)/(1+σdt)=0、ω=0 で状態は次のサンプルで 0 になる
-                w[m] = 0; sig[m] = float(sr); pb[m] = pp[m] = ps[m] = 0;
+                w[m] = 0; sig[m] = float(sr); pb[m] = pp[m] = ps[m] = pr[m] = 0;
             }
         }
-        v.mv.setShape(w, sig, pb, pp, ps);
+        v.mv.setShape(w, sig, pb, pp, ps, pr);
         if (v.exciter == int(Exciter::Feedback))
             v.bp.set((u * c.f[o0 + v.target] + t * c.f[o1 + v.target]) * v.ratio, 30.0, sr);
     }
