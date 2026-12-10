@@ -9,6 +9,7 @@
     "pressure": 1.0,
     "speed": 1.0,
     "shape": 0.6,
+    "mallet": "Classic",
     "hardness": 0.35,
     "decay": 2.0,
     "volume": 6.0,

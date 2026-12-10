@@ -119,6 +119,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"speed", 1}, "Speed",
                                                 NormalisableRange<float>(0.7f, 1.4f, 0.f, 0.6f), 1.f));
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"shape", 1}, "Shape", NormalisableRange<float>(0.f, 1.f), 0.f));
+    {
+        StringArray ms;
+        for (const auto& m : bz16::kMallets) ms.add(m.name);
+        l.add(std::make_unique<AudioParameterChoice>(ParameterID {"mallet", 1}, "Mallet", ms, 0));
+    }
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"hardness", 1}, "Mallet hardness",
                                                 NormalisableRange<float>(0.f, 1.f), 0.5f));
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"decay", 1}, "Decay",
@@ -176,6 +181,7 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     p.pressure = apvts.getRawParameterValue("pressure")->load();
     p.speed = apvts.getRawParameterValue("speed")->load();
     p.material = int(apvts.getRawParameterValue("material")->load());
+    p.mallet = int(apvts.getRawParameterValue("mallet")->load());
     p.wheel = wheel.load();
     p.envAmount = apvts.getRawParameterValue("envamount")->load();
     p.envAttack = apvts.getRawParameterValue("envattack")->load();

@@ -118,6 +118,10 @@ int main(int argc, char** argv)
             const auto m = str(s, "material");
             for (int i = 0; i < kNumMaterials; ++i) if (m == kMaterials[i].name) p.material = i;
         }
+        if (has(s, "mallet")) {
+            const auto m = str(s, "mallet");
+            for (int i = 0; i < kNumMallets; ++i) if (m == kMallets[i].name) p.mallet = i;
+        }
         const float width = has(s, "width") ? float(num(s, "width")) : 0.7f;
         if (has(s, "envamount")) p.envAmount = float(num(s, "envamount"));
         if (has(s, "envattack")) p.envAttack = float(num(s, "envattack"));

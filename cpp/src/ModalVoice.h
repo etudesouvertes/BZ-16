@@ -43,6 +43,7 @@ struct ModalVoice {
     alignas(32) T php2[kMaxModes] {};  // 2つ目の収音点 (ステレオの右)
     T y2 = 0;                          // 直前の tick での2つ目の収音点の速度
     T g = 0;  // Σ φ_b² dt / (1 + σdt)
+    T gs = 0; // Σ φ_s² dt² / (1 + σdt): 打点に力 F を加えたときの、1 サンプル後の打点の変位の増え方 (変位 = 自由な変位 + gs·F)
 
     // 弓の状態
     T vr = 0, mult = 1, integ = 0;
@@ -69,7 +70,7 @@ struct ModalVoice {
     template <typename S>
     void setShape(const S* w, const S* sig, const S* phB, const S* phP, const S* phS, const S* phP2 = nullptr)
     {
-        T gg = 0;
+        T gg = 0, ggs = 0;
         for (int i = 0; i < nm; ++i) {
             const T s = T(sig[i]), ww = T(w[i]);
             const T di = T(1) / (T(1) + s * dt);
@@ -84,8 +85,10 @@ struct ModalVoice {
             php[i] = T(phP[i]);
             php2[i] = phP2 ? T(phP2[i]) : T(0);
             gg += T(phB[i]) * T(phB[i]) * dt * di;
+            ggs += T(phS[i]) * T(phS[i]) * dt * dt * di;
         }
         g = gg;
+        gs = ggs;
     }
 
     // 1サンプル進める。Fb: 弓圧 (0 なら弓なし)、vb: 弓速、Fm: マレットの力。戻り値は収音点の速度。
@@ -147,6 +150,13 @@ struct ModalVoice {
     {
         T s = 0;
         for (int i = 0; i < nm; ++i) s += phs[i] * q[i];
+        return s;
+    }
+    // 力を加えなかったときの、1 サンプル後の打点の変位 (弓・外力もないとして)
+    T strikeFreeDisp() const
+    {
+        T s = 0;
+        for (int i = 0; i < nm; ++i) s += phs[i] * (q[i] + dt * (v[i] * c1[i] - c2[i] * q[i]));
         return s;
     }
     T strikeVel() const

@@ -54,6 +54,21 @@ constexpr Material kMaterials[] = {
 };
 constexpr int kNumMaterials = int(sizeof(kMaterials) / sizeof(kMaterials[0]));
 
+// マレットの種類。Classic は接触時間を Hardness で決めるハン窓の力 (以前からの音)。ほかは接触の物理モデル
+// (Hunt–Crossley: F = K δ^α (1 + β δ'))。K は平板・C4・強さ 0.6・Hardness 0.5 で contactMs になる値、
+// gain は同じ条件の最初の 0.3 秒の RMS を Classic (Hardness 0.5) にそろえる倍率 (ピークは硬いほど高域の山で大きく出るため) (どちらも malletcheck fit で求めた値)
+// tilt: 音程による音量の補正 (dB/オクターブ、C4 で 0)。硬いマレットは高い音ほど高域のモードに力が入り、
+// それが早く減衰する・鳴らせる上限を超えるため小さくなる (C2→C6 で金属約 −8dB、木約 −5dB。Classic との差で決めた)
+struct MalletType { const char* name; float mass, alpha, hyst, contactMs, K, gain, tilt; };
+constexpr MalletType kMallets[] = {
+    {"Classic", 0, 0, 0, 0, 0, 1, 0},
+    {"Felt", 0.03f, 2.5f, 0.5f, 2.0f, 3.471e9f, 2.207f, 0.f},
+    {"Rubber", 0.03f, 1.5f, 0.2f, 1.0f, 1.617e7f, 1.147f, 0.f},
+    {"Wood", 0.02f, 1.5f, 0.f, 0.4f, 1.095e8f, 0.4784f, 1.2f},
+    {"Metal", 0.005f, 1.5f, 0.f, 0.12f, 5.353e8f, 0.4246f, 2.0f},  // 軽くしないと板に食い込まずに接触が 0.26ms より短くならない
+};
+constexpr int kNumMallets = int(sizeof(kMallets) / sizeof(kMallets[0]));
+
 class Engine {
 public:
     static constexpr int kVoices = 16;
@@ -70,7 +85,8 @@ public:
         int exciter = 0;          // 発音時に決まる (Exciter)
         int bowMode = 0;          // 発音時に決まる (kBowModes の番号)
         float shape = 0.f;        // 変形量 k (0=平板, 1=曲面)
-        float hardness = 0.5f;    // マレット: 0=柔らかい (C4 で接触 4ms) 〜 1=硬い (C4 で接触 0.3ms)
+        float hardness = 0.5f;    // マレット: 0=柔らかい (C4 で接触 4ms) 〜 1=硬い (C4 で接触 0.3ms)。
+                                  // Classic 以外では、種類の接触時間を 2 倍 (0) 〜 1/2 倍 (1) にする
         float decay = 1.f;        // 余韻の長さの倍率 (σ を割る)
         float pressure = 1.f;     // 弓圧 / フィードバックの強さ (地図の値に対する倍率、0.7〜1.4)
         float speed = 1.f;        // 弓速 (地図の値に対する倍率、0.7〜1.4)
@@ -82,17 +98,12 @@ public:
         float envDecay = 1.f;     // 1 から 0 に戻る時間 (秒、約 5% まで)。kEnvHold 以上なら戻らない
         float lfoRate = 1.f;      // Hz
         float lfoDepth = 0.f;     // 0〜0.5
-        // マレットの試験 (試聴用。プラグインからは使わない。既定は今の音)
-        //   malletModel 0: ハン窓 (今)、1: ハン窓の接触時間を強さで変える (強いほど短い)、2: 接触の物理モデル (Hunt–Crossley)
-        int malletModel = 0;
-        float malletVelExp = 0.4f;   // 1: 接触時間 ∝ (強さ/0.6)^-この値
-        float malletMass = 0.03f;    // 2: マレットの質量 (kg)
-        float malletK = 1e9f;        // 2: 硬さ (F = K δ^α (1 + β δ'))
-        float malletAlpha = 1.5f;    // 2: 指数
-        float malletHyst = 0.f;      // 2: β (s/m)。フェルトのような戻りの遅さ
-        float malletSpeed = 3.f;     // 2: 強さ 1 のときの打つ速さ (m/s)
+        int mallet = 0;           // kMallets の番号 (発音時に決まる)
+        // 試験用 (malletcheck): 0 でなければ kMallets の K・gain の代わりに使う
+        float malletKOverride = 0.f, malletGainOverride = 0.f;
     };
     static constexpr float kEnvHold = 10.f;
+    static constexpr float kMalletSpeed = 3.f;  // 物理モデルのマレットを強さ 1 で打つ速さ (m/s)
 
     // テーブルを読み込んだ後に1回呼ぶ。位置は固定なので、全段のモード値を軸ごとに前計算する
     void init(const ShapeTable& table)
@@ -238,12 +249,13 @@ public:
     void noteOn(int note, float velocity)
     {
         Voice* v = nullptr;
-        // 同じ鍵は同じ板を鳴らし直す。ただし曲面・励振・描いた形が変わっていたら、新しいボイスで鳴らす
+        // 同じ鍵は同じ板を鳴らし直す。ただし曲面・励振・マレットの種類・描いた形が変わっていたら、新しいボイスで鳴らす
         // (前の音はそのまま減衰する。描き換えた形が次の打鍵からすぐ聞こえるように)
         const int surf = std::clamp(params.surface, 0, kCustomSurface);
         for (auto& x : voices)
             if (x.active && x.note == note && x.surface == surf && x.exciter == params.exciter
-                && (x.exciter == int(Exciter::Mallet) || x.bowMode == std::clamp(params.bowMode, 0, 2))
+                && (x.exciter == int(Exciter::Mallet) ? x.mallet == std::clamp(params.mallet, 0, kNumMallets - 1)
+                                                      : x.bowMode == std::clamp(params.bowMode, 0, 2))
                 && (surf != kCustomSurface || x.slot == curSlot)) { v = &x; break; }
         if (!v)
             for (auto& x : voices)
@@ -261,6 +273,7 @@ public:
             v->slot = curSlot;
             v->exciter = params.exciter;
             v->bowMode = std::clamp(params.bowMode, 0, 2);
+            v->mallet = std::clamp(params.mallet, 0, kNumMallets - 1);
             // 鳴らすモード: 描いた形で輪郭を変えたときは、輪郭ごとに選んだモード (枠に書いてある)
             v->target = v->surface == kCustomSurface ? slots[size_t(curSlot)].targets[v->bowMode] : kBowModes[v->bowMode];
             v->gain = kGain[v->exciter][std::clamp(params.bowMode, 0, 2)];
@@ -288,28 +301,44 @@ public:
         v->active = true;
         v->note = note;
         v->age = 0;
-        if (v->exciter == int(Exciter::Mallet) && params.malletModel == 2) {
-            // 接触の物理モデル: マレットを打点のすぐ手前から速さ v0 で当てる。板は線形なので、力を kHertzScale 倍して
-            // 板に加え、板の変位は 1/kHertzScale 倍して物理の値に戻す (力積を今のハン窓とそろえる倍率)
+        const int mt = std::clamp(params.mallet, 0, kNumMallets - 1);
+        if (v->exciter == int(Exciter::Mallet) && mt > 0) {
+            // 接触の物理モデル: マレットを打点のすぐ手前から速さ v0 で当てる。板は線形なので、力を hzScale 倍して
+            // 板に加え、板の変位は 1/hzScale 倍して物理の値に戻す
+            const auto& M = kMallets[mt];
             v->hz = true;
-            v->hzScale = 0.0001f / params.malletMass;
+            v->hzMass = M.mass;
+            v->hzAlpha = M.alpha;
+            v->hzHyst = M.hyst;
+            v->hzScale = 0.0001f / M.mass;
             v->xm = float(v->mv.strikeDisp()) / v->hzScale;
-            v->vm = params.malletSpeed * velocity;
-            // 音程を上げるのは板を相似に縮めた (時間を 1/ratio 倍にした) のと同じなので、硬さを ratio² 倍して接触時間も 1/ratio 倍にする
-            // (今のハン窓が tau を 1/ratio 倍にしているのと同じ扱い。しないと C3→C5 で約 18dB 小さく、こもる)
-            v->hzK = params.malletK * float(v->ratio * v->ratio);
+            v->vm = kMalletSpeed * velocity;
+            // 音程を上げるのは板を相似に縮めた (時間を 1/ratio 倍にした) のと同じ。硬さを ratio^(α+1) 倍すると
+            // 接触の力学も相似になり (変位 1/ratio 倍・力 ratio 倍)、接触時間が 1/ratio 倍、力積と力の形が音域によらずそろう
+            // Hardness: 接触時間を c 倍にするには K を c^-(α+1) 倍にする (Hertz の接触時間 ∝ K^-1/(α+1))
+            const double c = std::pow(2.0, 1.0 - 2.0 * double(params.hardness));
+            const double K = params.malletKOverride > 0 ? params.malletKOverride : M.K;
+            // 接触時間 (強さ 0.6 の目安) が 3 サンプルより短いと計算が粗くなる (2 度当たりや音量の乱れ) ので、そこで止める
+            const double q = std::min(v->ratio / c, M.contactMs * 1e-3 * sr / 3.0);
+            v->hzK = float(K * std::pow(q, double(M.alpha) + 1.0));
             v->hzLeft = int(0.05 * sr);  // 50ms 経ったら接触の計算をやめる (跳ね返った後の再接触を含む)
+            v->hzIn = false;
             v->pulseLen = v->pulsePos = 0;
             v->contactSamples = 0;
+            v->contacts = 0;
+            v->gain = kGain[0][0] * (params.malletGainOverride > 0 ? params.malletGainOverride : M.gain)
+                      * float(std::pow(v->ratio, double(M.tilt) / 6.0206));
+            v->gainR = v->gain * kRightGain[0];
         } else if (v->exciter == int(Exciter::Mallet)) {
             v->hz = false;
             // 接触時間 tau のハン窓の力。力積は硬さによらず一定 (接触 1.2ms・ピーク 1 と同じ)
             // tau は C4 での値を音程に反比例させる (板を相似に縮めたのと同じ。音域で音色と音量が揃う)
-            double tau = 0.004 * std::pow(0.3 / 4.0, double(params.hardness)) / v->ratio;
-            if (params.malletModel == 1) tau *= std::pow(std::max(0.05, double(velocity)) / 0.6, -double(params.malletVelExp));
+            const double tau = 0.004 * std::pow(0.3 / 4.0, double(params.hardness)) / v->ratio;
             v->pulseLen = std::max(2, int(tau * sr));
             v->pulsePos = 0;
             v->pulsePeak = float(velocity * 0.0012 / tau);
+            v->gain = kGain[0][0];
+            v->gainR = v->gain * kRightGain[0];
         } else {
             // 地図の動作点 (C4 に移調した板での値) を、音程に比例させる (周波数と弓圧を同じ倍率にすると力学は相似)
             const double r = kC4 * std::pow(2.0, (note - 60) / 12.0) / kC4;
@@ -380,7 +409,15 @@ public:
         for (auto& v : voices) c = std::max(c, v.contactSamples);
         return c;
     }
+    // 試験用: 当たった回数の最大 (2 度当たりを調べる)
+    int maxContacts() const
+    {
+        int c = 0;
+        for (auto& v : voices) c = std::max(c, v.contacts);
+        return c;
+    }
     double internalRate() const { return sr; }
+    double contactRate() const { return sr; }
 
     int activeVoices() const
     {
@@ -413,7 +450,7 @@ private:
     struct Voice {
         ModalVoice<float> mv;
         bool active = false;
-        int note = -1, surface = 0, exciter = 0, target = 1, bowMode = 0, age = 0, quiet = 0, slot = 0;
+        int note = -1, surface = 0, exciter = 0, target = 1, bowMode = 0, age = 0, quiet = 0, slot = 0, mallet = 0;
         double ratio = 1;
         // マレット
         int pulseLen = 0, pulsePos = 0;
@@ -427,10 +464,11 @@ private:
         int rampLen = 1, elapsed = 0, kick = 0;
         Biquad bp;
         float level = 0, gain = 1, gainR = 1;
-        // マレットの物理モデル (試験)
+        // マレットの物理モデル (Classic 以外)
         bool hz = false;
-        float xm = 0, vm = 0, hzScale = 1, hzK = 0;
-        int hzLeft = 0, contactSamples = 0;
+        bool hzIn = false;
+        float xm = 0, vm = 0, hzScale = 1, hzK = 0, hzMass = 1, hzAlpha = 1, hzHyst = 0;
+        int hzLeft = 0, contactSamples = 0, contacts = 0;
         int bowModeIndex() const { return bowMode; }
     };
     struct Slot { AxisCache cache; BowPoint bow[3][5]; int targets[3] = {kBowModes[0], kBowModes[1], kBowModes[2]}; };
@@ -495,16 +533,35 @@ private:
             float fm = 0;
             if (v.hz && v.hzLeft > 0) {
                 --v.hzLeft;
+                // マレットと板を同じサンプルの中で陰的に解く (硬いマレットは接触が数サンプルしかなく、陽的では跳ね回る)。
+                // 板の打点は 1 サンプル後に (自由な変位) + gs·F になる。マレットも F で押し戻されるので、
+                // 食い込み δ = δ0 − C·F (C = dt²/m + gs)。F = K h δ^α を F について解く (h は戻りの遅さの項、前のサンプルの値)。
+                // 物理の値で解く (板の変位は 1/hzScale 倍、板に加える力は hzScale 倍なので gs はそのまま)
                 const float dt = float(1.0 / sr);
-                const float u = v.mv.strikeDisp() / v.hzScale, up = v.mv.strikeVel() / v.hzScale;
-                const float d = v.xm - u;
+                const float uf = v.mv.strikeFreeDisp() / v.hzScale, up = v.mv.strikeVel() / v.hzScale;
+                const float d0 = v.xm + v.vm * dt - uf;
+                const float h = std::max(0.f, 1.f + v.hzHyst * (v.vm - up));
                 float F = 0;
-                if (d > 0) {
-                    F = v.hzK * std::pow(d, params.malletAlpha) * (1.f + params.malletHyst * (v.vm - up));
-                    F = std::max(0.f, F);
+                if (d0 > 0 && h > 0) {
+                    const float C = dt * dt / v.hzMass + v.mv.gs, Kh = v.hzK * h;
+                    float lo = 0, hi = d0 / C;  // g(F) = F − Kh (d0 − C F)^α は単調増加、g(lo) < 0 < g(hi)
+                    F = std::min(hi, Kh * std::pow(d0, v.hzAlpha));
+                    for (int it = 0; it < 30; ++it) {
+                        const float d = std::max(0.f, d0 - C * F);
+                        const float pw = std::pow(d, v.hzAlpha - 1.f);
+                        const float gF = F - Kh * pw * d;
+                        if (gF > 0) hi = F; else lo = F;
+                        const float dg = 1.f + Kh * v.hzAlpha * pw * C;
+                        float Fn = F - gF / dg;
+                        if (!(Fn > lo && Fn < hi)) Fn = 0.5f * (lo + hi);  // Newton が外れたら二分
+                        if (std::abs(Fn - F) <= 1e-6f * F) { F = Fn; break; }
+                        F = Fn;
+                    }
                     ++v.contactSamples;
+                    if (!v.hzIn) ++v.contacts;
                 }
-                v.vm -= F / params.malletMass * dt;
+                v.hzIn = F > 0;
+                v.vm -= F / v.hzMass * dt;
                 v.xm += v.vm * dt;
                 fm = F * v.hzScale;
             }

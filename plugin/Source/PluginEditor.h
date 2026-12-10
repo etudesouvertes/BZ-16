@@ -30,7 +30,7 @@ private:
     void setOctave(int baseOctave);
 
     BZ16Processor& proc;
-    std::array<Choice, 4> choices;
+    std::array<Choice, 5> choices;
     std::array<Knob, 7> knobs;
     std::array<Knob, 5> modKnobs;  // 変形量の自動化 (エンベロープと LFO)
     juce::Label modTitle;

@@ -5,9 +5,9 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
       keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), shapeView(p)
 {
     addAndMakeVisible(shapeView);
-    const char* choiceIds[] = {"surface", "exciter", "bowmode", "material"};
-    const char* choiceNames[] = {"Surface", "Exciter", "Bow mode", "Material"};
-    for (int i = 0; i < 4; ++i) {
+    const char* choiceIds[] = {"surface", "exciter", "bowmode", "mallet", "material"};
+    const char* choiceNames[] = {"Surface", "Exciter", "Bow mode", "Mallet", "Material"};
+    for (int i = 0; i < 5; ++i) {
         auto& c = choices[size_t(i)];
         auto* param = dynamic_cast<juce::AudioParameterChoice*>(p.apvts.getParameter(choiceIds[i]));
         c.box.addItemList(param->choices, 1);
