@@ -8,6 +8,13 @@
 #include "SurfacePreview.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
+// 画面の鍵盤。MIDI の全域を並べると白鍵が細く「C-1」が収まらないので、C-1 の名前は出さない
+class FullRangeKeyboard : public juce::MidiKeyboardComponent {
+public:
+    using juce::MidiKeyboardComponent::MidiKeyboardComponent;
+    juce::String getWhiteNoteText(int note) override { return note < 12 ? juce::String() : juce::MidiKeyboardComponent::getWhiteNoteText(note); }
+};
+
 class BZ16Editor : public juce::AudioProcessorEditor, private juce::Timer {
 public:
     explicit BZ16Editor(BZ16Processor&);
@@ -34,7 +41,8 @@ private:
     bool keyPressed(const juce::KeyPress&) override;  // Esc で About を閉じる
     void setOctave(int baseOctave);
     void applyLanguage();
-    void updateKeysHint();  // 言語を切り替えたら文言を入れ直す
+    void updateKeysHint();
+    void setMiniKeyboardShown(bool shown);  // 言語を切り替えたら文言を入れ直す
 
     BZ16Processor& proc;
     std::array<Choice, 5> choices;
@@ -51,7 +59,7 @@ private:
     void savePreset();
     void loadPreset();
     juce::Label keysHint;
-    juce::MidiKeyboardComponent keyboard;
+    FullRangeKeyboard keyboard;
     ShapeView shapeView;
     SurfacePreview surfacePreview;  // Main の板の図 (見るだけ)
     PositionView positionView;
@@ -59,7 +67,7 @@ private:
     juce::TextButton mainTab {"Main"}, shapeTab {"Shape"}, modTab {"Modulation"}, positionTab {"Position"};
     int page = 0;
     void setPage(int p);
-    juce::TextButton aboutButton {"About"};
+    juce::TextButton aboutButton {"About"}, miniKeyboardButton {"Mini Keyboard"};
     LanguageSwitch languageSwitch;
     AboutDialog aboutDialog;
     juce::TooltipWindow tooltipWindow {this, 600};

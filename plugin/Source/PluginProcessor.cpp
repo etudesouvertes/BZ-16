@@ -13,6 +13,7 @@ BZ16Processor::BZ16Processor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, nullptr, "BZ16", createLayout())
 {
+    miniKeyboardShown = defaultMiniKeyboardShown();
     // 埋め込んだ形状テーブルを読む
     int size = 0;
     const char* json = TablesData::getNamedResource("tables_json", size);
@@ -264,13 +265,17 @@ juce::AudioProcessorEditor* BZ16Processor::createEditor()
 
 void BZ16Processor::getStateInformation(juce::MemoryBlock& destData)
 {
-    if (auto xml = apvts.copyState().createXml()) copyXmlToBinary(*xml, destData);
+    auto st = apvts.copyState();
+    st.setProperty("miniKeyboard", miniKeyboardShown.load(), nullptr);
+    if (auto xml = st.createXml()) copyXmlToBinary(*xml, destData);
 }
 
 void BZ16Processor::setStateInformation(const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
         if (xml->hasTagName(apvts.state.getType())) {
+            miniKeyboardShown = xml->getBoolAttribute("miniKeyboard", defaultMiniKeyboardShown());
+            xml->removeAttribute("miniKeyboard");  // 画面の状態なので apvts.state には残さない
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
             // 描いた形は保存していないので計算し直す (約10秒。その間 Custom は前の形)
             if (apvts.state.hasProperty("custom") || apvts.state.hasProperty("outline"))

@@ -112,6 +112,7 @@ public:
         float malletKOverride = 0.f, malletGainOverride = 0.f;
     };
     static constexpr float kEnvHold = 10.f;
+    static constexpr float kBowSigmaKnee = 2093.f;  // 弓・フィードバックで鳴らすモードの減衰の抑え方を変える周波数 (C7)
     static constexpr float kMalletSpeed = 3.f;  // 物理モデルのマレットを強さ 1 で打つ速さ (m/s)
 
     // テーブルを読み込んだ後に1回呼ぶ。位置は固定なので、全段のモード値を軸ごとに前計算する
@@ -859,7 +860,13 @@ private:
                 float sm = mat.a + mat.b * f * f;
                 // 弓・フィードバックで鳴らすモードは、減衰をアルミ以下に抑える (地図はアルミで作ったので、
                 // 減衰の大きい材質 (Wood) では弓が負けて持続しない。ほかのモードは材質どおり)
-                if (!mallet && m == v.target) sm = std::min(sm, kMaterials[0].a + kMaterials[0].b * f * f);
+                // さらに C7 (kBowSigmaKnee) より上では、減衰を C7 の値で頭打ちにする (f² のままだと減衰が大きすぎて、
+                // Mid は約 3.3kHz・High は約 8kHz より上で弓が負け、低いモードが鳴る。rangecheck)。C7 以下は以前と同じ
+                if (!mallet && m == v.target) {
+                    const float alu = f > kBowSigmaKnee ? (kMaterials[0].a + kMaterials[0].b * kBowSigmaKnee * kBowSigmaKnee)
+                                                        : kMaterials[0].a + kMaterials[0].b * f * f;
+                    sm = std::min(sm, alu);
+                }
                 sig[m] = sm / params.decay;
                 pb[m] = u * c.pb[o0 + m] + t * c.pb[o1 + m];
                 pp[m] = u * cp[o0 + m] + t * cp[o1 + m];

@@ -78,3 +78,6 @@ add_executable(malletcheck tools/malletcheck.cpp)
 
 # 弓の位置を動かしたときに持続するかの地図
 add_executable(poscheck tools/poscheck.cpp)
+
+# MIDI の全域 (ノート 0〜127) で鳴らしたときの確認
+add_executable(rangecheck tools/rangecheck.cpp)
