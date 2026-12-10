@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "PositionView.h"
 #include "ShapeView.h"
+#include "SurfacePreview.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
 class BZ16Editor : public juce::AudioProcessorEditor, private juce::Timer {
@@ -47,6 +48,7 @@ private:
     juce::Label keysHint;
     juce::MidiKeyboardComponent keyboard;
     ShapeView shapeView;
+    SurfacePreview surfacePreview;  // Main の板の図 (見るだけ)
     PositionView positionView;
     // ページ (AD-6 と同じく、操作する対象ごとのタブ)。0 = Main、1 = Shape、2 = Modulation、3 = Position
     juce::TextButton mainTab {"Main"}, shapeTab {"Shape"}, modTab {"Modulation"}, positionTab {"Position"};

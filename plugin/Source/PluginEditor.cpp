@@ -2,9 +2,10 @@
 
 BZ16Editor::BZ16Editor(BZ16Processor& p)
     : AudioProcessorEditor(&p), proc(p),
-      keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), shapeView(p), positionView(p)
+      keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), shapeView(p), surfacePreview(p), positionView(p)
 {
     addChildComponent(shapeView);
+    addChildComponent(surfacePreview);
     addChildComponent(positionView);
     for (auto* b : {&mainTab, &shapeTab, &modTab, &positionTab}) {
         b->setClickingTogglesState(false);
@@ -148,6 +149,7 @@ void BZ16Editor::setPage(int p)
     for (auto& k : modKnobs) { k.slider.setVisible(mod); k.label.setVisible(mod); }
     modTitle.setVisible(mod);
     shapeView.setVisible(page == 1);
+    surfacePreview.setVisible(main);
     positionView.setVisible(page == 3);
     mainTab.setToggleState(main, juce::dontSendNotification);
     shapeTab.setToggleState(page == 1, juce::dontSendNotification);
@@ -298,6 +300,8 @@ void BZ16Editor::resized()
     shapeView.setBounds(r);
     {
         auto m = r;
+        surfacePreview.setBounds(m.removeFromLeft(m.getHeight()));  // 左に正方形の図、選択とつまみは右に
+        m.removeFromLeft(8);
         auto choiceRow = m.removeFromTop(52);
         const int cw = choiceRow.getWidth() / int(choices.size());
         for (auto& c : choices) {
