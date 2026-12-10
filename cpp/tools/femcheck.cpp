@@ -40,6 +40,7 @@ int main(int argc, char** argv)
     if (const char* e = std::getenv("BZ_NCV")) fem.ncvExtra = std::atoi(e);
     if (const char* e = std::getenv("BZ_TOL")) fem.tol = std::atof(e);
     if (const char* e = std::getenv("BZ_DEPTH")) fem.blockDepth = std::atoi(e);
+    if (const char* e = std::getenv("BZ_BEXTRA")) fem.blockExtra = std::atoi(e);
     std::printf("メッシュ 頂点 %d 三角形 %d 自由度 %d  初期化 %.2f 秒\n", mesh.nv, mesh.nt, fem.dofs(), secs(t0));
     const int G = mesh.ng;
 
@@ -148,7 +149,7 @@ int main(int argc, char** argv)
         const auto blob = fem.buildAxis(Hc, refF, refV, M, E, S, threads, nullptr, &minMac);
         const double tb = secs(t0);
         double maxErr = 0, worstMac = 1;
-        int errS = 0, errM = 0;
+        int errS = 0, errM = 0, macS = 0, macM = 0;
         for (int s = 0; s < S; ++s)
             for (int m = 0; m < M; ++m) {
                 const double e = std::abs(double(blob[size_t(s) * M + m]) / refF[size_t(s) * M + m] - 1);
@@ -159,14 +160,18 @@ int main(int argc, char** argv)
                     const double y = refV[(size_t(s) * G + g) * M + m];
                     d += x * y; a += x * x; b += y * y;
                 }
-                worstMac = std::min(worstMac, d * d / (a * b));
+                // ほぼ重なったモード (隣と 0.1% 以内) は、どう混ざるかが決まらないので MAC を比べない
+                const double fm = refF[size_t(s) * M + m];
+                const bool near = (m > 0 && std::abs(refF[size_t(s) * M + m - 1] / fm - 1) < 1e-3)
+                                  || (m + 1 < M && std::abs(refF[size_t(s) * M + m + 1] / fm - 1) < 1e-3);
+                if (!near && d * d / (a * b) < worstMac) { worstMac = d * d / (a * b); macS = s; macM = m; }
             }
         double trackMac = 1;
         for (double x : minMac) trackMac = std::min(trackMac, x);
         const bool pass = maxErr < 0.001 && worstMac > 0.99;
         ok &= pass;
-        std::printf("%-7s %.2f 秒 (%d スレッド)  周波数の最大誤差 %.4f%% (段 %d モード %d)  Python との MAC 最小 %.4f  追跡 MAC 最小 %.3f  %s\n",
-                    name.c_str(), tb, threads, 100 * maxErr, errS, errM, worstMac, trackMac, pass ? "OK" : "★不一致");
+        std::printf("%-7s %.2f 秒 (%d スレッド)  周波数の最大誤差 %.4f%% (段 %d モード %d)  Python との MAC 最小 %.4f (段 %d モード %d)  追跡 MAC 最小 %.3f  %s\n",
+                    name.c_str(), tb, threads, 100 * maxErr, errS, errM, worstMac, macS, macM, trackMac, pass ? "OK" : "★不一致");
     }
     std::printf(ok ? "すべて一致 (周波数 0.1%% 以内、MAC 0.99 以上)\n" : "★一致しない形がある\n");
     return ok ? 0 : 1;

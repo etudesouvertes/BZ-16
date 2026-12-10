@@ -72,7 +72,7 @@ public:
     double tol = 1e-10;
     // まとめて解く方式の Krylov の深さ (0 なら Spectra を使う)。平板のモードから出発し、depth 2 で
     // 周波数の誤差は 1e-5 以下 (4形状の k=0.5, 1 で確認、2026-12-09)
-    int blockDepth = 2;
+    int blockDepth = 1;  // 2 なら周波数の誤差 1e-5 以下、1 なら 2e-4 以下 (1段 約1.85 → 1.2 秒)
     int blockExtra = 8;  // 出発ブロックに足す乱数の列
 
     // まとめて解く方式の出発ブロック (平板の固有ベクトル + 乱数列)。初回だけ Spectra で平板を解く (約2.5秒)
@@ -92,6 +92,8 @@ public:
                     startBlock(i, j) = double(seed >> 8) / double(1u << 24) - 0.5;
                 }
             startModes = nModes;
+            startQ = startBlock;
+            mOrthonormalize(Eigen::MatrixXd(nDof, 0), startQ, int(std::max(1u, std::thread::hardware_concurrency() / 2)));
         }
         return startBlock;
     }
@@ -349,6 +351,7 @@ private:
     SpMat K0, Mm;
     mutable std::mutex startMutex;
     mutable Eigen::MatrixXd startBlock;
+    mutable Eigen::MatrixXd startQ;  // startBlock を M 直交化したもの (質量行列は形によらないので1回だけ作る)
     mutable int startModes = 0;
     mutable Modes flatRes;
     std::vector<int> probeTri;
@@ -756,11 +759,13 @@ private:
             r.lap[i] += std::chrono::duration<double>(now - tl).count();
             tl = now;
         };
-        Eigen::MatrixXd Q(nDof, 0), W = X0;
+        // 出発ブロックが平板のもの (startBlock) なら、直交化済みの startQ を使う (結果は同じ)
+        const bool cached = &X0 == &startBlock && startQ.cols() > 0;
+        Eigen::MatrixXd Q(nDof, 0), W = cached ? startQ : X0;
         for (int d = 0; d <= depth; ++d) {
             if (d > 0) W = blockSolve(ldlt, spmm(Mm, W, threads), threads);
             lap(0);
-            mOrthonormalize(Q, W, threads);
+            if (d > 0 || !cached) mOrthonormalize(Q, W, threads);
             lap(1);
             Eigen::MatrixXd Qn(nDof, Q.cols() + W.cols());
             Qn << Q, W;
