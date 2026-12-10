@@ -115,6 +115,13 @@ PRESETS = [
            surface="Saddle", shape=0.0, hardness=0.55, decay=3.0, volume=0.0, envamount=1.0, envattack=0.0, envdecay=2.0),
     preset("Morph - Shimmer Bow", "A bowed saddle with a gentle shape LFO: timbre and pitch waver together.",
            surface="Saddle", exciter="Bow", bowmode="Low", shape=0.4, lforate=5.0, lfodepth=0.15),
+    # マレットの種類 (2026-12-11。番号を変えないよう末尾に足す)
+    preset("Mallet - Felt Gong", "A saddle struck with a soft felt mallet. Play softly for a dark bloom, hard for a bright one.",
+           surface="Saddle", shape=1.0, mallet="Felt", hardness=0.5, decay=3.0, volume=0.0),
+    preset("Mallet - Wooden Dome", "A half-domed plate struck with a wooden mallet. Dry, clear attack.",
+           surface="Dome", shape=0.6, mallet="Wood", hardness=0.5, decay=1.2, volume=4.0),
+    preset("Mallet - Steel Bell", "A fully domed steel plate struck with a metal beater. Bright, ringing.",
+           surface="Dome", shape=1.0, mallet="Metal", hardness=0.5, decay=1.5, volume=2.0, material="Steel"),
 ]
 
 
