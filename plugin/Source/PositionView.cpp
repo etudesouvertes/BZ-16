@@ -1,9 +1,11 @@
 #include "PositionView.h"
+#include "Lang.h"
 
 namespace {
 constexpr float kMarkR = 9.f;
 const char* kIds[8] = {"strikex", "strikey", "bowx", "bowy", "pickuplx", "pickuply", "pickuprx", "pickupry"};
-const char* kGroupNames[4] = {"Strike (S)", "Bow (B)", "Pickup L", "Pickup R"};
+const char* kGroupNamesEn[4] = {"Strike (S)", "Bow (B)", "Pickup L", "Pickup R"};
+const char* kGroupNamesJa[4] = {"打点 (S)", "弓 (B)", "収音点 L", "収音点 R"};
 const juce::Colour kColours[4] = {juce::Colour(0xffe0893a), juce::Colour(0xff4fc3d9), juce::Colour(0xffe8e8e8), juce::Colour(0xffa8b0bc)};
 const char* kLetters[4] = {"S", "B", "L", "R"};
 
@@ -59,31 +61,43 @@ PositionView::PositionView(BZ16Processor& p) : proc(p)
     }
     for (int g = 0; g < 4; ++g) {
         auto& l = groupLabels[size_t(g)];
-        l.setText(kGroupNames[g], juce::dontSendNotification);
         l.setJustificationType(juce::Justification::centred);
         l.setColour(juce::Label::textColourId, kColours[g]);
         addAndMakeVisible(l);
     }
     pickupBox.addItemList({"Auto", "Manual"}, 1);
     pickupBox.setWantsKeyboardFocus(false);
-    pickupBox.setTooltip("Auto: the default pickups (different for mallet and bow). Manual: the L and R points");
     addAndMakeVisible(pickupBox);
     pickupAttachment = std::make_unique<ComboAttachment>(proc.apvts, "pickup", pickupBox);
-    pickupLabel.setText("Pickup", juce::dontSendNotification);
     pickupLabel.setJustificationType(juce::Justification::centredRight);
     addAndMakeVisible(pickupLabel);
 
     warning.setColour(juce::Label::textColourId, juce::Colour(0xffe0a040));
     warning.setJustificationType(juce::Justification::topLeft);
     addAndMakeVisible(warning);
-    hint.setText("Drag S (strike), B (bow / feedback), L and R (pickups) on the plate. Double-click a point to reset it. "
-                 "Positions follow the outline when Custom has a different outline.",
-                 juce::dontSendNotification);
     hint.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.55f));
     hint.setJustificationType(juce::Justification::topLeft);
     hint.setFont(juce::FontOptions(12.f));
     addAndMakeVisible(hint);
+    applyLanguage();
     startTimerHz(15);
+}
+
+void PositionView::applyLanguage()
+{
+    using Lang::tr;
+    for (int g = 0; g < 4; ++g)
+        groupLabels[size_t(g)].setText(juce::String::fromUTF8(Lang::isJapanese() ? kGroupNamesJa[g] : kGroupNamesEn[g]), juce::dontSendNotification);
+    pickupBox.setTooltip(tr("Auto: 決まった収音点（マレットと弓で別の点）。Manual: L と R の点",
+                            "Auto: the default pickups (different for mallet and bow). Manual: the L and R points"));
+    pickupLabel.setText(tr("収音点", "Pickup"), juce::dontSendNotification);
+    hint.setText(tr("板の上の S（打点）・B（弓・フィードバック）・L と R（収音点）をドラッグします。ダブルクリックで初期位置に戻ります。"
+                    "Custom で輪郭を変えると、位置も輪郭に合わせて動きます。",
+                    "Drag S (strike), B (bow / feedback), L and R (pickups) on the plate. Double-click a point to reset it. "
+                    "Positions follow the outline when Custom has a different outline."),
+                 juce::dontSendNotification);
+    warning.setText({}, juce::dontSendNotification);
+    repaint();
 }
 
 PositionView::~PositionView() { stopTimer(); }
@@ -166,12 +180,15 @@ void PositionView::timerCallback()
     if (!mallet()) {
         const float c = proc.bowCoupling();
         const bool fb = int(param("exciter")) == int(bz16::Exciter::Feedback);
-        const juce::String what = fb ? "Feedback" : "Bow";
-        const juce::String amt = "(" + juce::String(c, 2) + " x the default point)";
+        using Lang::tr;
+        const juce::String what = fb ? tr("フィードバック", "Feedback") : tr("弓", "Bow");
+        const juce::String amt = tr("（初期位置の ", "(") + juce::String(c, 2) + tr(" 倍）", " x the default point)");
         if (fb ? c < 0.1f : c < 0.25f)
-            w = what + " point is on a node of the bowed mode " + amt + ": it will not sustain here.";
+            w = what + tr("の点が、鳴らすモードの節の上にあります", " point is on a node of the bowed mode ") + amt
+                + tr("。ここでは持続しません。", ": it will not sustain here.");
         else if (!fb && c < 0.5f)
-            w = what + " point is close to a node " + amt + ": it may not sustain, or sound quiet.";
+            w = what + tr("の点が節に近い位置です", " point is close to a node ") + amt
+                + tr("。持続しないか、小さな音になるかもしれません。", ": it may not sustain, or sound quiet.");
     }
     if (warning.getText() != w) warning.setText(w, juce::dontSendNotification);
     // Auto の収音点のつまみは薄く (回すと Manual になる)
@@ -236,8 +253,8 @@ void PositionView::paint(juce::Graphics& g)
     }
     g.setColour(juce::Colours::white.withAlpha(0.5f));
     g.setFont(juce::FontOptions(11.f));
-    const juce::String outlineName = standard ? "Rounded square" : "Custom outline";
-    g.drawText(outlineName + (man ? "" : "   (pickups: Auto)"), plateArea.toNearestInt().removeFromBottom(14).translated(0, 16),
+    const juce::String outlineName = standard ? Lang::tr("角の丸い正方形", "Rounded square") : Lang::tr("描いた輪郭", "Custom outline");
+    g.drawText(outlineName + (man ? juce::String() : Lang::tr("   （収音点: Auto）", "   (pickups: Auto)")), plateArea.toNearestInt().removeFromBottom(14).translated(0, 16),
                juce::Justification::centred);
 }
 

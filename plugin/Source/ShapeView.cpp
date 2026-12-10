@@ -1,5 +1,6 @@
 #include "ShapeView.h"
 #include "ShapePatterns.h"
+#include "Lang.h"
 #include "../../cpp/src/OutlineMesh.h"
 
 namespace {
@@ -86,7 +87,6 @@ ShapeView::ShapeView(BZ16Processor& p) : proc(p)
     id = 1;
     for (const auto& pt : outlinePatterns()) outlinePreset.addItem(pt.name, id++);
     for (auto* b : {&heightPreset, &outlinePreset}) {
-        b->setTextWhenNothingSelected("Preset...");
         b->setWantsKeyboardFocus(false);
         addChildComponent(*b);
     }
@@ -119,6 +119,12 @@ ShapeView::ShapeView(BZ16Processor& p) : proc(p)
 
 ShapeView::~ShapeView() { stopTimer(); }
 
+void ShapeView::applyLanguage()
+{
+    for (auto* b : {&heightPreset, &outlinePreset}) b->setTextWhenNothingSelected(Lang::tr("形の初期値...", "Preset..."));
+    setMode(mode);
+}
+
 void ShapeView::setMode(Mode m)
 {
     mode = m;
@@ -127,8 +133,10 @@ void ShapeView::setMode(Mode m)
     heightPreset.setVisible(m == Mode::Height);
     outlinePreset.setVisible(m == Mode::Outline);
     hint.setText(m == Mode::Height
-                     ? "Drag a point up/down (Shift: fine), double-click: 0. Heights are relative: the total rise is always 15 mm."
-                     : "Drag a point to change the outline. The plate area is always the same (0.06 m2); bow modes are chosen per outline.",
+                     ? Lang::tr("点を上下にドラッグ（Shift で細かく）、ダブルクリックで 0。高さは相対的で、高低差はいつも 15 mm です。",
+                                "Drag a point up/down (Shift: fine), double-click: 0. Heights are relative: the total rise is always 15 mm.")
+                     : Lang::tr("点をドラッグして輪郭を変えます。板の面積はいつも同じ（0.06 m²）で、弓で鳴らすモードは輪郭ごとに選びます。",
+                                "Drag a point to change the outline. The plate area is always the same (0.06 m2); bow modes are chosen per outline."),
                  juce::dontSendNotification);
     repaint();
 }
@@ -255,7 +263,7 @@ void ShapeView::paint(juce::Graphics& g)
 {
     g.setColour(juce::Colours::white.withAlpha(0.85f));
     g.setFont(juce::FontOptions(14.f, juce::Font::bold));
-    g.drawText("Custom shape", titleArea, juce::Justification::centredLeft);
+    g.drawText(Lang::tr("描いた形（Custom）", "Custom shape"), titleArea, juce::Justification::centredLeft);
 
     const auto tl = toScreen(bx0, by1), br = toScreen(bx1, by0);
     const juce::Rectangle<float> plate(tl, br);
@@ -316,10 +324,12 @@ void ShapeView::paint(juce::Graphics& g)
         g.fillRoundedRectangle(bar.withWidth(bar.getWidth() * (pendingCommit ? 0.f : status.progress)), 3.f);
         g.setColour(juce::Colours::white.withAlpha(0.7f));
         const bool previewing = !pendingCommit && status.preview && status.ready && status.heights == h && status.outline == o;
-        g.drawText(pendingCommit ? juce::String("Waiting...")
-                   : previewing ? "Preview playing (" + juce::String(status.previewSeconds, 1) + " s), refining... " + juce::String(int(status.progress * 100)) + "%"
-                   : built() && !status.bowMapped ? "Computing bow map... " + juce::String(int(status.progress * 100)) + "%"
-                                : "Computing shape... " + juce::String(int(status.progress * 100)) + "%",
+        using Lang::tr;
+        const auto pct = juce::String(int(status.progress * 100)) + "%";
+        g.drawText(pendingCommit ? tr("待っています...", "Waiting...")
+                   : previewing ? tr("試し鳴らし中（", "Preview playing (") + juce::String(status.previewSeconds, 1) + tr(" 秒）、仕上げ中... ", " s), refining... ") + pct
+                   : built() && !status.bowMapped ? tr("弓の地図を計算中... ", "Computing bow map... ") + pct
+                                : tr("形を計算中... ", "Computing shape... ") + pct,
                    r.removeFromTop(18), juce::Justification::centredLeft);
     } else if (built() || (bz16::isFlatHeights(h) && bz16::isStandardOutline(o))) {
         juce::StringArray weak;
@@ -327,16 +337,20 @@ void ShapeView::paint(juce::Graphics& g)
         if (built() && status.bowMapped)
             for (int i = 0; i < 3; ++i)
                 if (!status.bowable[i]) weak.add(names[i]);
-        juce::String line = !built() ? juce::String("Flat plate")
-                            : status.previewSeconds > 0 ? "Ready (" + juce::String(status.seconds, 1) + " s, preview " + juce::String(status.previewSeconds, 1) + " s)"
-                                                        : "Ready (" + juce::String(status.seconds, 1) + " s)";
+        using Lang::tr;
+        juce::String line = !built() ? tr("平らな板", "Flat plate")
+                            : status.previewSeconds > 0 ? tr("完了（", "Ready (") + juce::String(status.seconds, 1) + tr(" 秒、試し鳴らし ", " s, preview ")
+                                                              + juce::String(status.previewSeconds, 1) + tr(" 秒）", " s)")
+                                                        : tr("完了（", "Ready (") + juce::String(status.seconds, 1) + tr(" 秒）", " s)");
         if (built() && !bz16::isStandardOutline(o))
-            line << "   bow modes " << status.targets[0] << ", " << status.targets[1] << ", " << status.targets[2];
+            line << tr("   弓のモード ", "   bow modes ") << status.targets[0] << ", " << status.targets[1] << ", " << status.targets[2];
         g.setColour(juce::Colours::white.withAlpha(0.7f));
         g.drawText(line, r.removeFromTop(18), juce::Justification::centredLeft);
         if (!weak.isEmpty()) {
             g.setColour(juce::Colour(0xffe0b03a));
-            g.drawText("Bow / Feedback: " + weak.joinIntoString(", ") + " may not sustain on this shape", r.removeFromTop(18),
+            g.drawText(Lang::tr("弓・フィードバック: この形では ", "Bow / Feedback: ") + weak.joinIntoString(", ")
+                           + Lang::tr(" が持続しないかもしれません", " may not sustain on this shape"),
+                       r.removeFromTop(18),
                        juce::Justification::centredLeft);
         }
     }

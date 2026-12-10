@@ -2,7 +2,8 @@
 
 BZ16Editor::BZ16Editor(BZ16Processor& p)
     : AudioProcessorEditor(&p), proc(p),
-      keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), shapeView(p), surfacePreview(p), positionView(p)
+      keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), shapeView(p), surfacePreview(p), positionView(p),
+      aboutDialog(p.wrapperType)
 {
     addChildComponent(shapeView);
     addChildComponent(surfacePreview);
@@ -17,9 +18,6 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     shapeTab.onClick = [this] { setPage(1); };
     modTab.onClick = [this] { setPage(2); };
     positionTab.onClick = [this] { setPage(3); };
-    shapeTab.setTooltip("Draw the custom shape (height and outline)");
-    modTab.setTooltip("Shape modulation per note (envelope and LFO)");
-    positionTab.setTooltip("Strike, bow and pickup positions");
     const char* choiceIds[] = {"surface", "exciter", "bowmode", "mallet", "material"};
     const char* choiceNames[] = {"Surface", "Exciter", "Bow mode", "Mallet", "Material"};
     for (int i = 0; i < 5; ++i) {
@@ -68,7 +66,6 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         modKnobs[1].slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " s"; };
         modKnobs[3].slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " Hz"; };
         for (int i : {1, 2, 3}) modKnobs[size_t(i)].slider.updateText();
-        modTitle.setText("Shape modulation (per note): the plate bends on each note by an envelope and an LFO, added to Shape and the mod wheel", juce::dontSendNotification);
         modTitle.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.6f));
         addAndMakeVisible(modTitle);
     }
@@ -77,14 +74,11 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         b->setWantsKeyboardFocus(false);
         addAndMakeVisible(*b);
     }
-    saveButton.setTooltip("Save all settings and the custom shape to a file");
-    loadButton.setTooltip("Load settings and the custom shape from a file");
     saveButton.onClick = [this] { savePreset(); };
     {
         const auto& fp = p.factoryPresets();
         for (int i = 0; i < fp.size(); ++i) factoryBox.addItem(fp[i].name, i + 1);
         factoryBox.setTextWhenNothingSelected("Factory...");
-        factoryBox.setTooltip("Factory presets");
         factoryBox.setWantsKeyboardFocus(false);
         factoryBox.onChange = [this] {
             const int id = factoryBox.getSelectedId();
@@ -107,13 +101,12 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     addAndMakeVisible(keysHint);
 
     {
-        auto setup = [this](juce::Slider& s, juce::Label& l, const char* name, const char* tip, std::atomic<float>& target) {
+        auto setup = [this](juce::Slider& s, juce::Label& l, const char* name, std::atomic<float>& target) {
             s.setSliderStyle(juce::Slider::LinearVertical);
             s.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
             s.setRange(0.0, 1.0);
             s.setValue(target.load(), juce::dontSendNotification);
             s.setWantsKeyboardFocus(false);
-            s.setTooltip(tip);
             s.onValueChange = [&s, &target] { target.store(float(s.getValue())); };
             addAndMakeVisible(s);
             l.setText(name, juce::dontSendNotification);
@@ -121,8 +114,8 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
             l.setFont(juce::FontOptions(11.f));
             addAndMakeVisible(l);
         };
-        setup(wheelSlider, wheelLabel, "Wheel", "Mod wheel: bends the plate from Shape towards fully curved", p.wheel);
-        setup(pressSlider, pressLabel, "Press", "Aftertouch: bow pressure and speed (up to x1.3)", p.channelPressure);
+        setup(wheelSlider, wheelLabel, "Wheel", p.wheel);
+        setup(pressSlider, pressLabel, "Press", p.channelPressure);
     }
 
     keyboard.setOctaveForMiddleC(4);     // ノート60 を C4 と表示
@@ -132,9 +125,54 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     addAndMakeVisible(keyboard);
     setOctave(octave);
 
+    aboutButton.setWantsKeyboardFocus(false);
+    aboutButton.onClick = [this] {
+        aboutDialog.setBounds(getLocalBounds());
+        aboutDialog.open();
+    };
+    addAndMakeVisible(aboutButton);
+    addAndMakeVisible(languageSwitch);
+    addChildComponent(aboutDialog);
+
     setSize(1140, 540);
     setPage(proc.editorPage);
-    startTimer(400);  // 開いた直後に鍵盤へキーボードの入力を向ける
+    applyLanguage();
+    startTimer(200);  // 最初の回で鍵盤へキーボードの入力を向ける。その後は言語の切り替えを見る
+}
+
+void BZ16Editor::applyLanguage()
+{
+    using Lang::tr;
+    shownLang = Lang::version();
+    shapeTab.setTooltip(tr("描いた形（高さと輪郭）の編集", "Draw the custom shape (height and outline)"));
+    modTab.setTooltip(tr("音ごとの形の変化（エンベロープと LFO）", "Shape modulation per note (envelope and LFO)"));
+    positionTab.setTooltip(tr("打点・弓・収音点の位置", "Strike, bow and pickup positions"));
+    modTitle.setText(tr("Shape modulation（音ごと）: 打鍵ごとに、エンベロープと LFO で板が曲がります。Shape とモジュレーションホイールの分に足されます",
+                        "Shape modulation (per note): the plate bends on each note by an envelope and an LFO, added to Shape and the mod wheel"),
+                     juce::dontSendNotification);
+    saveButton.setTooltip(tr("全部の設定と描いた形をファイルに保存します", "Save all settings and the custom shape to a file"));
+    loadButton.setTooltip(tr("設定と描いた形をファイルから読み込みます", "Load settings and the custom shape from a file"));
+    factoryBox.setTooltip(tr("工場出荷のプリセット", "Factory presets"));
+    aboutButton.setTooltip(tr("版・使っている部品・プリセットのフォルダー", "Version, components and preset folder"));
+    wheelSlider.setTooltip(tr("モジュレーションホイール: 板を Shape の形から、いちばん曲がった形まで曲げます",
+                              "Mod wheel: bends the plate from Shape towards fully curved"));
+    pressSlider.setTooltip(tr("アフタータッチ: 弓圧・弓速・フィードバックの強さ（最大 1.3 倍）",
+                              "Aftertouch: bow pressure, bow speed and feedback strength (up to x1.3)"));
+    updateKeysHint();
+    shapeView.applyLanguage();
+    positionView.applyLanguage();
+    surfacePreview.repaint();
+    aboutDialog.applyLanguage();
+    languageSwitch.repaint();
+}
+
+bool BZ16Editor::keyPressed(const juce::KeyPress& key)
+{
+    if (key == juce::KeyPress::escapeKey && aboutDialog.isVisible()) {
+        aboutDialog.close();
+        return true;
+    }
+    return false;
 }
 
 BZ16Editor::~BZ16Editor() { stopTimer(); }
@@ -160,26 +198,18 @@ void BZ16Editor::setPage(int p)
 
 void BZ16Editor::timerCallback()
 {
-    stopTimer();
-    keyboard.grabKeyboardFocus();
+    if (focusPending) {
+        focusPending = false;
+        keyboard.grabKeyboardFocus();
+    }
+    if (Lang::version() != shownLang) applyLanguage();  // 他のインスタンスで切り替えた場合も
 }
 
-// Save... / Load... で最後に使ったフォルダー (%APPDATA%\Etudes ouvertes\BZ-16\settings.xml。Standalone と VST3 で共通)
+// Save... / Load... で最後に使ったフォルダー (AppSettings)
 namespace {
-std::unique_ptr<juce::PropertiesFile> openSettings()
-{
-    juce::PropertiesFile::Options o;
-    o.applicationName = "settings";
-    o.filenameSuffix = "xml";
-    o.folderName = "Etudes ouvertes/BZ-16";
-    o.osxLibrarySubFolder = "Application Support";
-    o.storageFormat = juce::PropertiesFile::storeAsXML;
-    return std::make_unique<juce::PropertiesFile>(o);
-}
-
 juce::File lastPresetFolder()
 {
-    const juce::File d(openSettings()->getValue("lastPresetFolder"));
+    const juce::File d(AppSettings::getString("lastPresetFolder"));
     if (d != juce::File {} && d.isDirectory()) return d;
     const auto def = BZ16Processor::presetFolder();
     def.createDirectory();
@@ -188,16 +218,14 @@ juce::File lastPresetFolder()
 
 void rememberPresetFolder(const juce::File& f)
 {
-    auto s = openSettings();
-    s->setValue("lastPresetFolder", f.getParentDirectory().getFullPathName());
-    s->saveIfNeeded();
+    AppSettings::setString("lastPresetFolder", f.getParentDirectory().getFullPathName());
 }
 }  // namespace
 
 void BZ16Editor::savePreset()
 {
     const auto dir = lastPresetFolder();
-    chooser = std::make_unique<juce::FileChooser>("Save preset", dir.getChildFile("My preset.json"), "*.json");
+    chooser = std::make_unique<juce::FileChooser>(Lang::tr("プリセットを保存", "Save preset"), dir.getChildFile("My preset.json"), "*.json");
     chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
                              | juce::FileBrowserComponent::warnAboutOverwriting,
                          [this](const juce::FileChooser& fc) {
@@ -215,7 +243,7 @@ void BZ16Editor::savePreset()
 void BZ16Editor::loadPreset()
 {
     const auto dir = lastPresetFolder();
-    chooser = std::make_unique<juce::FileChooser>("Load preset", dir, "*.json");
+    chooser = std::make_unique<juce::FileChooser>(Lang::tr("プリセットを読み込む", "Load preset"), dir, "*.json");
     chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                          [this](const juce::FileChooser& fc) {
                              const auto f = fc.getResult();
@@ -235,10 +263,16 @@ void BZ16Editor::setOctave(int baseOctave)
 {
     octave = juce::jlimit(2, 8, baseOctave);
     keyboard.setKeyPressBaseOctave(octave);
-    const auto low = juce::MidiMessage::getMidiNoteName(octave * 12, true, true, 4);
-    keysHint.setText("PC keys: A W S E D F T G Y H U J K O L P ;   (A = " + low + ")   Click the keyboard first if keys do not play.",
-                     juce::dontSendNotification);
+    updateKeysHint();
     keyboard.grabKeyboardFocus();
+}
+
+void BZ16Editor::updateKeysHint()
+{
+    const auto low = juce::MidiMessage::getMidiNoteName(octave * 12, true, true, 4);
+    keysHint.setText(Lang::tr("PC のキー: A W S E D F T G Y H U J K O L P ;   (A = ", "PC keys: A W S E D F T G Y H U J K O L P ;   (A = ") + low
+                         + Lang::tr(")   音が出ないときは、先に鍵盤をクリックしてください。", ")   Click the keyboard first if keys do not play."),
+                     juce::dontSendNotification);
 }
 
 void BZ16Editor::paint(juce::Graphics& g)
@@ -257,6 +291,10 @@ void BZ16Editor::resized()
     auto r = getLocalBounds().reduced(12);
     {
         auto top = r.removeFromTop(44).removeFromTop(28);
+        languageSwitch.setBounds(top.removeFromRight(56).withSizeKeepingCentre(56, 20));
+        top.removeFromRight(8);
+        aboutButton.setBounds(top.removeFromRight(64));
+        top.removeFromRight(6);
         loadButton.setBounds(top.removeFromRight(80));
         top.removeFromRight(6);
         saveButton.setBounds(top.removeFromRight(80));
@@ -294,6 +332,8 @@ void BZ16Editor::resized()
         keyboard.setLowestVisibleKey(24);
         keyboard.setKeyWidth(float(bottom.getWidth()) / 50.f);
     }
+
+    aboutDialog.setBounds(getLocalBounds());
 
     // ページの中身 (r)
     positionView.setBounds(r);

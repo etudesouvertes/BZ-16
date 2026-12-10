@@ -41,6 +41,12 @@ target_link_libraries(BZ16 PUBLIC BZ16Tables)
 
 # 工場出荷のプリセット (python/make_factory_presets.py が作る presets/factory/NN Name.json)
 file(GLOB BZ16_FACTORY_PRESETS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/presets/factory/*.json)
+# About の画面のロゴ (Études ouvertes のロゴ。ライセンスの対象外、Resources/Icons/README.md)
+juce_add_binary_data(BZ16Brand
+    HEADER_NAME BrandData.h
+    NAMESPACE BrandData
+    SOURCES Resources/Icons/etudesouvertes-mark-white.svg)
+
 juce_add_binary_data(BZ16Presets
     HEADER_NAME FactoryPresets.h
     NAMESPACE FactoryPresets
@@ -72,6 +78,7 @@ endif()
 target_link_libraries(BZ16
     PRIVATE
         juce::juce_audio_utils
+        BZ16Brand
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags

@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "Lang.h"
 #include "CustomShape.h"
 #include "TablesData.h"
 #include "FactoryPresets.h"
@@ -55,7 +56,7 @@ void BZ16Processor::setCurrentProgram(int i)
 
 juce::String BZ16Processor::loadFactoryPreset(int i)
 {
-    if (!juce::isPositiveAndBelow(i, factory.size())) return "No such preset";
+    if (!juce::isPositiveAndBelow(i, factory.size())) return Lang::tr("そのプリセットはありません", "No such preset");
     currentProgram = i;
     return loadPresetText(factory[i].json, factory[i].name);
 }
@@ -304,7 +305,7 @@ juce::String BZ16Processor::savePreset(const juce::File& f) const
     for (double x : getCustomOutline()) os.add(x);
     root->setProperty("outline", os);
     f.getParentDirectory().createDirectory();
-    if (!f.replaceWithText(juce::JSON::toString(juce::var(root)))) return "Could not write " + f.getFullPathName();
+    if (!f.replaceWithText(juce::JSON::toString(juce::var(root)))) return Lang::tr("書き込めませんでした: ", "Could not write ") + f.getFullPathName();
     return {};
 }
 
@@ -313,7 +314,7 @@ juce::String BZ16Processor::loadPreset(const juce::File& f) { return loadPresetT
 juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce::String& source)
 {
     const auto v = juce::JSON::parse(text);
-    if (v.getProperty("format", {}).toString() != "BZ-16 preset") return "Not a BZ-16 preset: " + source;
+    if (v.getProperty("format", {}).toString() != "BZ-16 preset") return Lang::tr("BZ-16 のプリセットではありません: ", "Not a BZ-16 preset: ") + source;
     const auto params = v.getProperty("params", {});
     for (auto* p : getParameters()) {
         auto* rp = dynamic_cast<juce::RangedAudioParameter*>(p);

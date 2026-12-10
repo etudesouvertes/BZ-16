@@ -1,6 +1,8 @@
 // 画面: 上段のタブでページ (Main・Shape・Modulation・Position) を切り替える。下の鍵盤 (クリックや PC のキーボードで弾ける) はどのページでも出す
 #pragma once
 #include "PluginProcessor.h"
+#include "AboutDialog.h"
+#include "LanguageSwitch.h"
 #include "PositionView.h"
 #include "ShapeView.h"
 #include "SurfacePreview.h"
@@ -29,7 +31,10 @@ private:
     };
 
     void timerCallback() override;
+    bool keyPressed(const juce::KeyPress&) override;  // Esc で About を閉じる
     void setOctave(int baseOctave);
+    void applyLanguage();
+    void updateKeysHint();  // 言語を切り替えたら文言を入れ直す
 
     BZ16Processor& proc;
     std::array<Choice, 5> choices;
@@ -54,6 +59,12 @@ private:
     juce::TextButton mainTab {"Main"}, shapeTab {"Shape"}, modTab {"Modulation"}, positionTab {"Position"};
     int page = 0;
     void setPage(int p);
+    juce::TextButton aboutButton {"About"};
+    LanguageSwitch languageSwitch;
+    AboutDialog aboutDialog;
+    juce::TooltipWindow tooltipWindow {this, 600};
+    int shownLang = -1;        // 文言を入れた時の Lang::version()
+    bool focusPending = true;  // 開いた直後に鍵盤へキーボードの入力を向ける
     int octave = 5;  // PC キーボードの A が C4 (ノート60)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BZ16Editor)

@@ -1,0 +1,33 @@
+BZ-16 @VERSION@ - third-party components / 使っている部品
+
+BZ-16 includes the following software. Their licence texts follow.
+BZ-16 は、次のソフトウェアを含んでいます。各ライセンスの全文は、この後に続きます。
+
+- JUCE 9.0.6 (https://juce.com).
+  [TO BE DECIDED before release: the licence under which JUCE is used (GNU AGPLv3 or a commercial JUCE licence).]
+  [配布前に決める: JUCE をどのライセンスで使うか（GNU AGPLv3 か、JUCE の有償ライセンスか）]
+  JUCE includes the components below, which are compiled into BZ-16:
+  - zlib (Zlib licence)
+  - HarfBuzz (MIT-style licence)
+  - SheenBidi (Apache License 2.0)
+  - LunaSVG and PlutoVG (MIT licence)
+  - libpng (libpng licence)
+  - The Independent JPEG Group's JPEG software (IJG licence).
+    This software is based in part on the work of the Independent JPEG Group.
+- VST3 SDK (MIT licence), Copyright (c) 2025, Steinberg Media Technologies GmbH.
+  VST is a registered trademark of Steinberg Media Technologies GmbH.
+- Eigen 3.4.1 (Mozilla Public License 2.0), built with EIGEN_MPL2_ONLY.
+  Source code: https://gitlab.com/libeigen/eigen (tag 3.4.1), used without modification.
+  Parts of Eigen are under the BSD-style licences below (Fabian Giesen; Willow Garage, Inc. and Open Source Robotics Foundation).
+- Spectra 1.2.0 (Mozilla Public License 2.0), Copyright (C) Yixuan Qiu.
+  Source code: https://github.com/yixuan/spectra (tag v1.2.0), used without modification.
+- CDT 2.1.0 (Mozilla Public License 2.0).
+  Source code: https://github.com/artem-ogre/CDT (tag 2.1.0), used without modification.
+  CDT includes predicates.h (BSD 3-Clause licence, Copyright (c) 2019, William C. Lenthe)
+  and portable_nth_element.hpp (from the LLVM Project, Apache License 2.0 with LLVM Exceptions).
+
+MPL 2.0 の部品（Eigen・Spectra・CDT）は変更せずに使っています。ソースコードは上の URL から入手できます。
+
+The Études ouvertes logo (the Standalone icon and the About window) is not covered by the licences above.
+(C) 2026 Études ouvertes. All rights reserved.
+Études ouvertes のロゴ（Standalone 版のアイコンと About の画面）は、上のライセンスの対象外です。

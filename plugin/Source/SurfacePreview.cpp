@@ -1,5 +1,6 @@
 #include "SurfacePreview.h"
 #include "ShapePatterns.h"
+#include "Lang.h"
 #include "../../cpp/src/OutlineGeom.h"
 #include <cmath>
 #include <limits>
@@ -123,7 +124,7 @@ void SurfacePreview::paint(juce::Graphics& g)
         g.drawImage(picture, plateArea);
     }
     juce::String name = kSurfaceNames[juce::jlimit(0, 4, surface)];
-    if (surface == bz16::kCustomSurface && bz16::isFlatHeights(heights)) name << " (flat)";
+    if (surface == bz16::kCustomSurface && bz16::isFlatHeights(heights)) name << Lang::tr("（平ら）", " (flat)");
     name << "  -  Shape " << juce::String(std::max(0.f, amount), 2);
     g.setColour(juce::Colours::white.withAlpha(0.7f));
     g.setFont(juce::FontOptions(13.f));
