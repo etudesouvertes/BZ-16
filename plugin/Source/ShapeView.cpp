@@ -105,6 +105,10 @@ ShapeView::ShapeView(BZ16Processor& p) : proc(p)
     hint.setFont(juce::FontOptions(11.f));
     hint.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.5f));
     hint.setJustificationType(juce::Justification::topLeft);
+    surfaceNote.setFont(juce::FontOptions(12.f));
+    surfaceNote.setColour(juce::Label::textColourId, juce::Colour(0xffe0a040));
+    surfaceNote.setJustificationType(juce::Justification::topLeft);
+    addChildComponent(surfaceNote);
     addAndMakeVisible(hint);
     addAndMakeVisible(view3d);
 
@@ -381,7 +385,8 @@ void ShapeView::resized()
     auto buttons = r.removeFromTop(26).removeFromLeft(260);
     heightPreset.setBounds(buttons);
     outlinePreset.setBounds(buttons);
-    r.removeFromTop(14);
+    r.removeFromTop(8);
+    surfaceNote.setBounds(r.removeFromTop(34));
     statusArea = r.removeFromTop(40);
     r.removeFromTop(8);
     hint.setBounds(r.removeFromTop(80));
@@ -490,6 +495,20 @@ void ShapeView::setShape(const Heights& nh, const Outline& no, bool commitNow)
     repaint();
 }
 
+void ShapeView::updateSurfaceNote()
+{
+    auto* p = proc.apvts.getParameter("surface");
+    const auto name = p != nullptr ? p->getCurrentValueAsText() : juce::String();
+    const bool show = p != nullptr && name != "Custom";
+    if (show) {
+        const auto t = Lang::tr("Surface は今 %s です。ここで描く形は Custom で鳴ります（点を動かすと Custom に切り替わります）。",
+                                "Surface is now %s. The shape drawn here plays with Custom (moving a point switches to Custom).")
+                           .replace("%s", name);
+        if (surfaceNote.getText() != t) surfaceNote.setText(t, juce::dontSendNotification);
+    }
+    if (surfaceNote.isVisible() != show) surfaceNote.setVisible(show);
+}
+
 void ShapeView::selectCustomSurface()
 {
     if (auto* p = proc.apvts.getParameter("surface")) {
@@ -520,6 +539,7 @@ void ShapeView::timerCallback()
             repaint();
         }
     }
+    updateSurfaceNote();
     const auto s = proc.customStatus();
     const bool changed = s.busy != status.busy || s.ready != status.ready || s.preview != status.preview || std::abs(s.progress - status.progress) > 0.005f
                          || s.heights != status.heights || s.outline != status.outline;

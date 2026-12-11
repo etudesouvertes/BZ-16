@@ -115,7 +115,7 @@ If a bowed or fed-back note did not sustain the selected mode, an orange message
 
 ![Figure 3 Shape page](images/en/shape.png)
 
-Here you draw the shape played by the **Custom** surface. On the left is the picture you edit, in the middle the controls and calculation status, and on the right a 3D view. When you change the shape, Surface switches to Custom automatically.
+Here you draw the shape played by the **Custom** surface. On the left is the picture you edit, in the middle the controls and calculation status, and on the right a 3D view. When you change the shape, Surface switches to Custom automatically. While Surface is not Custom, an orange line below "Preset..." names the selected surface (the pictures on this page still show the drawn shape).
 
 ### Height
 
