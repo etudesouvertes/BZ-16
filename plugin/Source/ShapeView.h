@@ -27,7 +27,8 @@ private:
     // 輪郭の正規化 (面積と位置をそろえる変換)。ドラッグ中は固定して、点が指に付いてくるようにする
     struct Norm { double scale = 1, sx = 0, sy = 0; };
     // 画面への写し方 (m → 画素)。ドラッグ中は固定する
-    struct View { double s = 1, mx = 0, my = 0; float cx = 0, cy = 0; };
+    // m → 画素の倍率 (sx・sy)。Height では制御点が正方形に並ぶよう縦横を別々に伸ばす (見え方だけ)。Outline では同じ倍率
+    struct View { double sx = 1, sy = 1, mx = 0, my = 0; float cx = 0, cy = 0; };
 
     void timerCallback() override;
     void setShape(const Heights& h, const Outline& o, bool commitNow);  // 表示を更新し、計算を頼む

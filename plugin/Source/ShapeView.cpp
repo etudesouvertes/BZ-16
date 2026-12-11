@@ -133,13 +133,14 @@ void ShapeView::applyLanguage()
 void ShapeView::setMode(Mode m)
 {
     mode = m;
+    if (drag < 0) fitView();  // Height と Outline で図の縦横比が違う
     heightTab.setToggleState(m == Mode::Height, juce::dontSendNotification);
     outlineTab.setToggleState(m == Mode::Outline, juce::dontSendNotification);
     heightPreset.setVisible(m == Mode::Height);
     outlinePreset.setVisible(m == Mode::Outline);
     hint.setText(m == Mode::Height
-                     ? Lang::tr("点を上下にドラッグ（Shift で細かく）、ダブルクリックで 0。高さは相対的で、高低差はいつも 15 mm です。",
-                                "Drag a point up/down (Shift: fine), double-click: 0. Heights are relative: the total rise is always 15 mm.")
+                     ? Lang::tr("点を上下にドラッグ（Shift で細かく）、ダブルクリックで 0。高さは相対的で、高低差はいつも 15 mm です。図は点が正方形に並ぶよう縦横を伸ばしています（本当の縦横比は右の立体の図）。",
+                                "Drag a point up/down (Shift: fine), double-click: 0. Heights are relative: the total rise is always 15 mm. The picture is stretched so the points form a square; the 3D view shows the true proportions.")
                      : Lang::tr("点をドラッグして輪郭を変えます。板の面積はいつも同じ（0.06 m²）で、弓で鳴らすモードは輪郭ごとに選びます。",
                                 "Drag a point to change the outline. The plate area is always the same (0.06 m2); bow modes are chosen per outline."),
                  juce::dontSendNotification);
@@ -169,8 +170,15 @@ void ShapeView::rebuildGeometry(bool keepFrame)
 void ShapeView::fitView()
 {
     if (area.isEmpty()) return;
-    // 正方形に近い輪郭も細長い輪郭も収まるよう、外接矩形を図の範囲に合わせる
-    view.s = 0.98 * std::min(area.getWidth() / (bx1 - bx0), area.getHeight() / (by1 - by0));
+    // 正方形に近い輪郭も細長い輪郭も収まるよう、外接矩形を図の範囲に合わせる。
+    // Height では外接矩形 (高さの制御点の範囲) を正方形に見せる (細長い輪郭は太って見える。計算は変わらない)
+    if (mode == Mode::Height) {
+        const double side = 0.98 * std::min(area.getWidth(), area.getHeight());
+        view.sx = side / (bx1 - bx0);
+        view.sy = side / (by1 - by0);
+    } else {
+        view.sx = view.sy = 0.98 * std::min(area.getWidth() / (bx1 - bx0), area.getHeight() / (by1 - by0));
+    }
     view.mx = 0.5 * (bx0 + bx1);
     view.my = 0.5 * (by0 + by1);
     view.cx = area.getCentreX();
@@ -179,19 +187,20 @@ void ShapeView::fitView()
 
 juce::Point<float> ShapeView::toScreen(double x, double y) const
 {
-    return {view.cx + float((x - view.mx) * view.s), view.cy - float((y - view.my) * view.s)};
+    return {view.cx + float((x - view.mx) * view.sx), view.cy - float((y - view.my) * view.sy)};
 }
 
 void ShapeView::toMetres(juce::Point<float> p, double& x, double& y) const
 {
-    x = view.mx + (p.x - view.cx) / view.s;
-    y = view.my - (p.y - view.cy) / view.s;
+    x = view.mx + (p.x - view.cx) / view.sx;
+    y = view.my - (p.y - view.cy) / view.sy;
 }
 
 void ShapeView::rebuildImage()
 {
     const double Lx = bx1 - bx0, Ly = by1 - by0;
-    const int W = Lx >= Ly ? kRes : std::max(8, int(kRes * Lx / Ly)), H = Lx >= Ly ? std::max(8, int(kRes * Ly / Lx)) : kRes;
+    // 画像は正方形 (Height では外接矩形を正方形に引き伸ばして見せるので、短い辺も粗くならないように)
+    const int W = kRes, H = kRes;
     juce::Image mask(juce::Image::ARGB, W, H, true);
     {
         juce::Graphics g(mask);

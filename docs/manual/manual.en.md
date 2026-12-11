@@ -158,6 +158,7 @@ Here you draw the shape played by the **Custom** surface. On the left is the pic
 
 - Drag one of the 4 × 4 control points up or down to change the height. Hold Shift to move it finely. Double-click to set it to 0.
 - Heights are relative. However you draw, the difference between the highest and lowest points is always 15 mm.
+- The control points span the rectangle around the outline. The Height picture is stretched so the points form a square, so a long, narrow outline looks wider. The Outline picture and the 3D view on the right show the true proportions.
 - "Preset..." copies the Flat, Dome, Saddle, Gutter or Free shape.
 
 ### Outline
