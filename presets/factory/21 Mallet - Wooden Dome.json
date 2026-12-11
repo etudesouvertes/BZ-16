@@ -15,6 +15,7 @@
     "volume": 4.0,
     "material": "Aluminium",
     "width": 0.7,
+    "edge": "Free",
     "envamount": 0.0,
     "envattack": 0.0,
     "envdecay": 1.0,

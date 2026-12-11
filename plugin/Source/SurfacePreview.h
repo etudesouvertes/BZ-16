@@ -27,6 +27,8 @@ private:
     std::vector<float> field;  // 画素ごとの高さ (-1〜1、外は NaN)
     std::vector<juce::uint8> alpha;  // 輪郭の塗りの濃さ (縁をなめらかに)
     juce::Image picture;
+    bool clamped = false;   // Edge が Clamped なら縁を枠として描く
+    juce::Path rim;         // 輪郭 (図の画素の座標、W×H)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SurfacePreview)
 };

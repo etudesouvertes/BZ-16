@@ -97,16 +97,16 @@ struct Point {
 // 段階1: 全部の (k, モード) で (0.35, 0.15) の周り 3×3 を調べる (ほとんどの形はここで満点)。
 // 段階2: 満点でなかったものだけ、5×5 に広げる。近傍の成功数が最大の点 (同点なら (0.35, 0.15) に近い点) を選ぶ。
 // どの段階も、(k, モード, 格子点, 立ち上がり) の1回ずつをスレッドに配る。
-// 戻り値 [モード][ks の番号]
+// 戻り値 [モード][ks の番号]。places: モードごとの弓などの位置 (縁を固定した板ではモードごとに弓の位置が違う)
 inline std::vector<std::vector<Point>> quickMap(const ShapeTable& tab, const std::string& axis, const std::vector<int>& targets,
-                                                const Place& p, int threads, double tol = 0.01,
+                                                const std::vector<Place>& places, int threads, double tol = 0.01,
                                                 std::atomic<int>* progress = nullptr, int* simsOut = nullptr,
                                                 std::vector<double> ks = {0.25, 0.5, 0.75, 1.0})
 {
     const int NK = int(ks.size());
     const int NJ = int(targets.size()) * NK;
     std::vector<Shape> shapes(static_cast<size_t>(NJ));
-    for (int j = 0; j < NJ; ++j) shapes[size_t(j)] = makeShape(tab, axis, ks[size_t(j % NK)], targets[size_t(j / NK)], p);
+    for (int j = 0; j < NJ; ++j) shapes[size_t(j)] = makeShape(tab, axis, ks[size_t(j % NK)], targets[size_t(j / NK)], places[size_t(j / NK)]);
     // st[j][a][b]: -1 未調査, 0 失敗, 1 成功
     std::vector<std::array<std::array<int, kNVB>, kNFB>> st(static_cast<size_t>(NJ));
     for (auto& g : st) for (auto& r : g) r.fill(-1);
@@ -175,6 +175,15 @@ inline std::vector<std::vector<Point>> quickMap(const ShapeTable& tab, const std
     for (int j = 0; j < NJ; ++j) out[size_t(j / NK)][size_t(j % NK)] = choose(j);
     if (simsOut) *simsOut = sims;
     return out;
+}
+
+// 全モードで同じ位置
+inline std::vector<std::vector<Point>> quickMap(const ShapeTable& tab, const std::string& axis, const std::vector<int>& targets,
+                                                const Place& p, int threads, double tol = 0.01,
+                                                std::atomic<int>* progress = nullptr, int* simsOut = nullptr,
+                                                std::vector<double> ks = {0.25, 0.5, 0.75, 1.0})
+{
+    return quickMap(tab, axis, targets, std::vector<Place>(targets.size(), p), threads, tol, progress, simsOut, std::move(ks));
 }
 
 }  // namespace bz16::bow

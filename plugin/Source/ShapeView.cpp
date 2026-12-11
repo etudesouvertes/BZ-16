@@ -350,6 +350,7 @@ void ShapeView::paint(juce::Graphics& g)
                                                         : tr("完了（", "Ready (") + juce::String(status.seconds, 1) + tr(" 秒）", " s)");
         if (built() && !bz16::isStandardOutline(o))
             line << tr("   弓のモード ", "   bow modes ") << status.targets[0] << ", " << status.targets[1] << ", " << status.targets[2];
+        if (built() && status.clamped) line << tr("   縁を固定", "   clamped edge");
         g.setColour(juce::Colours::white.withAlpha(0.7f));
         g.drawText(line, r.removeFromTop(18), juce::Justification::centredLeft);
         if (!weak.isEmpty()) {

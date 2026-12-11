@@ -92,9 +92,9 @@ void PositionView::applyLanguage()
                             "Auto: the default pickups (different for mallet and bow). Manual: the L and R points"));
     pickupLabel.setText(tr("収音点", "Pickup"), juce::dontSendNotification);
     hint.setText(tr("板の上の S（打点）・B（弓・フィードバック）・L と R（収音点）をドラッグします。ダブルクリックで初期位置に戻ります。"
-                    "Custom で輪郭を変えると、位置も輪郭に合わせて動きます。",
+                    "Custom で輪郭を変えると、位置も輪郭に合わせて動きます。Edge が Clamped のとき、B が初期位置なら Bow mode ごとに鳴りやすい点を使います。",
                     "Drag S (strike), B (bow / feedback), L and R (pickups) on the plate. Double-click a point to reset it. "
-                    "Positions follow the outline when Custom has a different outline."),
+                    "Positions follow the outline when Custom has a different outline. With a clamped edge, B at its default uses a point suited to each Bow mode."),
                  juce::dontSendNotification);
     warning.setText({}, juce::dontSendNotification);
     repaint();
@@ -112,15 +112,22 @@ void PositionView::setParam(const char* id, float v)
 
 bool PositionView::manual() const { return param("pickup") > 0.5f; }
 bool PositionView::mallet() const { return int(param("exciter")) == int(bz16::Exciter::Mallet); }
+bool PositionView::clamped() const { return param("edge") > 0.5f; }
 
 bz16::Vec2 PositionView::paramPos(int pt) const
 {
+    const auto d = bz16::Engine::Spots::defaults(clamped());
     if (pt >= PickL && !manual()) {
-        using P = bz16::Positions;
-        if (mallet()) return pt == PickL ? bz16::Vec2 {P::pickupX, P::pickupY} : bz16::Vec2 {P::pickupRX, P::pickupRY};
-        return pt == PickL ? bz16::Vec2 {P::bowPickupX, P::bowPickupY} : bz16::Vec2 {P::bowPickupRX, P::bowPickupRY};
+        if (mallet()) return pt == PickL ? bz16::Vec2 {d.pickupX, d.pickupY} : bz16::Vec2 {d.pickupRX, d.pickupRY};
+        return pt == PickL ? bz16::Vec2 {d.bowPickupX, d.bowPickupY} : bz16::Vec2 {d.bowPickupRX, d.bowPickupRY};
     }
-    return {param(kIds[2 * pt]) * 0.01, param(kIds[2 * pt + 1]) * 0.01};
+    const bz16::Vec2 q {param(kIds[2 * pt]) * 0.01, param(kIds[2 * pt + 1]) * 0.01};
+    // 弓が既定の位置のままなら、音源と同じく Bow mode ごとの既定の点 (縁を固定した板ではモードごとに違う)
+    if (pt == Bow && std::abs(q.x - bz16::Positions::bowX) < 1e-5 && std::abs(q.y - bz16::Positions::bowY) < 1e-5) {
+        const int m = juce::jlimit(0, 2, int(param("bowmode")));
+        return {d.bowX[m], d.bowY[m]};
+    }
+    return q;
 }
 
 bz16::Vec2 PositionView::shown(int pt) const
@@ -232,8 +239,13 @@ void PositionView::paint(juce::Graphics& g)
     pa.closeSubPath();
     g.setColour(juce::Colour(0xff3a3f47));
     g.fillPath(pa);
-    g.setColour(juce::Colours::white.withAlpha(0.35f));
-    g.strokePath(pa, juce::PathStrokeType(1.5f));
+    if (clamped()) {  // 縁を固定: 枠を太い線で描く
+        g.setColour(juce::Colour(0xff9aa3ad));
+        g.strokePath(pa, juce::PathStrokeType(6.f));
+    } else {
+        g.setColour(juce::Colours::white.withAlpha(0.35f));
+        g.strokePath(pa, juce::PathStrokeType(1.5f));
+    }
 
     const bool mal = mallet(), man = manual();
     for (int pt = 0; pt < kNumPts; ++pt) {
@@ -255,7 +267,8 @@ void PositionView::paint(juce::Graphics& g)
     }
     g.setColour(juce::Colours::white.withAlpha(0.5f));
     g.setFont(juce::FontOptions(11.f));
-    const juce::String outlineName = standard ? Lang::tr("角の丸い正方形", "Rounded square") : Lang::tr("描いた輪郭", "Custom outline");
+    juce::String outlineName = standard ? Lang::tr("角の丸い正方形", "Rounded square") : Lang::tr("描いた輪郭", "Custom outline");
+    if (clamped()) outlineName << Lang::tr("・縁を固定", ", clamped edge");
     g.drawText(outlineName + (man ? juce::String() : Lang::tr("   （収音点: Auto）", "   (pickups: Auto)")), plateArea.toNearestInt().removeFromBottom(14).translated(0, 16),
                juce::Justification::centred);
 }

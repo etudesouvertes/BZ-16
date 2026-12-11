@@ -52,7 +52,7 @@ OUTLINES = {
 
 def preset(name, note, surface="Dome", exciter="Mallet", bowmode="Low", shape=0.0, mallet="Classic", hardness=0.5,
            decay=1.0, pressure=1.0, speed=1.0, volume=-6.0, custom=FLAT, outline="Rounded square",
-           material="Aluminium", width=0.7, envamount=0.0, envattack=0.0, envdecay=1.0, lforate=1.0, lfodepth=0.0):
+           material="Aluminium", width=0.7, edge="Free", envamount=0.0, envattack=0.0, envdecay=1.0, lforate=1.0, lfodepth=0.0):
     return name, {
         "format": "BZ-16 preset",
         "version": 1,
@@ -61,7 +61,7 @@ def preset(name, note, surface="Dome", exciter="Mallet", bowmode="Low", shape=0.
             "surface": surface, "exciter": exciter, "bowmode": bowmode,
             "pressure": pressure, "speed": speed, "shape": shape,
             "mallet": mallet, "hardness": hardness, "decay": decay, "volume": volume,
-            "material": material, "width": width,
+            "material": material, "width": width, "edge": edge,
             "envamount": envamount, "envattack": envattack, "envdecay": envdecay,
             "lforate": lforate, "lfodepth": lfodepth,
         },

@@ -28,6 +28,8 @@ void SurfacePreview::timerCallback()
     const auto o = custom ? proc.getCustomOutline() : bz16::standardOutline();
     const float shape = proc.apvts.getRawParameterValue("shape")->load(), wheel = proc.wheel.load();
     const float k = juce::jlimit(0.f, 1.f, shape + wheel * (1.f - shape));  // 音源と同じ (Shape + ホイール×(1 − Shape))
+    const bool cl = proc.apvts.getRawParameterValue("edge")->load() > 0.5f;
+    if (cl != clamped) { clamped = cl; repaint(); }
     if (s != surface || h != heights || o != outline) {
         surface = s; heights = h; outline = o; amount = k;
         rebuildField();
@@ -62,6 +64,7 @@ void SurfacePreview::rebuildField()
         pa.closeSubPath();
         g.setColour(juce::Colours::white);
         g.fillPath(pa);
+        rim = pa;
     }
     const float nan = std::numeric_limits<float>::quiet_NaN();
     field.assign(size_t(W) * H, nan);
@@ -122,10 +125,16 @@ void SurfacePreview::paint(juce::Graphics& g)
     if (picture.isValid()) {
         g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
         g.drawImage(picture, plateArea);
+        if (clamped && W > 0) {  // 縁を固定: 枠を太い線で描く
+            g.setColour(juce::Colour(0xff9aa3ad));
+            g.strokePath(rim, juce::PathStrokeType(6.f),
+                         juce::AffineTransform::scale(plateArea.getWidth() / float(W), plateArea.getHeight() / float(H)).translated(plateArea.getX(), plateArea.getY()));
+        }
     }
     juce::String name = kSurfaceNames[juce::jlimit(0, 4, surface)];
     if (surface == bz16::kCustomSurface && bz16::isFlatHeights(heights)) name << Lang::tr("（平ら）", " (flat)");
     name << "  -  Shape " << juce::String(std::max(0.f, amount), 2);
+    if (clamped) name << "  -  Clamped";
     g.setColour(juce::Colours::white.withAlpha(0.7f));
     g.setFont(juce::FontOptions(13.f));
     g.drawText(name, getLocalBounds().removeFromBottom(20), juce::Justification::centred);

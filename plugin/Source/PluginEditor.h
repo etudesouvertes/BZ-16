@@ -47,7 +47,7 @@ private:
     void setMiniKeyboardShown(bool shown);  // 言語を切り替えたら文言を入れ直す
 
     BZ16Processor& proc;
-    std::array<Choice, 5> choices;
+    std::array<Choice, 6> choices;
     std::array<Knob, 7> knobs;
     std::array<Knob, 5> modKnobs;  // 変形量の自動化 (エンベロープと LFO)
     juce::Label modTitle;

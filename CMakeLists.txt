@@ -38,6 +38,18 @@ juce_add_binary_data(BZ16Tables
         data/bowmap/bowmap.txt
         data/mesh/mesh.bin)
 target_link_libraries(BZ16 PUBLIC BZ16Tables)
+# 縁を固定した板の表（cpp/tools/clamptables）と弓の地図。ファイル名が同じなので別の名前空間にする
+juce_add_binary_data(BZ16TablesClamped
+    HEADER_NAME TablesClampedData.h
+    NAMESPACE TablesClampedData
+    SOURCES
+        data/tables_clamped/tables.json
+        data/tables_clamped/dome.bin
+        data/tables_clamped/saddle.bin
+        data/tables_clamped/gutter.bin
+        data/tables_clamped/free.bin
+        data/bowmap/bowmap_clamped.txt)
+target_link_libraries(BZ16 PUBLIC BZ16TablesClamped)
 
 # 工場出荷のプリセット (python/make_factory_presets.py が作る presets/factory/NN Name.json)
 file(GLOB BZ16_FACTORY_PRESETS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/presets/factory/*.json)

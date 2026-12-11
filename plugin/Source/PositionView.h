@@ -40,6 +40,7 @@ private:
     void setParam(const char* id, float v);
     bool manual() const;
     bool mallet() const;
+    bool clamped() const;  // Edge が Clamped (既定の弓・収音点が違い、縁を枠として描く)
 
     BZ16Processor& proc;
     std::vector<bz16::Vec2> stdPoly, poly;   // 今の輪郭、表示している輪郭 (m)

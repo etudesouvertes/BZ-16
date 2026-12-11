@@ -2,6 +2,7 @@
 #include "Lang.h"
 #include "CustomShape.h"
 #include "TablesData.h"
+#include "TablesClampedData.h"
 #include "FactoryPresets.h"
 #include "PluginEditor.h"
 
@@ -23,14 +24,26 @@ BZ16Processor::BZ16Processor()
         const char* bin = TablesData::getNamedResource(kAxisResources[s], size);
         table.addAxis(bz16::surfaceKey(s), bin, size_t(size));
     }
-    engine.init(table);
+    // 縁を固定した板の表 (ファイル名は同じで、名前空間が別)
+    const char* jsonC = TablesClampedData::getNamedResource("tables_json", size);
+    tablesJsonC.assign(jsonC, size_t(size));
+    tableC.parseHeader(tablesJsonC);
+    for (int s = 0; s < 4; ++s) {
+        const char* bin = TablesClampedData::getNamedResource(kAxisResources[s], size);
+        tableC.addAxis(bz16::surfaceKey(s), bin, size_t(size));
+    }
+    engine.init(table, &tableC);
     const char* map = TablesData::getNamedResource("bowmap_txt", size);
     engine.loadBowMap(std::string(map, size_t(size)));
+    const char* mapC = TablesClampedData::getNamedResource("bowmap_clamped_txt", size);
+    engine.loadBowMap(std::string(mapC, size_t(size)), true);
 
     int flatSize = 0, meshSize = 0;
     const char* flat = TablesData::getNamedResource("dome_bin", flatSize);
     const char* mesh = TablesData::getNamedResource("mesh_bin", meshSize);
     builder = std::make_unique<bz16::CustomBuilder>(engine, tablesJson, flat, size_t(flatSize), mesh, size_t(meshSize));
+    const char* flatC = TablesClampedData::getNamedResource("dome_bin", flatSize);
+    builder->setClampedData(tablesJsonC, flatC, size_t(flatSize));
 
     // 工場出荷のプリセット: ファイル名 "NN Name.json" の順に並べ、名前は "Name"
     for (int i = 0; i < FactoryPresets::namedResourceListSize; ++i) {
@@ -102,6 +115,7 @@ void BZ16Processor::setCustomShape(const Heights& h, const Outline& o)
         apvts.state.setProperty("outline", to.joinIntoString(" "), nullptr);
     }
     // 保存した (丸めた) 値で計算する。画面の値と一致させるため
+    builder->setClamped(apvts.getRawParameterValue("edge")->load() > 0.5f);
     builder->setNeedBowMap(int(apvts.getRawParameterValue("exciter")->load()) != int(bz16::Exciter::Mallet));
     builder->request(getCustomHeights(), getCustomOutline());
 }
@@ -122,6 +136,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
                                              .withValueFromStringFunction(parse);
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"surface", 1}, "Surface",
                                                  StringArray {"Dome", "Saddle", "Gutter", "Free", "Custom"}, 0));
+    // 板の縁 (発音時に決まる)。Free: 全周自由端 (以前の板)、Clamped: 全周固定
+    l.add(std::make_unique<AudioParameterChoice>(ParameterID {"edge", 1}, "Edge", StringArray {"Free", "Clamped"}, 0));
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"exciter", 1}, "Exciter",
                                                  StringArray {"Mallet", "Bow", "Feedback"}, 0));
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"bowmode", 1}, "Bow mode",
@@ -211,6 +227,7 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     p.speed = apvts.getRawParameterValue("speed")->load();
     p.material = int(apvts.getRawParameterValue("material")->load());
     p.mallet = int(apvts.getRawParameterValue("mallet")->load());
+    p.edge = int(apvts.getRawParameterValue("edge")->load());
     p.wheel = wheel.load();
     p.envAmount = apvts.getRawParameterValue("envamount")->load();
     p.envAttack = apvts.getRawParameterValue("envattack")->load();
@@ -227,6 +244,7 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     }
     engine.setParams(p);
     builder->setNeedBowMap(p.exciter != int(bz16::Exciter::Mallet));
+    builder->setClamped(p.edge == int(bz16::Edge::Clamped));  // 変わったら描いた形を計算し直す
     engine.setChannelPressure(channelPressure.load());
     const float w = apvts.getRawParameterValue("width")->load();
     volume.setTargetValue(juce::Decibels::decibelsToGain(apvts.getRawParameterValue("volume")->load()));
@@ -293,9 +311,9 @@ void BZ16Processor::setStateInformation(const void* data, int sizeInBytes)
             xml->removeAttribute("miniScope");
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
             // 描いた形は保存していないので計算し直す (約10秒。その間 Custom は前の形)
-            if (apvts.state.hasProperty("custom") || apvts.state.hasProperty("outline"))
-                builder->setNeedBowMap(int(apvts.getRawParameterValue("exciter")->load()) != int(bz16::Exciter::Mallet));
-    builder->request(getCustomHeights(), getCustomOutline());
+            builder->setClamped(apvts.getRawParameterValue("edge")->load() > 0.5f);
+            builder->setNeedBowMap(int(apvts.getRawParameterValue("exciter")->load()) != int(bz16::Exciter::Mallet));
+            builder->request(getCustomHeights(), getCustomOutline());
         }
 }
 
@@ -340,8 +358,8 @@ juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce:
         auto* rp = dynamic_cast<juce::RangedAudioParameter*>(p);
         if (!rp) continue;
         if (!params.hasProperty(rp->getParameterID())) {
-            // ないものは今の値のまま。ただし後から足したマレットの種類と位置は、ない古いファイルでは既定 (以前の音) にする
-            static const juce::StringArray resetIfMissing {"mallet", "strikex", "strikey", "bowx", "bowy", "pickup",
+            // ないものは今の値のまま。ただし後から足したマレットの種類・縁・位置は、ない古いファイルでは既定 (以前の音) にする
+            static const juce::StringArray resetIfMissing {"mallet", "edge", "strikex", "strikey", "bowx", "bowy", "pickup",
                                                            "pickuplx", "pickuply", "pickuprx", "pickupry"};
             if (resetIfMissing.contains(rp->getParameterID())) {
                 rp->beginChangeGesture();

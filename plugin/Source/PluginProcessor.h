@@ -71,8 +71,9 @@ public:
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     bz16::ShapeTable table;
+    bz16::ShapeTable tableC;  // 縁を固定した板
     bz16::Engine engine;
-    std::string tablesJson;
+    std::string tablesJson, tablesJsonC;
     std::unique_ptr<bz16::CustomBuilder> builder;
     std::vector<float> mono, right;
     juce::Array<FactoryPreset> factory;

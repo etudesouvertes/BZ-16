@@ -43,7 +43,7 @@ A struck plate vibrates in several fixed patterns at once, called **modes**. Eac
 
 BZ-16 computes these modes from the shape of the plate with the finite element method, and plays 40 of them together. It shifts the pitch of the whole plate to match the key you play.
 
-- With the mallet, the lowest mode sounds at the pitch of the key.
+- With the mallet, the lowest mode sounds at the pitch of the key (with Edge set to Free, the lowest mode of the flat plate; with Clamped, the lowest mode of the shape at the moment you play).
 - With the bow and feedback, the bowed mode (Bow mode) sounds at the pitch of the key.
 
 ### Shape (Surface and Shape)
@@ -52,6 +52,17 @@ BZ-16 computes these modes from the shape of the plate with the finite element m
 - **Shape** is the amount of bending, from a flat plate (0) to the selected surface (1). At Shape 1 the surface rises 15 mm from its lowest to its highest point.
 
 When the plate bends, only the modes that stretch the plate rise sharply in pitch; the others barely change. So turning Shape reshuffles the order of the partials. Shape also acts on notes that are already sounding.
+
+### Edge
+
+- **Free:** the edge of the plate moves freely (a hanging plate). This is the basic BZ-16 plate.
+- **Clamped:** the edge is fixed to a frame (like a drum skin, the edge neither moves nor tilts). A plate of the same size has a different set of modes and a different timbre.
+
+A clamped plate rises a lot in pitch when it bends. At Shape 1 its lowest mode goes up by about 21 semitones on Dome, about 14 on Gutter and about 5 on Saddle (a free plate hardly changes).
+
+- The pitch is matched to the key using the shape at the moment you play, so if you set Shape before playing, the note is in tune.
+- Moving Shape while a note sounds moves its pitch a lot (more than an octave and a half on Dome). This is how the plate behaves.
+- Edge is fixed when you play a note. With Custom, switching Edge recomputes the drawn shape (a few seconds to about 10 seconds; until then it plays with the previous edge).
 
 ### Excitation (Exciter)
 
@@ -67,13 +78,14 @@ The picture on the left shows the current shape seen from above, coloured by hei
 
 - The colour range is fixed at a 15 mm rise. At Shape 0 the plate is a single flat colour; as Shape goes up, the colour differences and contour lines (every 1.5 mm) increase.
 - The mod wheel is included in the picture. The envelope and LFO from the Modulation page are not, because they differ from note to note.
-- The surface name and the amount of bending are shown below the picture.
+- The surface name and the amount of bending are shown below the picture. With Edge set to Clamped, "Clamped" is added and the edge is drawn as a thick frame.
 
 **Options**
 
 | Name | What it does |
 |---|---|
 | Surface | Kind of surface (Dome / Saddle / Gutter / Free / Custom). Set when a note starts; sounding notes keep their surface |
+| Edge | The plate edge (Free / Clamped, chapter 3). Fixed when you play a note. With Clamped, the picture on the left shows the edge as a frame |
 | Exciter | How the plate is played (Mallet / Bow / Feedback). Set when a note starts |
 | Bow mode | Mode played by the bow and feedback (Low / Mid / High). Set when a note starts |
 | Mallet | Kind of mallet (Classic / Felt / Rubber / Wood / Metal). Set when a note starts |
@@ -139,6 +151,7 @@ The calculation starts shortly after you release the mouse. It takes from a few 
 - With the bow or feedback, about 1 second is added to work out how to bow the new shape.
 - When it is finished, "Ready (seconds)" appears. If a mode is hard to bow on this shape, its name is shown.
 - The drawn shape is also computed again when a project is opened. Until it is ready, Custom plays a flat plate.
+- Switching Edge also recomputes the drawn shape for that edge. For a clamped shape, the "Ready" line says "clamped edge".
 
 ### 3D view
 
@@ -177,6 +190,7 @@ Drag the markers on the plate, or use the knobs on the right (X and Y, in cm). D
 - Points not used by the current exciter are drawn faintly.
 - **Pickup:** Auto uses the default pickups (different points for the mallet and the bow). Manual uses the L and R points. Moving L or R while in Auto switches to Manual.
 - When Custom has a different outline, the points follow the outline.
+- With Edge set to Clamped, the edge is drawn as a thick frame. On a clamped plate no single bow position can play Low, Mid and High, so while B stays at its starting position, each Bow mode uses its own point that bows well (the picture shows that point). Once you move B, every Bow mode uses that point. The Auto pickups also switch to points chosen for the clamped plate.
 
 **Warnings**
 
@@ -242,7 +256,7 @@ Select them with "Factory..." in the top row. They also appear in your DAW's pro
 ### Saving and loading
 
 - "Save..." saves all parameters and the drawn shape (height and outline) in one file (.json).
-- "Load..." loads one. Files saved by older versions can be loaded too. Settings missing from the file keep their current values, except the strike, bow and pickup positions and the mallet type, which return to their defaults.
+- "Load..." loads one. Files saved by older versions can be loaded too. Settings missing from the file keep their current values, except the strike, bow and pickup positions and the mallet type, which return to their defaults, and Edge, which becomes Free.
 - The default folder is "Documents\\Etudes ouvertes\\BZ-16\\Presets". BZ-16 remembers the last folder you used. "Open" in the About window opens this folder.
 
 ## 11. When the bow or feedback does not sound
@@ -272,6 +286,8 @@ On a flat plate (Shape 0), every surface plays at the intended pitch over the fu
 | Saddle | Mid: A#8 (note 118) |
 | Gutter | Mid: B8 (note 119), High: G#6 (note 92) |
 | Free | None |
+
+With Edge set to Clamped, the bow and feedback keep sounding in the high range as well (checked on all surfaces at Shape 0 and 1).
 
 ## 12. Performance
 

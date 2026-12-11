@@ -5,6 +5,7 @@
 // 1・7・11番目に近い帯 (0.8〜1.25倍) の中から、平板で弓が最もよく鳴るモードを選ぶ (2026-12-09 ユーザー決定)。
 // 高さの表を有限要素法で作り (約6〜9秒)、Low・Mid・High の弓の簡易な地図を作り (約1〜3秒)、Engine の空いた枠に書いて渡す。
 // 計算中に新しい形が来たら、今の計算が終わってから最新の形だけを計算し直す。
+// 縁 (Edge) を切り替えたら、最後に頼まれた形をその縁で計算し直す (縁を固定した板は表・モード・弓の位置がすべて別)。
 #pragma once
 #include "../../cpp/src/BowSearch.h"
 #include "../../cpp/src/OutlineMesh.h"
@@ -40,6 +41,25 @@ public:
         const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
         nThreads = threads > 0 ? threads : int(std::clamp(hw / 2, 1u, 8u));
         worker = std::thread([this] { loop(); });
+    }
+
+    // 縁を固定した板の表 (tables.json と dome.bin。呼び出し側が持ち続けること)。request より前に1回呼ぶ
+    void setClampedData(const std::string& tablesJson, const void* flatAxis, size_t flatBytes)
+    {
+        ShapeTable t;
+        t.parseHeader(tablesJson);
+        if (flatBytes != t.axisFloats() * sizeof(float)) throw std::runtime_error("clamped flat axis size mismatch");
+        std::lock_guard<std::mutex> lk(mx);
+        jsonC = tablesJson;
+        flatRawC = static_cast<const float*>(flatAxis);
+    }
+
+    // 縁を固定した板にするか。音を作るスレッドから毎ブロック呼んでよい (ロックなし)。変わったら、作る側が今の形を計算し直す
+    void setClamped(bool b)
+    {
+        if (b && !flatRawC) return;  // 表がない (試験用)
+        // 計算中の形は最後まで計算し、その後に計算し直す (ここで仕上げを止めると、止めた形を誰も計算し直さないことがある)
+        wantClamped.store(b);
     }
 
     ~CustomBuilder()
@@ -94,13 +114,15 @@ private:
     std::string json;
     ShapeTable work;  // 作る側だけが使う表 (Custom の軸を足す。輪郭を変えたら格子の大きさも変える)
     const float* flatRaw;
+    std::string jsonC;                 // 縁を固定した板の表の見出し
+    const float* flatRawC = nullptr;   // 縁を固定した板の平板の表 (dome.bin)
     const void* meshData;
     size_t meshSize;
     int nThreads = 1;
 
     // 輪郭ごとの準備
     struct Base {
-        bool valid = false, standard = true;
+        bool valid = false, standard = true, clamped = false;
         Outline outline {};
         ShellMesh mesh;
         std::unique_ptr<ShellFem> fem;     // 今の輪郭では、高さが平らでない形が来たときに作る
@@ -124,6 +146,10 @@ private:
     std::atomic<int> initDone {0}, femDone {0}, mapDone {0};
     std::atomic<bool> newer {false};  // 計算中に新しい形が頼まれた
     std::atomic<bool> needBow {false}; // 弓の地図が要る (励振が弓・フィードバック)
+    std::atomic<bool> wantClamped {false}; // 縁を固定した板にする (音を作るスレッドが書く)
+    bool builtClamped = false;         // いま鳴っている (計算を始めた) 形の縁 (作る側だけが使う。最初の枠は自由端の平板)
+    Heights lastH {};                  // 最後に頼まれた形 (縁を切り替えたときに計算し直す。作る側だけが使う)
+    Outline lastO = standardOutline();
     bool mapMissing = false;           // いま鳴っている形の弓の地図を作っていない (作る側だけが使う)
     bool mapOnlyRun = false;           // mx で守る (弓の地図だけを作っている)
     // いま鳴っている形 (地図だけを後で作るときに使う。作る側だけが使う)
@@ -144,9 +170,11 @@ private:
             {
                 std::unique_lock<std::mutex> lk(mx);
                 // needBow はロックなしで変わるので、0.1 秒ごとにも見る
-                while (!cv.wait_for(lk, std::chrono::milliseconds(100), [this] { return quit || hasWant || (mapMissing && needBow.load()); })) {}
+                auto edgeChanged = [this] { return wantClamped.load() != builtClamped; };
+                while (!cv.wait_for(lk, std::chrono::milliseconds(100),
+                                    [&] { return quit || hasWant || (mapMissing && needBow.load()) || edgeChanged(); })) {}
                 if (quit) return;
-                if (!hasWant) {  // 弓の地図だけを作る
+                if (!hasWant && !edgeChanged()) {  // 弓の地図だけを作る
                     st.busy = true;
                     mapOnlyRun = true;
                     mapDone = 0;
@@ -161,9 +189,17 @@ private:
                     if (!hasWant) st.busy = false;
                     continue;
                 }
-                h = want;
-                o = wantOutline;
-                hasWant = false;
+                if (hasWant) {
+                    h = want;
+                    o = wantOutline;
+                    hasWant = false;
+                } else {  // 縁が変わった: 最後の形をその縁で計算し直す
+                    h = lastH;
+                    o = lastO;
+                    st.busy = true;
+                }
+                lastH = h;
+                lastO = o;
                 newer = false;
             }
             try {
@@ -186,7 +222,7 @@ private:
 
     void setTableHeader()
     {
-        work.parseHeader(json);
+        work.parseHeader(base.clamped ? jsonC : json);
         if (!base.standard) {
             work.nx = base.nx; work.ny = base.ny;
             work.x0 = base.x0; work.y0 = base.y0;
@@ -196,17 +232,24 @@ private:
         }
     }
 
-    // 輪郭の準備 (輪郭が前と同じなら何もしない)
-    void prepareBase(const Outline& o, bool needFem)
+    const float* flatOf(bool clamped) const { return clamped ? flatRawC : flatRaw; }
+
+    // 輪郭の準備 (輪郭と縁が前と同じなら何もしない)
+    void prepareBase(const Outline& o, bool clamped, bool needFem)
     {
         const int M = work.nModes, S = work.nSteps;
-        if (!(base.valid && base.outline == o)) {
+        if (!(base.valid && base.outline == o && base.clamped == clamped)) {
             base = Base {};
             base.outline = o;
+            base.clamped = clamped;
             base.standard = isStandardOutline(o);
+            const auto def = Engine::Spots::defaults(clamped);
+            for (int i = 0; i < 3; ++i) base.targets[i] = bowModesOf(clamped)[i];
             if (base.standard) {
                 base.mesh.load(meshData, meshSize);
-                base.flatAxis.assign(flatRaw, flatRaw + work.axisFloats());
+                base.spots = def;
+                setTableHeader();
+                base.flatAxis.assign(flatOf(clamped), flatOf(clamped) + work.axisFloats());
                 // 全段に平板を写す (段 0 以外は使わないが、高さが平らな形の軸としても使う)
                 replicateStep0(base.flatAxis, M, S);
             } else {
@@ -214,7 +257,7 @@ private:
                 const auto poly = outline::polygon(anchorsOf(o));
                 base.mesh = outline::makeMesh(poly);
                 base.fem = std::make_unique<ShellFem>();
-                base.fem->init(base.mesh);
+                base.fem->init(base.mesh, clamped);
                 ++initDone;
                 const auto& fr = base.fem->flatModes(M + kExtra);  // 出発ブロックも同時にできる
                 ++initDone;
@@ -237,12 +280,12 @@ private:
                     ox = q.x; oy = q.y;
                 };
                 auto& sp = base.spots;
-                mp(Positions::bowX, Positions::bowY, sp.bowX, sp.bowY);
-                mp(Positions::pickupX, Positions::pickupY, sp.pickupX, sp.pickupY);
-                mp(Positions::strikeX, Positions::strikeY, sp.strikeX, sp.strikeY);
-                mp(Positions::bowPickupX, Positions::bowPickupY, sp.bowPickupX, sp.bowPickupY);
-                mp(Positions::pickupRX, Positions::pickupRY, sp.pickupRX, sp.pickupRY);
-                mp(Positions::bowPickupRX, Positions::bowPickupRY, sp.bowPickupRX, sp.bowPickupRY);
+                for (int i = 0; i < 3; ++i) mp(def.bowX[i], def.bowY[i], sp.bowX[i], sp.bowY[i]);
+                mp(def.pickupX, def.pickupY, sp.pickupX, sp.pickupY);
+                mp(def.strikeX, def.strikeY, sp.strikeX, sp.strikeY);
+                mp(def.bowPickupX, def.bowPickupY, sp.bowPickupX, sp.bowPickupY);
+                mp(def.pickupRX, def.pickupRY, sp.pickupRX, sp.pickupRY);
+                mp(def.bowPickupRX, def.bowPickupRY, sp.bowPickupRX, sp.bowPickupRY);
                 base.poly = poly;
                 base.cands = outline::mapCandidates(poly, base.mesh.norm);
                 setTableHeader();
@@ -252,7 +295,7 @@ private:
         }
         if (needFem && !base.fem) {
             base.fem = std::make_unique<ShellFem>();
-            base.fem->init(base.mesh);
+            base.fem->init(base.mesh, clamped);
             ++initDone;
             base.fem->flatStart(M + kExtra);
             ++initDone;
@@ -267,48 +310,66 @@ private:
         const int M = work.nModes;
         // 今の輪郭の比 (埋め込んだ平板の表から)
         double ref[3];
-        for (int i = 0; i < 3; ++i) ref[i] = double(flatRaw[kBowModes[i]]) / double(flatRaw[0]);
+        const float* fr0 = flatOf(base.clamped);
+        for (int i = 0; i < 3; ++i) ref[i] = double(fr0[bowModesOf(base.clamped)[i]]) / double(fr0[0]);
         const float* f = base.flatAxis.data();
+        // 候補 (モード, 弓などの位置)。帯 i のモードは帯 i の弓の位置で調べる (自由端では 3 つとも同じ位置)
         std::vector<int> cands;
+        std::vector<bow::Place> candPlaces;
+        auto sameBow = [](const bow::Place& a, const bow::Place& b) { return a.bowX == b.bowX && a.bowY == b.bowY; };
+        auto indexOf = [&](int m, int i) {
+            for (size_t c = 0; c < cands.size(); ++c)
+                if (cands[c] == m && sameBow(candPlaces[c], placeOf(i))) return int(c);
+            return -1;
+        };
         std::vector<int> band[3];
+        // 縁を固定した板では 0 番 (最低モード) も候補にする (Low は最低モード)。自由端は以前どおり 1 番から
+        const int m0 = base.clamped ? 0 : 1;
         for (int i = 0; i < 3; ++i) {
-            for (int m = 1; m < M; ++m) {
+            for (int m = m0; m < M; ++m) {
                 const double r = double(f[m]) / double(f[0]);
                 if (r >= 0.8 * ref[i] && r <= 1.25 * ref[i]) band[i].push_back(m);
             }
             if (band[i].empty()) {  // 帯が空なら最も近いもの
                 int best = 1;
-                for (int m = 1; m < M; ++m)
+                for (int m = m0; m < M; ++m)
                     if (std::abs(std::log(double(f[m]) / f[0] / ref[i])) < std::abs(std::log(double(f[best]) / f[0] / ref[i]))) best = m;
                 band[i].push_back(best);
             }
             for (int m : band[i])
-                if (std::find(cands.begin(), cands.end(), m) == cands.end()) cands.push_back(m);
+                if (indexOf(m, i) < 0) { cands.push_back(m); candPlaces.push_back(placeOf(i)); }
         }
         work.addAxis("flat", base.flatAxis.data(), base.flatAxis.size() * sizeof(float));
-        const bow::Place place {base.spots.bowX, base.spots.bowY, base.spots.pickupX, base.spots.pickupY, base.spots.strikeX, base.spots.strikeY};
         {
             std::lock_guard<std::mutex> lk(mx);
             mapSims += int(cands.size()) * 22;  // 進み具合の目安 (1つあたり 18〜50 回)
         }
-        const auto map = bow::quickMap(work, "flat", cands, place, nThreads, 0.01, &mapDone, nullptr, {0.0});
-        auto robustOf = [&](int m) { return map[size_t(std::find(cands.begin(), cands.end(), m) - cands.begin())][0]; };
+        const auto map = bow::quickMap(work, "flat", cands, candPlaces, nThreads, 0.01, &mapDone, nullptr, {0.0});
+        auto robustOf = [&](int m, int i) { return map[size_t(indexOf(m, i))][0]; };
         for (int i = 0; i < 3; ++i) {
             int best = -1;
             double bestScore = -1e9;
             for (int m : band[i]) {
                 if (i > 0 && (m == base.targets[0] || (i > 1 && m == base.targets[1]))) continue;  // 同じモードを2つに使わない
-                const auto p = robustOf(m);
+                const auto p = robustOf(m, i);
                 const double score = p.robust * 10.0 - std::abs(std::log(double(f[m]) / f[0] / ref[i]));
                 if (score > bestScore) { bestScore = score; best = m; }
             }
             if (best < 0) best = band[i][0];
-            const auto p = robustOf(best);
+            const auto p = robustOf(best, i);
             base.targets[i] = best;
             base.flatBow[i] = {float(p.fb), float(p.vb)};
             base.flatBowable[i] = p.robust > 0;
         }
     }
+
+    // Bow mode i の弓などの位置
+    bow::Place placeOf(int i) const
+    {
+        const auto& s = base.spots;
+        return {s.bowX[i], s.bowY[i], s.pickupX, s.pickupY, s.strikeX, s.strikeY};
+    }
+    std::vector<bow::Place> places() const { return {placeOf(0), placeOf(1), placeOf(2)}; }
 
     static void replicateStep0(std::vector<float>& ax, int M, int S)
     {
@@ -331,7 +392,9 @@ private:
         initDone = 0; femDone = 0; mapDone = 0;
         previewDone = false;
         mapMissing = false;
-        const bool sameBase = base.valid && base.outline == o;
+        const bool clamped = wantClamped.load();
+        builtClamped = clamped;
+        const bool sameBase = base.valid && base.outline == o && base.clamped == clamped;
         const bool standard = isStandardOutline(o);
         {
             std::lock_guard<std::mutex> lk(mx);
@@ -339,15 +402,14 @@ private:
             // 弓の地図: 今の輪郭では k=0.25〜1 (k=0 は平板の地図)、ほかの輪郭では k=0 も
             mapSims = flat ? 1 : 300;  // ほかの輪郭では、モードを選ぶ分を chooseTargets で足す
         }
-        prepareBase(o, !flat);
+        prepareBase(o, clamped, !flat);
 
         Engine::BowPoint bow[3][5];
         bool bowable[3] = {true, true, true};
         const char* axis = "custom";
-        const bow::Place place {base.spots.bowX, base.spots.bowY, base.spots.pickupX, base.spots.pickupY, base.spots.strikeX, base.spots.strikeY};
         // k=0 (平板): 今の輪郭は平板の地図、ほかの輪郭はモードを選んだときの点。平らな形は全段が平板
         for (int mi = 0; mi < 3; ++mi) {
-            const auto b0 = base.standard ? engine.flatBowPoint(mi) : base.flatBow[mi];
+            const auto b0 = base.standard ? engine.flatBowPoint(mi, base.clamped) : base.flatBow[mi];
             for (int k = 0; k < 5; ++k) bow[mi][k] = b0;
             if (!base.standard && !base.flatBowable[mi]) bowable[mi] = false;
         }
@@ -389,10 +451,9 @@ private:
     // いま work にある形 (curH, curO) の弓の地図を作り、渡し直す
     void buildBowMap(std::chrono::steady_clock::time_point t0)
     {
-        const bow::Place place {base.spots.bowX, base.spots.bowY, base.spots.pickupX, base.spots.pickupY, base.spots.strikeX, base.spots.strikeY};
         const std::vector<int> tg(std::begin(base.targets), std::end(base.targets));
         const std::vector<double> ks {0.25, 0.5, 0.75, 1.0};
-        const auto map = bow::quickMap(work, "custom", tg, place, nThreads, 0.01, &mapDone, nullptr, ks);
+        const auto map = bow::quickMap(work, "custom", tg, places(), nThreads, 0.01, &mapDone, nullptr, ks);
         if (newer) return;
         for (int mi = 0; mi < 3; ++mi)
             for (size_t j = 0; j < ks.size(); ++j) {
@@ -418,7 +479,7 @@ private:
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
         engine.writeSlot(slot, work, "custom", bow, base.spots, base.targets, base.standard ? nullptr : &base.poly,
-                         base.standard ? nullptr : &base.cands);
+                         base.standard ? nullptr : &base.cands, base.clamped);
         engine.publish(slot);
         const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         std::lock_guard<std::mutex> lk(mx);
@@ -427,6 +488,7 @@ private:
         st.outline = o;
         st.preview = preview;
         st.bowMapped = mapped;
+        st.clamped = base.clamped;
         for (int i = 0; i < 3; ++i) { st.bowable[i] = bowable[i]; st.targets[i] = base.targets[i]; }
         if (preview) {
             st.previewSeconds = sec;

@@ -30,9 +30,9 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     modTab.onClick = [this] { setPage(2); };
     positionTab.onClick = [this] { setPage(3); };
     scopeTab.onClick = [this] { setPage(4); };
-    const char* choiceIds[] = {"surface", "exciter", "bowmode", "mallet", "material"};
-    const char* choiceNames[] = {"Surface", "Exciter", "Bow mode", "Mallet", "Material"};
-    for (int i = 0; i < 5; ++i) {
+    const char* choiceIds[] = {"surface", "edge", "exciter", "bowmode", "mallet", "material"};
+    const char* choiceNames[] = {"Surface", "Edge", "Exciter", "Bow mode", "Mallet", "Material"};
+    for (int i = 0; i < int(choices.size()); ++i) {
         auto& c = choices[size_t(i)];
         auto* param = dynamic_cast<juce::AudioParameterChoice*>(p.apvts.getParameter(choiceIds[i]));
         c.box.addItemList(param->choices, 1);
@@ -175,6 +175,8 @@ void BZ16Editor::applyLanguage()
     shapeTab.setTooltip(tr("描いた形（高さと輪郭）の編集", "Draw the custom shape (height and outline)"));
     modTab.setTooltip(tr("音ごとの形の変化（エンベロープと LFO）", "Shape modulation per note (envelope and LFO)"));
     positionTab.setTooltip(tr("打点・弓・収音点の位置", "Strike, bow and pickup positions"));
+    choices[1].box.setTooltip(tr("板の縁。Free: 縁が自由に動く。Clamped: 縁を枠に固定（曲げると音程が大きく上がる。描いた形は計算し直す）",
+                                 "Plate edge. Free: the edge moves freely. Clamped: the edge is fixed to a frame (bending raises the pitch a lot; the custom shape is recomputed)"));
     modTitle.setText(tr("Shape modulation（音ごと）: 打鍵ごとに、エンベロープと LFO で板が曲がります。Shape とモジュレーションホイールの分に足されます",
                         "Shape modulation (per note): the plate bends on each note by an envelope and an LFO, added to Shape and the mod wheel"),
                      juce::dontSendNotification);

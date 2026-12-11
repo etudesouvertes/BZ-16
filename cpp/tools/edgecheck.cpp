@@ -1,0 +1,269 @@
+// 縁を固定した板 (Edge = Clamped、2026-12-11) の確認。
+//   edgecheck <data> gain   : 音量合わせ。平板・C4・強さ 0.6 で、自由端と縁を固定した板の RMS (左・右) を比べる。
+//                             マレットは打鍵から 0.3 秒、弓・フィードバックは 1.2〜1.7 秒 (持続部)
+//   edgecheck <data> [step] : 縁を固定した板の 4 曲面 × Shape 0・0.5・1 × マレット 3 種・弓・フィードバック × ノート。
+//                             ピーク・RMS・音程 (マレットはいちばん低い山、弓・フィードバックはいちばん強い山の、鍵盤からのセント)・
+//                             持続しなかった知らせ (WARN)・NaN
+//   edgecheck <data> full   : 同じものを MIDI の全域 (ノート 0〜127) で、Shape 0・1
+//   edgecheck <data> custom : 描いた形を縁を固定した板として計算させ (今の輪郭・円)、同じように鳴らす。
+//                             途中で Edge を Free に戻して、計算し直されることも確かめる
+#include "../../plugin/Source/CustomShape.h"
+
+#include <chrono>
+#include <cmath>
+#include <complex>
+#include <cstdio>
+#include <fstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace bz16;
+
+static std::vector<char> readAll(const std::string& path)
+{
+    std::ifstream f(path, std::ios::binary);
+    if (!f) throw std::runtime_error("cannot open " + path);
+    return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+}
+
+static void fft(std::vector<std::complex<double>>& a)
+{
+    const size_t n = a.size();
+    for (size_t i = 1, j = 0; i < n; ++i) {
+        size_t bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) std::swap(a[i], a[j]);
+    }
+    for (size_t len = 2; len <= n; len <<= 1) {
+        const double ang = -2 * 3.141592653589793 / double(len);
+        const std::complex<double> wl(std::cos(ang), std::sin(ang));
+        for (size_t i = 0; i < n; i += len) {
+            std::complex<double> w(1);
+            for (size_t k = 0; k < len / 2; ++k) {
+                const auto u = a[i + k], v = a[i + k + len / 2] * w;
+                a[i + k] = u + v;
+                a[i + k + len / 2] = u - v;
+                w *= wl;
+            }
+        }
+    }
+}
+
+// lowest = true: 最大の山から -40dB 以内でいちばん低い山。false: いちばん強い山 (Hz)。start から 2^15 サンプル、ハン窓、放物線補間
+static double peakHz(const std::vector<float>& x, size_t start, int sr, bool lowest)
+{
+    const size_t N = 1 << 15;
+    std::vector<std::complex<double>> a(N);
+    for (size_t i = 0; i < N; ++i) {
+        const double w = 0.5 - 0.5 * std::cos(2 * 3.141592653589793 * double(i) / double(N - 1));
+        a[i] = start + i < x.size() ? x[start + i] * w : 0.0;
+    }
+    fft(a);
+    std::vector<double> m(N / 2);
+    for (size_t k = 0; k < N / 2; ++k) m[k] = std::abs(a[k]);
+    size_t best = 2;
+    for (size_t k = 2; k < N / 2 - 1; ++k)
+        if (m[k] > m[best]) best = k;
+    if (lowest) {
+        const double th = m[best] * 0.01;
+        const size_t k0 = size_t(20.0 * N / sr) + 1;
+        for (size_t k = std::max<size_t>(k0, 2); k < best; ++k)
+            if (m[k] > th && m[k] >= m[k - 1] && m[k] >= m[k + 1]) { best = k; break; }
+    }
+    const double l = std::log(m[best - 1] + 1e-30), c = std::log(m[best] + 1e-30), r = std::log(m[best + 1] + 1e-30);
+    const double d = 0.5 * (l - r) / (l - 2 * c + r);
+    return (double(best) + d) * sr / double(N);
+}
+
+constexpr int SR = 48000, BLOCK = 128;
+
+struct Take { std::vector<float> l, r; int nan = 0; double peak = 0; bool warned = false; };
+
+// 0.1 秒に打鍵、hold 秒押さえて離し、全体で dur 秒
+static Take play(Engine& eng, const Engine::Params& p, int note, float vel, double hold = 2.0, double dur = 3.1)
+{
+    eng.setParams(p);  // prepare より先に (prepare が変形量を今の Shape から始める)
+    eng.prepare(SR);
+    const int warn0 = eng.sustainWarning().count;
+    const int n = int(dur * SR);
+    Take t;
+    t.l.resize(size_t(n));
+    t.r.resize(size_t(n));
+    for (int i = 0; i < n; i += BLOCK) {
+        if (i == int(0.1 * SR) / BLOCK * BLOCK) eng.noteOn(note, vel);
+        if (i == int((0.1 + hold) * SR) / BLOCK * BLOCK) eng.noteOff(note);
+        eng.render(t.l.data() + i, t.r.data() + i, std::min(BLOCK, n - i));
+    }
+    for (int i = 0; i < n; ++i)
+        for (float* s : {&t.l[size_t(i)], &t.r[size_t(i)]}) {
+            if (!std::isfinite(*s)) { ++t.nan; *s = 0; }
+            t.peak = std::max(t.peak, double(std::abs(*s)));
+        }
+    t.warned = eng.sustainWarning().count != warn0;
+    return t;
+}
+
+static double rmsDb(const std::vector<float>& x, double a, double b)
+{
+    double e = 0;
+    const size_t i0 = size_t(a * SR), i1 = size_t(b * SR);
+    for (size_t i = i0; i < i1; ++i) e += double(x[i]) * x[i];
+    return 10 * std::log10(e / double(i1 - i0) + 1e-20);
+}
+
+struct Case { const char* name; int exciter, mode, mallet; };
+static const Case kCases[] = {{"Classic", 0, 0, 0}, {"Felt", 0, 0, 1}, {"Metal", 0, 0, 4},
+                              {"Bow Low", 1, 0, 0}, {"Bow Mid", 1, 1, 0}, {"Bow High", 1, 2, 0},
+                              {"FB Low", 2, 0, 0}, {"FB Mid", 2, 1, 0}, {"FB High", 2, 2, 0}};
+
+// 1 行: ピーク・RMS・音程
+static int report(const Take& t, const Case& c, int note)
+{
+    const bool mallet = c.exciter == 0;
+    const double a = mallet ? 0.12 : 1.2;
+    const double keyHz = 261.6255653 * std::pow(2.0, (note - 60) / 12.0);
+    const double f = peakHz(t.l, size_t(a * SR), SR, mallet);
+    const double cents = 1200 * std::log2(f / keyHz);
+    std::printf("  %-8s %3d: peak %6.1f  rms %6.1f  %+7.0f c (%.1f Hz)%s%s%s\n", c.name, note, 20 * std::log10(t.peak + 1e-20),
+                rmsDb(t.l, a, a + 0.5), cents, f, t.nan ? "  NaN!" : "", t.peak > 1.0 ? "  CLIP" : "", t.warned ? "  WARN" : "");
+    return (t.nan ? 1 : 0) + (std::abs(cents) > 20 ? 1 : 0);
+}
+
+int main(int argc, char** argv)
+{
+    const std::string dir = argc > 1 ? argv[1] : "../data";
+    const std::string mode = argc > 2 ? argv[2] : "";
+    ShapeTable tab, tabC;
+    tab.load(dir + "/tables", {"dome", "saddle", "gutter", "free"});
+    tabC.load(dir + "/tables_clamped", {"dome", "saddle", "gutter", "free"});
+    Engine eng;
+    eng.init(tab, &tabC);
+    const auto map = readAll(dir + "/bowmap/bowmap.txt");
+    eng.loadBowMap(std::string(map.begin(), map.end()));
+    const auto mapC = readAll(dir + "/bowmap/bowmap_clamped.txt");
+    eng.loadBowMap(std::string(mapC.begin(), mapC.end()), true);
+
+    if (mode == "gain") {
+        std::printf("case      | free L / R (dB) | clamped L / R (dB) | clamped-free L, (R-L) free, (R-L) clamped\n");
+        for (const auto& c : kCases) {
+            if (c.exciter == 0 && c.mallet != 0) continue;
+            double L[2], R[2];
+            for (int e = 0; e < 2; ++e) {
+                Engine::Params p;
+                p.edge = e;
+                p.exciter = c.exciter;
+                p.bowMode = c.mode;
+                p.mallet = c.mallet;
+                const auto t = play(eng, p, 60, 0.6f);
+                const double a = c.exciter == 0 ? 0.1 : 1.2, b = c.exciter == 0 ? 0.4 : 1.7;
+                L[e] = rmsDb(t.l, a, b);
+                R[e] = rmsDb(t.r, a, b);
+            }
+            std::printf("%-9s | %6.1f %6.1f   | %6.1f %6.1f      | %+5.1f  %+5.1f  %+5.1f\n", c.name, L[0], R[0], L[1], R[1], L[1] - L[0],
+                        R[0] - L[0], R[1] - L[1]);
+        }
+        return 0;
+    }
+
+    if (mode == "custom") {
+        const auto json = readAll(dir + "/tables/tables.json");
+        const auto flat = readAll(dir + "/tables/dome.bin");
+        const auto jsonC = readAll(dir + "/tables_clamped/tables.json");
+        const auto flatC = readAll(dir + "/tables_clamped/dome.bin");
+        const auto mesh = readAll(dir + "/mesh/mesh.bin");
+        CustomBuilder builder(eng, std::string(json.begin(), json.end()), flat.data(), flat.size(), mesh.data(), mesh.size());
+        const std::string jc(jsonC.begin(), jsonC.end());
+        builder.setClampedData(jc, flatC.data(), flatC.size());
+        builder.setNeedBowMap(true);
+        // 音を作るスレッドの代わりに、ブロックを回して枠の切り替えを進めながら待つ
+        auto waitReady = [&](const CustomHeights& h, const CustomOutline& o, bool clamped) {
+            const auto t0 = std::chrono::steady_clock::now();
+            std::vector<float> l(BLOCK), r(BLOCK);
+            Engine::Params p;
+            p.surface = kCustomSurface;
+            eng.setParams(p);
+            for (;;) {
+                eng.render(l.data(), r.data(), BLOCK);
+                const auto s = builder.status();
+                if (!s.busy && s.ready && s.heights == h && s.outline == o && s.clamped == clamped && !s.preview && s.bowMapped) break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+            for (int i = 0; i < 4; ++i) eng.render(l.data(), r.data(), BLOCK);  // 渡された枠に切り替える
+            const auto s = builder.status();
+            std::printf("  ready %.1f s, targets %d %d %d, bowable %d %d %d, clamped %d\n",
+                        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), s.targets[0], s.targets[1],
+                        s.targets[2], int(s.bowable[0]), int(s.bowable[1]), int(s.bowable[2]), int(s.clamped));
+        };
+        auto ring = [](double r) {
+            CustomOutline o {};
+            for (int i = 0; i < 8; ++i) {
+                const double th = 2 * 3.14159265358979323846 * i / 8;
+                o[size_t(2 * i)] = std::cos(th) * r;
+                o[size_t(2 * i + 1)] = std::sin(th) * r;
+            }
+            return o;
+        };
+        const CustomHeights dome {0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0};
+        const CustomHeights flatH {};
+        struct Test { const char* name; CustomHeights h; CustomOutline o; bool clamped; };
+        const Test tests[] = {{"flat, clamped (never requested)", flatH, standardOutline(), true},
+                              {"dome, standard outline, clamped", dome, standardOutline(), true},
+                              {"dome, circle, clamped", dome, ring(1.0), true},
+                              {"dome, circle, back to free", dome, ring(1.0), false}};
+        int bad = 0;
+        CustomHeights prevH {};
+        CustomOutline prevO = standardOutline();
+        for (const auto& t : tests) {
+            std::printf("== %s\n", t.name);
+            builder.setClamped(t.clamped);
+            // 形が前と同じなら頼まない (縁の切り替えだけで計算し直させる。最初の平板は、まだ何も頼んでいない状態)
+            if (t.h != prevH || t.o != prevO) builder.request(t.h, t.o);
+            prevH = t.h;
+            prevO = t.o;
+            waitReady(t.h, t.o, t.clamped);
+            for (const auto& c : kCases) {
+                if (c.exciter == 0 && c.mallet != 0) continue;
+                for (float k : {0.f, 1.f})
+                    for (int note : {48, 72}) {
+                        Engine::Params p;
+                        p.surface = kCustomSurface;
+                        p.edge = t.clamped;
+                        p.shape = k;
+                        p.exciter = c.exciter;
+                        p.bowMode = c.mode;
+                        p.mallet = c.mallet;
+                        std::printf("  k=%.0f", k);
+                        bad += report(play(eng, p, note, 0.8f), c, note);
+                    }
+            }
+        }
+        std::printf("%d problems\n", bad);
+        return bad ? 1 : 0;
+    }
+
+    // full: MIDI の全域 (0〜127、6 ごと) を Shape 0・1 で
+    const bool full = mode == "full";
+    const int step = full ? 6 : mode.empty() ? 12 : std::max(1, std::atoi(mode.c_str()));
+    const int lo = full ? 0 : 36, hi = full ? 127 : 96;
+    int bad = 0;
+    for (int s = 0; s < 4; ++s)
+        for (float k : {0.f, 0.5f, 1.f}) {
+            if (full && k == 0.5f) continue;
+            std::printf("== clamped %s, Shape %.1f\n", surfaceKey(s), k);
+            for (const auto& c : kCases)
+                for (int note = lo; note <= hi; note = note == hi ? hi + 1 : std::min(hi, note + step)) {
+                    Engine::Params p;
+                    p.edge = 1;
+                    p.surface = s;
+                    p.shape = k;
+                    p.exciter = c.exciter;
+                    p.bowMode = c.mode;
+                    p.mallet = c.mallet;
+                    bad += report(play(eng, p, note, 0.8f), c, note);
+                }
+        }
+    std::printf("%d problems (NaN or more than 20 cents off)\n", bad);
+    return bad ? 1 : 0;
+}

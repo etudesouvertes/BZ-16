@@ -80,17 +80,24 @@ int main(int argc, char** argv)
     constexpr int SR = 48000, BLOCK = 128;
     fs::create_directories(outDir);
 
-    ShapeTable tab;
+    ShapeTable tab, tabC;
     tab.load(dir + "/tables", {"dome", "saddle", "gutter", "free"});
+    tabC.load(dir + "/tables_clamped", {"dome", "saddle", "gutter", "free"});
     Engine eng;
-    eng.init(tab);
+    eng.init(tab, &tabC);
     const auto map = readAll(dir + "/bowmap/bowmap.txt");
     eng.loadBowMap(std::string(map.begin(), map.end()));
+    const auto mapC = readAll(dir + "/bowmap/bowmap_clamped.txt");
+    eng.loadBowMap(std::string(mapC.begin(), mapC.end()), true);
     const auto json = readAll(dir + "/tables/tables.json");
     const auto flat = readAll(dir + "/tables/dome.bin");
     const auto mesh = readAll(dir + "/mesh/mesh.bin");
     CustomBuilder builder(eng, std::string(json.begin(), json.end()), flat.data(), flat.size(), mesh.data(), mesh.size(), 0);
     builder.setNeedBowMap(true);
+    const auto jsonC = readAll(dir + "/tables_clamped/tables.json");
+    const auto flatC = readAll(dir + "/tables_clamped/dome.bin");
+    const std::string jsonCs(jsonC.begin(), jsonC.end());
+    builder.setClampedData(jsonCs, flatC.data(), flatC.size());
 
     const std::vector<std::string> surfaces {"Dome", "Saddle", "Gutter", "Free", "Custom"};
     const std::vector<std::string> exciters {"Mallet", "Bow", "Feedback"};
@@ -118,6 +125,8 @@ int main(int argc, char** argv)
             const auto m = str(s, "material");
             for (int i = 0; i < kNumMaterials; ++i) if (m == kMaterials[i].name) p.material = i;
         }
+        if (has(s, "edge")) p.edge = str(s, "edge") == "Clamped" ? 1 : 0;
+        builder.setClamped(p.edge == 1);
         if (has(s, "mallet")) {
             const auto m = str(s, "mallet");
             for (int i = 0; i < kNumMallets; ++i) if (m == kMallets[i].name) p.mallet = i;
@@ -144,7 +153,7 @@ int main(int argc, char** argv)
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
             while (true) {
                 const auto st = builder.status();
-                if (!st.busy && st.ready && st.heights == h && st.outline == o) {
+                if (!st.busy && st.ready && st.heights == h && st.outline == o && st.clamped == (p.edge == 1)) {
                     for (int m = 0; m < 3; ++m) if (!st.bowable[m]) warn += std::string(warn.empty() ? "  may not sustain:" : "") + " " + modes[size_t(m)];
                     secs = st.seconds;
                     if (!isStandardOutline(o))
