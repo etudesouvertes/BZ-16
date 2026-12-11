@@ -4,10 +4,13 @@
 // 板は「狙ったモードが C4 (261.63Hz) になる」ように移調し、弓圧はその倍率に比例させる
 // (周波数・減衰を r 倍、弓圧を r 倍にすると、運動方程式は時間軸の伸縮だけの違いになるため)。
 // 使い方: bowmap <data ディレクトリ> <出力ファイル>
+// 環境変数 (縁を固定した板の地図など): BZ_TABLES=表のサブディレクトリ (既定 tables)、BZ_BOW=x,y (弓の位置)、
+// BZ_PICKUP=x,y (収音点)、BZ_TARGETS=調べるモードの数 (既定 11 = モード 1〜11。指定するとモード 0 から)
 #include "../../plugin/Source/Engine.h"
 #include "../src/BowSearch.h"
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <thread>
 #include <vector>
@@ -21,16 +24,23 @@ const double* const VB = kVB;
 const double RAMP[] = {0.1, 0.3};
 const double KS[] = {0.0, 0.25, 0.5, 0.75, 1.0};
 constexpr int NFB = kNFB, NVB = kNVB;
-const Place PLACE {Positions::bowX, Positions::bowY, Positions::pickupX, Positions::pickupY, Positions::strikeX, Positions::strikeY};
+Place PLACE {Positions::bowX, Positions::bowY, Positions::pickupX, Positions::pickupY, Positions::strikeX, Positions::strikeY};
+
+static void readPair(const char* env, double& x, double& y)
+{
+    if (const char* e = std::getenv(env)) sscanf_s(e, "%lf,%lf", &x, &y);
+}
 
 static Shape makeShape(const ShapeTable& tab, const std::string& axis, double k, int target, double& ratio, double noteRatio)
 {
     return bz16::bow::makeShape(tab, axis, k, target, PLACE, noteRatio, &ratio);
 }
 
+static double gTol = 0.0;  // BZ_TOL: 狙ったモードと周波数の差がこの割合以内のモードを同じ音とみなす (既定 0)
+
 static bool simulate(const Shape& s, int, int target, double Fb, double vb, double ramp, float& amp)
 {
-    return bz16::bow::simulate(s, target, Fb, vb, ramp, amp);
+    return bz16::bow::simulate(s, target, Fb, vb, ramp, amp, gTol);
 }
 
 int main(int argc, char** argv)
@@ -38,10 +48,19 @@ int main(int argc, char** argv)
     const std::string dir = argc > 1 ? argv[1] : "../data";
     const std::string outPath = argc > 2 ? argv[2] : "bowmap.txt";
     ShapeTable tab;
-    tab.load(dir + "/tables", {"dome", "saddle", "gutter", "free"});
+    const char* sub = std::getenv("BZ_TABLES");
+    tab.load(dir + "/" + (sub ? sub : "tables"), {"dome", "saddle", "gutter", "free"});
+    readPair("BZ_BOW", PLACE.bowX, PLACE.bowY);
+    readPair("BZ_PICKUP", PLACE.pickX, PLACE.pickY);
     const int nm = tab.nModes;
     const char* axes[] = {"dome", "saddle", "gutter", "free"};
-    const int TARGETS[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+    std::vector<int> TARGETS {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+    if (const char* e = std::getenv("BZ_TOL")) gTol = std::atof(e);
+    if (const char* e = std::getenv("BZ_ONLY")) TARGETS.assign(1, std::atoi(e));  // このモードだけ
+    else if (const char* e = std::getenv("BZ_TARGETS")) {
+        TARGETS.clear();
+        for (int t = 0; t < std::atoi(e); ++t) TARGETS.push_back(t);
+    }
 
     if (argc > 3 && std::string(argv[3]) == "verify") {
         // 地図の動作点が、移調 (弓圧は周波数に比例) しても使えるかを確かめる

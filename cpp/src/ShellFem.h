@@ -51,7 +51,8 @@ public:
         double lap[8] {};  // 計測用: まとめて解く方式の内訳 (解く、直交化、K Q、小さい固有値問題、ベクトル、仕上げ)
     };
 
-    void init(const ShellMesh& m)
+    // clamped = true なら縁を固定する (縁の上でたわみ・傾き・面内の変位を 0。剛体モードはなくなる)
+    void init(const ShellMesh& m, bool clamped = false)
     {
         mesh = &m;
         buildEdges();
@@ -62,8 +63,13 @@ public:
         elems.resize(size_t(mesh->nt));
         for (int e = 0; e < mesh->nt; ++e) setupElement(e);
         assembleConstant();
+        isClamped = clamped;
+        nRigid = clamped ? 0 : 6;
+        if (clamped) clampBoundary();
         locateProbes();
     }
+
+    bool clamped() const { return isClamped; }
 
     int dofs() const { return nDof; }
 
@@ -354,6 +360,8 @@ private:
     mutable Eigen::MatrixXd startQ;  // startBlock を M 直交化したもの (質量行列は形によらないので1回だけ作る)
     mutable int startModes = 0;
     mutable Modes flatRes;
+    bool isClamped = false;
+    int nRigid = 6, nFixed = 0;
     std::vector<int> probeTri;
     std::vector<std::array<double, 6>> probeW;  // 計算点での Morley 基底の値
 
@@ -540,6 +548,38 @@ private:
         Mm.resize(nDof, nDof); Mm.setFromTriplets(tm.begin(), tm.end());
     }
 
+    // 縁の固定: 縁の頂点 (w と u) と縁の辺 (Morley の法線微分と P2 の辺の u) の自由度に、対角の kPenalty 倍の
+    // ばねを足す (ペナルティ法)。行列の大きさと並びは自由端と同じままで、固定した自由度の動きは約 1/kPenalty に
+    // なる。その分の偽のモードは非常に高い周波数に行くので、求める範囲には出ない。
+    void clampBoundary()
+    {
+        constexpr double kPenalty = 1e9;
+        std::vector<int> useCount(size_t(nEdges), 0);
+        for (const auto& te : triEdges)
+            for (int k = 0; k < 3; ++k) ++useCount[size_t(te[size_t(k)])];
+        std::vector<char> fixScalar(size_t(nScalar), 0);  // 頂点 [0, nv)、辺 [nv, nv + nEdges)
+        for (int e = 0; e < nEdges; ++e)
+            if (useCount[size_t(e)] == 1) {
+                fixScalar[size_t(edges[size_t(e)][0])] = 1;
+                fixScalar[size_t(edges[size_t(e)][1])] = 1;
+                fixScalar[size_t(mesh->nv + e)] = 1;
+            }
+        std::vector<Eigen::Triplet<double>> tp;
+        nFixed = 0;
+        for (int i = 0; i < nScalar; ++i) {
+            if (!fixScalar[size_t(i)]) continue;
+            ++nFixed;
+            for (int d : {2 * i, 2 * i + 1, nU + i}) tp.emplace_back(d, d, kPenalty * K0.coeff(d, d));
+        }
+        SpMat P(nDof, nDof);
+        P.setFromTriplets(tp.begin(), tp.end());
+        K0 += P;
+    }
+
+public:
+    int fixedNodes() const { return nFixed; }  // 固定した節点 (頂点と辺の中点) の数 (確認用)
+
+private:
     void locateProbes()
     {
         probeTri.assign(size_t(mesh->ng), -1);
@@ -624,7 +664,7 @@ private:
     // 固有値 (昇順、剛体モードを含む) と固有ベクトルから、周波数と計算点での値を作る
     void finish(Modes& r, const std::vector<double>& lam, const Eigen::MatrixXd& vec, int nModes) const
     {
-        constexpr int kRigid = 6;
+        const int kRigid = nRigid;
         r.freqs.resize(size_t(nModes));
         r.values.assign(size_t(mesh->ng) * nModes, 0.0);
         for (int m = 0; m < nModes; ++m) {

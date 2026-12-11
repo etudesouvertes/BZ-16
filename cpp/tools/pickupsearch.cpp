@@ -5,10 +5,13 @@
 // マレット用: 最低モードが節にかからず左と同じ符号。左とのモード値の相関が小さい (広がる) ほど良い。
 //   足したときに大きく打ち消すモードの割合 (|L+R| < 0.5·max(|L|,|R|)) も表示する。
 // 使い方: pickupsearch <data ディレクトリ>
+// 環境変数 (縁を固定した板など): BZ_TABLES=表のサブディレクトリ、BZ_BOWMODES=a,b,c (Low・Mid・High)、
+// BZ_BOWL=x,y (弓・フィードバックの左)、BZ_MALLETL=x,y (マレットの左)
 #include "../../plugin/Source/Engine.h"
 #include "../src/OutlineMesh.h"
 
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -20,7 +23,13 @@ int main(int argc, char** argv)
     const std::string dir = argc > 1 ? argv[1] : "../data";
     const std::vector<std::string> axes {"dome", "saddle", "gutter", "free"};
     ShapeTable tab;
-    tab.load(dir + "/tables", axes);
+    const char* sub = std::getenv("BZ_TABLES");
+    tab.load(dir + "/" + (sub ? sub : "tables"), axes);
+    int bowModes[3] = {kBowModes[0], kBowModes[1], kBowModes[2]};
+    if (const char* e = std::getenv("BZ_BOWMODES")) sscanf_s(e, "%d,%d,%d", &bowModes[0], &bowModes[1], &bowModes[2]);
+    Vec2 bowL {Positions::bowPickupX, Positions::bowPickupY}, malletL {Positions::pickupX, Positions::pickupY};
+    if (const char* e = std::getenv("BZ_BOWL")) sscanf_s(e, "%lf,%lf", &bowL.x, &bowL.y);
+    if (const char* e = std::getenv("BZ_MALLETL")) sscanf_s(e, "%lf,%lf", &malletL.x, &malletL.y);
     const int S = tab.nSteps, M = tab.nModes, A = int(axes.size());
     const auto poly = outline::polygon(outline::standard());
 
@@ -58,7 +67,7 @@ int main(int argc, char** argv)
 
     // 弓・フィードバック用
     {
-        const Vec2 L {Positions::bowPickupX, Positions::bowPickupY};
+        const Vec2 L = bowL;
         const auto vl = valuesAt(L);
         struct R { size_t c; double minDb, range; };
         std::vector<R> res;
@@ -68,7 +77,7 @@ int main(int argc, char** argv)
             bool ok = true;
             for (int a = 0; a < A && ok; ++a)
                 for (int s = 0; s < S && ok; ++s)
-                    for (int T : kBowModes) {
+                    for (int T : bowModes) {
                         const float r = at(c, a, s, T), l = vl[size_t((a * S + s) * M + T)];
                         (void)l;  // 符号は問わない (ボイスごとに右の極性を狙ったモードに合わせる)
                         const double db = 20 * std::log10(std::abs(r) / rmsOf(a, s, T));
@@ -84,7 +93,7 @@ int main(int argc, char** argv)
         double mn = 1e9, mx = -1e9;
         for (int a = 0; a < A; ++a)
             for (int s = 0; s < S; ++s)
-                for (int T : kBowModes) {
+                for (int T : bowModes) {
                     const double db = 20 * std::log10(std::abs(vl[size_t((a * S + s) * M + T)]) / rmsOf(a, s, T));
                     mn = std::min(mn, db); mx = std::max(mx, db);
                 }
@@ -93,7 +102,7 @@ int main(int argc, char** argv)
 
     // マレット用
     {
-        const Vec2 L {Positions::pickupX, Positions::pickupY};
+        const Vec2 L = malletL;
         const auto vl = valuesAt(L);
         struct R { size_t c; double corr, cancel, low; };
         std::vector<R> res;

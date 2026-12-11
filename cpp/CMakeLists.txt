@@ -66,10 +66,10 @@ endif()
 add_executable(pickupsearch tools/pickupsearch.cpp)
 target_include_directories(pickupsearch PRIVATE ${BZ16_EXTERNAL}/CDT/CDT/include)
 
-# ���t���̑��� (�z�C�[���E�A�t�^�[�^�b�`) �̊m�F
+# 演奏中の操作 (ホイール・アフタータッチ) の確認
 add_executable(exprcheck tools/exprcheck.cpp)
 
-# �ό`�ʂ̎����� (�G���x���[�v�ELFO) �̊m�F
+# 変形量の自動化 (エンベロープ・LFO) の確認
 add_executable(modcheck tools/modcheck.cpp)
 add_executable(fbcheck tools/fbcheck.cpp)
 
@@ -81,3 +81,23 @@ add_executable(poscheck tools/poscheck.cpp)
 
 # MIDI の全域 (ノート 0〜127) で鳴らしたときの確認
 add_executable(rangecheck tools/rangecheck.cpp)
+
+# 縁を固定した板の確認 (B-1)
+add_executable(clampcheck tools/clampcheck.cpp)
+target_include_directories(clampcheck PRIVATE ${BZ16_EXTERNAL}/eigen ${BZ16_EXTERNAL}/spectra/include ${BZ16_EXTERNAL}/CDT/CDT/include)
+target_compile_definitions(clampcheck PRIVATE EIGEN_MPL2_ONLY)
+if (MSVC)
+    target_compile_options(clampcheck PRIVATE /bigobj)
+endif()
+
+# 縁を固定した板の形状テーブル (B-2)
+add_executable(clamptables tools/clamptables.cpp)
+target_include_directories(clamptables PRIVATE ${BZ16_EXTERNAL}/eigen ${BZ16_EXTERNAL}/spectra/include)
+target_compile_definitions(clamptables PRIVATE EIGEN_MPL2_ONLY)
+if (MSVC)
+    target_compile_options(clamptables PRIVATE /bigobj)
+endif()
+
+# 縁を固定した板の弓の位置の候補 (B-3)
+add_executable(clampsearch tools/clampsearch.cpp)
+target_include_directories(clampsearch PRIVATE ${BZ16_EXTERNAL}/CDT/CDT/include)
