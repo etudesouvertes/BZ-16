@@ -48,7 +48,7 @@ BZ-16 computes these modes from the shape of the plate with the finite element m
 
 ### Shape (Surface and Shape)
 
-- **Surface** selects the kind of curved surface: Dome, Saddle, Gutter, Free (an irregular surface) or Custom (your own shape).
+- **Surface** selects the kind of curved surface: Dome, Saddle, Gutter, Free (an irregular surface), Custom (your own shape) or Drumhead (a stretched membrane, see below).
 - **Shape** is the amount of bending, from a flat plate (0) to the selected surface (1). At Shape 1 the surface rises 15 mm from its lowest to its highest point.
 
 When the plate bends, only the modes that stretch the plate rise sharply in pitch; the others barely change. So turning Shape reshuffles the order of the partials. Shape also acts on notes that are already sounding.
@@ -64,6 +64,16 @@ A clamped plate rises a lot in pitch when it bends. At Shape 1 its lowest mode g
 - Moving Shape while a note sounds moves its pitch a lot (more than an octave and a half on Dome). This is how the plate behaves.
 - Edge is fixed when you play a note. With Custom, switching Edge recomputes the drawn shape (a few seconds to about 10 seconds; until then it plays with the previous edge).
 
+### Drumhead
+
+The **Drumhead** surface is a flat plate with a clamped edge under tension. Like a drum skin, the more you stretch it, the more it sounds like a membrane.
+
+- **Shape** is the tension, not the amount of bending. 0 is the flat clamped plate (the same sound as a flat plate with Edge set to Clamped) and 1 is almost a membrane. In between, the overtones move gradually from the plate's to the membrane's.
+- Turning Shape does not change the pitch: the lowest mode stays at the pitch of the key and only the overtones change. A real drum goes up in pitch when tightened, but here that would move the note by several octaves as Shape changes.
+- The edge is always clamped. While Drumhead is selected, Edge has no effect (it is greyed out).
+- Only the standard outline (the rounded square) is available; drawn outlines cannot be used.
+- Air and the drum shell are not simulated, so it sounds more metallic than a real drum.
+
 ### Excitation (Exciter)
 
 - **Mallet:** strikes the plate once. It keeps ringing after you release the key until it dies away.
@@ -78,14 +88,14 @@ The picture on the left shows the current shape seen from above, coloured by hei
 
 - The colour range is fixed at a 15 mm rise. At Shape 0 the plate is a single flat colour; as Shape goes up, the colour differences and contour lines (every 1.5 mm) increase.
 - The mod wheel is included in the picture. The envelope and LFO from the Modulation page are not, because they differ from note to note.
-- The surface name and the amount of bending are shown below the picture. With Edge set to Clamped, "Clamped" is added and the edge is drawn as a thick frame.
+- The surface name and the amount of bending are shown below the picture. With Edge set to Clamped, "Clamped" is added and the edge is drawn as a thick frame. Drumhead shows a flat plate with the frame, and "(tension)" after the amount.
 
 **Options**
 
 | Name | What it does |
 |---|---|
-| Surface | Kind of surface (Dome / Saddle / Gutter / Free / Custom). Set when a note starts; sounding notes keep their surface |
-| Edge | The plate edge (Free / Clamped, chapter 3). Fixed when you play a note. With Clamped, the picture on the left shows the edge as a frame |
+| Surface | Kind of surface (Dome / Saddle / Gutter / Free / Custom / Drumhead). Set when a note starts; sounding notes keep their surface |
+| Edge | The plate edge (Free / Clamped, chapter 3). Fixed when you play a note. With Clamped, the picture on the left shows the edge as a frame. No effect with Drumhead (always clamped) |
 | Exciter | How the plate is played (Mallet / Bow / Feedback). Set when a note starts |
 | Bow mode | Mode played by the bow and feedback (Low / Mid / High). Set when a note starts |
 | Mallet | Kind of mallet (Classic / Felt / Rubber / Wood / Metal). Set when a note starts |
@@ -95,7 +105,7 @@ The picture on the left shows the current shape seen from above, coloured by hei
 
 | Name | What it does |
 |---|---|
-| Shape | Amount of bending, from a flat plate (0) to the surface (1). Also acts on sounding notes |
+| Shape | Amount of bending, from a flat plate (0) to the surface (1). The tension with Drumhead. Also acts on sounding notes |
 | Hardness | Mallet hardness. Harder means a shorter contact and a brighter sound |
 | Pressure | Bow pressure, or feedback strength (×0.7 to ×1.4) |
 | Speed | Bow speed (×0.7 to ×1.4) |
@@ -190,8 +200,8 @@ Drag the markers on the plate, or use the knobs on the right (X and Y, in cm). D
 - Points not used by the current exciter are drawn faintly.
 - **Pickup:** Auto uses the default pickups (different points for the mallet and the bow). Manual uses the L and R points. Moving L or R while in Auto switches to Manual.
 - When Custom has a different outline, the points follow the outline.
-- With Edge set to Clamped, the edge hardly moves, so a strike point or a (Manual) pickup near the edge gives a quieter sound (on a free plate it is the opposite: the edge moves the most). A warning appears on the right when a point is close to the clamped edge: "quieter" below about −9 dB of the default point, "almost no sound" below about −18 dB.
-- With Edge set to Clamped, the edge is drawn as a thick frame. On a clamped plate no single bow position can play Low, Mid and High, so while B stays at its starting position, each Bow mode uses its own point that bows well (the picture shows that point). Once you move B, every Bow mode uses that point. The Auto pickups also switch to points chosen for the clamped plate.
+- With Edge set to Clamped, and with Drumhead, the edge hardly moves, so a strike point or a (Manual) pickup near the edge gives a quieter sound (on a free plate it is the opposite: the edge moves the most). A warning appears on the right when a point is close to the clamped edge: "quieter" below about −9 dB of the default point, "almost no sound" below about −18 dB.
+- With Edge set to Clamped, the edge is drawn as a thick frame. On a clamped plate no single bow position can play Low, Mid and High, so while B stays at its starting position, each Bow mode uses its own point that bows well (the picture shows that point). Once you move B, every Bow mode uses that point. The Auto pickups also switch to points chosen for the clamped plate. Drumhead works the same way.
 
 **Warnings**
 
@@ -288,7 +298,7 @@ On a flat plate (Shape 0), every surface plays at the intended pitch over the fu
 | Gutter | Mid: B8 (note 119), High: G#6 (note 92) |
 | Free | None |
 
-With Edge set to Clamped, the bow and feedback keep sounding in the high range as well (checked on all surfaces at Shape 0 and 1).
+With Edge set to Clamped, the bow and feedback keep sounding in the high range as well (checked on all surfaces at Shape 0 and 1). Drumhead also kept sounding at Shape 0, 0.5 and 1 over notes 36–96.
 
 ## 12. Performance
 
