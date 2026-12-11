@@ -110,6 +110,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
 {
     using namespace juce;
     AudioProcessorValueTreeState::ParameterLayout l;
+    // 表示の書き方 (つまみの数値と DAW で共通)。入力は数字だけでも受け付ける
+    auto parse = [](const String& t) { return t.retainCharacters("0123456789.-").getFloatValue(); };
+    auto plain = AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) { return String(v, 2); })
+                                                .withValueFromStringFunction(parse);
+    auto times = AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
+                                                    return String(CharPointer_UTF8("×")) + String(v, 2); })
+                                                .withValueFromStringFunction(parse);
+    auto db = AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
+                                                 return (v > 0.f ? "+" : "") + String(v, 1) + " dB"; })
+                                             .withValueFromStringFunction(parse);
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"surface", 1}, "Surface",
                                                  StringArray {"Dome", "Saddle", "Gutter", "Free", "Custom"}, 0));
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"exciter", 1}, "Exciter",
@@ -117,35 +127,35 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"bowmode", 1}, "Bow mode",
                                                  StringArray {"Low", "Mid", "High"}, 0));
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"pressure", 1}, "Pressure",
-                                                NormalisableRange<float>(0.7f, 1.4f, 0.f, 0.6f), 1.f));
+                                                NormalisableRange<float>(0.7f, 1.4f, 0.f, 0.6f), 1.f, times));
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"speed", 1}, "Speed",
-                                                NormalisableRange<float>(0.7f, 1.4f, 0.f, 0.6f), 1.f));
-    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"shape", 1}, "Shape", NormalisableRange<float>(0.f, 1.f), 0.f));
+                                                NormalisableRange<float>(0.7f, 1.4f, 0.f, 0.6f), 1.f, times));
+    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"shape", 1}, "Shape", NormalisableRange<float>(0.f, 1.f), 0.f, plain));
     {
         StringArray ms;
         for (const auto& m : bz16::kMallets) ms.add(m.name);
         l.add(std::make_unique<AudioParameterChoice>(ParameterID {"mallet", 1}, "Mallet", ms, 0));
     }
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"hardness", 1}, "Mallet hardness",
-                                                NormalisableRange<float>(0.f, 1.f), 0.5f));
+                                                NormalisableRange<float>(0.f, 1.f), 0.5f, plain));
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"decay", 1}, "Decay",
-                                                NormalisableRange<float>(0.25f, 4.f, 0.f, 0.5f), 1.f));
+                                                NormalisableRange<float>(0.25f, 4.f, 0.f, 0.5f), 1.f, times));
     {
         StringArray mats;
         for (const auto& m : bz16::kMaterials) mats.add(m.name);
         l.add(std::make_unique<AudioParameterChoice>(ParameterID {"material", 1}, "Material", mats, 0));
     }
     // 0 = 左右同じ (モノラル)、1 = 左右の収音点をそのまま
-    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"width", 1}, "Width", NormalisableRange<float>(0.f, 1.f), 0.7f));
+    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"width", 1}, "Width", NormalisableRange<float>(0.f, 1.f), 0.7f, plain));
     // 変形量の自動化 (ボイスごと、打鍵で始まる)。既定は効かない値
-    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"envamount", 1}, "Shape env amount", NormalisableRange<float>(-1.f, 1.f), 0.f));
+    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"envamount", 1}, "Shape env amount", NormalisableRange<float>(-1.f, 1.f), 0.f, plain));
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"envattack", 1}, "Shape env attack",
                                                 NormalisableRange<float>(0.f, 2.f, 0.f, 0.4f), 0.f));
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"envdecay", 1}, "Shape env decay",
                                                 NormalisableRange<float>(0.05f, bz16::Engine::kEnvHold, 0.f, 0.35f), 1.f));
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"lforate", 1}, "Shape LFO rate",
                                                 NormalisableRange<float>(0.05f, 10.f, 0.f, 0.3f), 1.f));
-    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"lfodepth", 1}, "Shape LFO depth", NormalisableRange<float>(0.f, 0.5f), 0.f));
+    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"lfodepth", 1}, "Shape LFO depth", NormalisableRange<float>(0.f, 0.5f), 0.f, plain));
     // 打点・弓・収音点の位置 (cm、今の輪郭の上の座標。ほかの輪郭では輪郭に合わせて写す)
     {
         auto pos = [&](const char* id, const char* name, double def) {
@@ -163,7 +173,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
         pos("pickupry", "Pickup R Y", P::pickupRY);
     }
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"volume", 1}, "Volume",
-                                                NormalisableRange<float>(-36.f, 6.f), -6.f));
+                                                NormalisableRange<float>(-36.f, 6.f), -6.f, db));
     return l;
 }
 
