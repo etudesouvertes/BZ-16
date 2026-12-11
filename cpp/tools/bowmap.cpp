@@ -49,11 +49,13 @@ int main(int argc, char** argv)
     const std::string outPath = argc > 2 ? argv[2] : "bowmap.txt";
     ShapeTable tab;
     const char* sub = std::getenv("BZ_TABLES");
-    tab.load(dir + "/" + (sub ? sub : "tables"), {"dome", "saddle", "gutter", "free"});
+    const std::vector<std::string> axisNames = bow::axesFromEnv();  // BZ_AXES (既定は 4 曲面)
+    tab.load(dir + "/" + (sub ? sub : "tables"), axisNames);
     readPair("BZ_BOW", PLACE.bowX, PLACE.bowY);
     readPair("BZ_PICKUP", PLACE.pickX, PLACE.pickY);
     const int nm = tab.nModes;
-    const char* axes[] = {"dome", "saddle", "gutter", "free"};
+    std::vector<const char*> axes;
+    for (const auto& n : axisNames) axes.push_back(n.c_str());
     std::vector<int> TARGETS {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
     if (const char* e = std::getenv("BZ_TOL")) gTol = std::atof(e);
     if (const char* e = std::getenv("BZ_ONLY")) TARGETS.assign(1, std::atoi(e));  // このモードだけ
@@ -88,7 +90,7 @@ int main(int argc, char** argv)
 
     struct Job { int axis, ki, target; };
     std::vector<Job> jobs;
-    for (int a = 0; a < 4; ++a)
+    for (int a = 0; a < int(axes.size()); ++a)
         for (int ki = 0; ki < 5; ++ki) {
             if (ki == 0 && a > 0) continue;  // k=0 (平板) は全軸で同じ
             for (int T : TARGETS) jobs.push_back({a, ki, T});

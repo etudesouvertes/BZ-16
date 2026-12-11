@@ -9,6 +9,7 @@
 // BZ_BOWL=x,y (弓・フィードバックの左)、BZ_MALLETL=x,y (マレットの左)
 #include "../../plugin/Source/Engine.h"
 #include "../src/OutlineMesh.h"
+#include "../src/BowSearch.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -21,7 +22,7 @@ using namespace bz16;
 int main(int argc, char** argv)
 {
     const std::string dir = argc > 1 ? argv[1] : "../data";
-    const std::vector<std::string> axes {"dome", "saddle", "gutter", "free"};
+    const std::vector<std::string> axes = bow::axesFromEnv();  // BZ_AXES (既定は 4 曲面)
     ShapeTable tab;
     const char* sub = std::getenv("BZ_TABLES");
     tab.load(dir + "/" + (sub ? sub : "tables"), axes);

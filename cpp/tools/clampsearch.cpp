@@ -21,7 +21,7 @@ int main(int argc, char** argv)
 {
     const std::string dir = argc > 1 ? argv[1] : "../data";
     const std::string sub = argc > 2 ? argv[2] : "tables_clamped";
-    const std::vector<std::string> axes {"dome", "saddle", "gutter", "free"};
+    const std::vector<std::string> axes = bow::axesFromEnv();  // BZ_AXES (既定は 4 曲面)
     ShapeTable tab;
     tab.load(dir + "/" + sub, axes);
     const int S = tab.nSteps, M = tab.nModes, A = int(axes.size());
@@ -62,7 +62,7 @@ int main(int argc, char** argv)
             full[c].fill(0); minr[c].fill(9);
             for (int a = 0; a < A; ++a) {
                 std::vector<double> ks {0.25, 0.5, 0.75, 1.0};
-                if (a == 0) ks.insert(ks.begin(), 0.0);
+                if (a == 0) ks.insert(ks.begin(), 0.0);  // 平板は全軸で同じなので最初の軸だけ
                 const auto r = bow::quickMap(tab, axes[size_t(a)], targets, pl, threads, 0.01, nullptr, nullptr, ks);
                 for (int t = 0; t < NM; ++t)
                     for (const auto& pt : r[size_t(t)]) {

@@ -9,11 +9,26 @@
 #include <atomic>
 #include <iterator>
 #include <cmath>
+#include <cstdlib>
 #include <string>
 #include <thread>
 #include <vector>
 
 namespace bz16::bow {
+
+// 調べる軸 (ツール用)。環境変数 BZ_AXES=名前,名前,... (ドラムヘッドなら drum)。既定は 4 曲面
+inline std::vector<std::string> axesFromEnv()
+{
+    const char* e = std::getenv("BZ_AXES");
+    if (!e || !*e) return {"dome", "saddle", "gutter", "free"};
+    std::vector<std::string> r;
+    std::string cur;
+    for (const char* q = e;; ++q) {
+        if (*q == ',' || *q == 0) { if (!cur.empty()) r.push_back(cur); cur.clear(); if (!*q) break; }
+        else cur += *q;
+    }
+    return r;
+}
 
 constexpr double kSR = 88200.0;
 constexpr double kDur = 2.5;
