@@ -1,8 +1,9 @@
 #include "PluginEditor.h"
 
 namespace {
-constexpr int kWidth = 1200, kFullHeight = 540;
-constexpr int kKeysH = 26 + 6 + 134 + 6;  // 鍵盤の行・鍵盤・その上の隙間 (Mini Keyboard を隠すと、この分だけ窓が低くなる)
+constexpr int kWidth = 1200, kFullHeight = 470;
+constexpr int kKeyboardH = 64;  // 鍵盤の高さ (AD-6 と同じ)
+constexpr int kKeysH = 26 + 6 + kKeyboardH + 6;  // 鍵盤の行・鍵盤・その上の隙間 (Mini Keyboard を隠すと、この分だけ窓が低くなる)
 constexpr int kMiniScopeH = 120 + 6;     // Mini Scope の帯とその下の隙間 (出すと、この分だけ窓が高くなる)
 constexpr int kNumWhiteKeys = 75;         // MIDI の全域 (0〜127) の白鍵の数
 
@@ -392,7 +393,7 @@ void BZ16Editor::resized()
     if (!proc.miniKeyboardShown.load()) {
         keyboard.setBounds(0, getHeight() + 10, r.getWidth(), 1);  // 窓の外 (見えないが、キー入力は受ける)
     } else {
-        auto bottom = r.removeFromBottom(26 + 6 + 134);
+        auto bottom = r.removeFromBottom(26 + 6 + kKeyboardH);
         r.removeFromBottom(6);
         auto row = bottom.removeFromTop(26);
         octDown.setBounds(row.removeFromLeft(60));
