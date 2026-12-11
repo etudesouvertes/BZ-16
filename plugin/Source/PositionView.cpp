@@ -112,7 +112,7 @@ void PositionView::setParam(const char* id, float v)
 
 bool PositionView::manual() const { return param("pickup") > 0.5f; }
 bool PositionView::mallet() const { return int(param("exciter")) == int(bz16::Exciter::Mallet); }
-bool PositionView::clamped() const { return param("edge") > 0.5f; }
+bool PositionView::clamped() const { return param("edge") > 0.5f || int(param("surface")) == bz16::kDrumSurface; }
 
 bz16::Vec2 PositionView::paramPos(int pt) const
 {
@@ -290,7 +290,8 @@ void PositionView::paint(juce::Graphics& g)
     g.setColour(juce::Colours::white.withAlpha(0.5f));
     g.setFont(juce::FontOptions(11.f));
     juce::String outlineName = standard ? Lang::tr("角の丸い正方形", "Rounded square") : Lang::tr("描いた輪郭", "Custom outline");
-    if (clamped()) outlineName << Lang::tr("・縁を固定", ", clamped edge");
+    if (int(param("surface")) == bz16::kDrumSurface) outlineName << Lang::tr("・ドラムヘッド", ", drumhead");
+    else if (clamped()) outlineName << Lang::tr("・縁を固定", ", clamped edge");
     g.drawText(outlineName + (man ? juce::String() : Lang::tr("   （収音点: Auto）", "   (pickups: Auto)")), plateArea.toNearestInt().removeFromBottom(14).translated(0, 16),
                juce::Justification::centred);
 }

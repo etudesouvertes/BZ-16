@@ -175,6 +175,8 @@ void BZ16Editor::applyLanguage()
     shapeTab.setTooltip(tr("描いた形（高さと輪郭）の編集", "Draw the custom shape (height and outline)"));
     modTab.setTooltip(tr("音ごとの形の変化（エンベロープと LFO）", "Shape modulation per note (envelope and LFO)"));
     positionTab.setTooltip(tr("打点・弓・収音点の位置", "Strike, bow and pickup positions"));
+    choices[0].box.setTooltip(tr("板の形。Dome・Saddle・Gutter・Free: Shape で曲げる。Custom: 描いた形。Drumhead: 縁を固定した平らな膜で、Shape は張力（0 で固定した板、1 で膜）",
+                                 "Plate shape. Dome, Saddle, Gutter, Free: Shape bends the plate. Custom: the drawn shape. Drumhead: a flat membrane with a clamped edge; Shape is the tension (0: clamped plate, 1: membrane)"));
     choices[1].box.setTooltip(tr("板の縁。Free: 縁が自由に動く。Clamped: 縁を枠に固定（曲げると音程が大きく上がる。描いた形は計算し直す）",
                                  "Plate edge. Free: the edge moves freely. Clamped: the edge is fixed to a frame (bending raises the pitch a lot; the custom shape is recomputed)"));
     modTitle.setText(tr("Shape modulation（音ごと）: 打鍵ごとに、エンベロープと LFO で板が曲がります。Shape とモジュレーションホイールの分に足されます",
@@ -277,6 +279,13 @@ void BZ16Editor::timerCallback()
     {
         const auto t = sustainNotice.poll(proc);
         if (sustainLabel.getText() != t) sustainLabel.setText(t, juce::dontSendNotification);
+    }
+    {  // ドラムヘッドは縁が常に固定なので Edge は効かない
+        const bool drum = int(proc.apvts.getRawParameterValue("surface")->load()) == bz16::kDrumSurface;
+        if (choices[1].box.isEnabled() == drum) {
+            choices[1].box.setEnabled(!drum);
+            choices[1].label.setEnabled(!drum);
+        }
     }
     if (proc.miniKeyboardShown.load() != miniKeyboardButton.getToggleState())  // プロジェクトを読み込んだとき
         setMiniKeyboardShown(proc.miniKeyboardShown.load());

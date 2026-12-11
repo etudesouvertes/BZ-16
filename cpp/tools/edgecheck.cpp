@@ -7,6 +7,8 @@
 //   edgecheck <data> full   : 同じものを MIDI の全域 (ノート 0〜127) で、Shape 0・1
 //   edgecheck <data> custom : 描いた形を縁を固定した板として計算させ (今の輪郭・円)、同じように鳴らす。
 //                             途中で Edge を Free に戻して、計算し直されることも確かめる
+//   edgecheck <data> drum   : ドラムヘッド (Surface = Drumhead)。縁を固定した平板との RMS の差 (Shape 0・0.5・1、C4・強さ 0.6、
+//                             全励振) と、Shape 0・0.5・1 × 励振 × ノート 36〜96 (12 ごと) の音程・知らせ・NaN
 #include "../../plugin/Source/CustomShape.h"
 
 #include <chrono>
@@ -137,13 +139,61 @@ int main(int argc, char** argv)
     const std::string mode = argc > 2 ? argv[2] : "";
     ShapeTable tab, tabC;
     tab.load(dir + "/tables", {"dome", "saddle", "gutter", "free"});
-    tabC.load(dir + "/tables_clamped", {"dome", "saddle", "gutter", "free"});
+    tabC.load(dir + "/tables_clamped", {"dome", "saddle", "gutter", "free", "drum"});
     Engine eng;
     eng.init(tab, &tabC);
     const auto map = readAll(dir + "/bowmap/bowmap.txt");
     eng.loadBowMap(std::string(map.begin(), map.end()));
     const auto mapC = readAll(dir + "/bowmap/bowmap_clamped.txt");
     eng.loadBowMap(std::string(mapC.begin(), mapC.end()), true);
+    const auto mapD = readAll(dir + "/bowmap/bowmap_drum.txt");
+    eng.loadBowMap(std::string(mapD.begin(), mapD.end()), true);
+
+    if (mode == "drum") {
+        const Case all[] = {{"Classic", 0, 0, 0}, {"Felt", 0, 0, 1}, {"Rubber", 0, 0, 2}, {"Wood", 0, 0, 3}, {"Metal", 0, 0, 4},
+                            {"Bow Low", 1, 0, 0}, {"Bow Mid", 1, 1, 0}, {"Bow High", 1, 2, 0},
+                            {"FB Low", 2, 0, 0}, {"FB Mid", 2, 1, 0}, {"FB High", 2, 2, 0}};
+        std::printf("drum - clamped flat (dB, L)   Shape 0   0.5     1   | R-L clamped, drum 0.5\n");
+        for (const auto& c : all) {
+            auto level = [&](int surface, float k, double* rl) {
+                Engine::Params p;
+                p.edge = 1;
+                p.surface = surface;
+                p.shape = k;
+                p.exciter = c.exciter;
+                p.bowMode = c.mode;
+                p.mallet = c.mallet;
+                const auto t = play(eng, p, 60, 0.6f);
+                const double a = c.exciter == 0 ? 0.1 : 1.2, b = c.exciter == 0 ? 0.4 : 1.7;
+                const double L = rmsDb(t.l, a, b);
+                if (rl) *rl = rmsDb(t.r, a, b) - L;
+                return L;
+            };
+            double rlC = 0, rlD = 0;
+            const double ref = level(0, 0.f, &rlC);
+            std::printf("%-9s                    ", c.name);
+            for (float k : {0.f, 0.5f, 1.f}) std::printf(" %+6.1f", level(kDrumSurface, k, k == 0.5f ? &rlD : nullptr) - ref);
+            std::printf("   | %+5.1f %+5.1f\n", rlC, rlD);
+        }
+        int bad = 0, warns = 0;
+        for (float k : {0.f, 0.5f, 1.f}) {
+            std::printf("== drum, Shape %.1f\n", k);
+            for (const auto& c : kCases)
+                for (int note = 36; note <= 96; note += 12) {
+                    Engine::Params p;
+                    p.surface = kDrumSurface;
+                    p.shape = k;
+                    p.exciter = c.exciter;
+                    p.bowMode = c.mode;
+                    p.mallet = c.mallet;
+                    const auto t = play(eng, p, note, 0.6f);
+                    bad += report(t, c, note);
+                    warns += t.warned;
+                }
+        }
+        std::printf("音程のずれ・NaN %d、持続しなかった知らせ %d\n", bad, warns);
+        return 0;
+    }
 
     if (mode == "gain") {
         std::printf("case      | free L / R (dB) | clamped L / R (dB) | clamped-free L, (R-L) free, (R-L) clamped\n");

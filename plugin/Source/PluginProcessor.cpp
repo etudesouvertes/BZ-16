@@ -32,11 +32,17 @@ BZ16Processor::BZ16Processor()
         const char* bin = TablesClampedData::getNamedResource(kAxisResources[s], size);
         tableC.addAxis(bz16::surfaceKey(s), bin, size_t(size));
     }
+    {  // ドラムヘッド (張力の軸)
+        const char* bin = TablesClampedData::getNamedResource("drum_bin", size);
+        tableC.addAxis(bz16::surfaceKey(4), bin, size_t(size));
+    }
     engine.init(table, &tableC);
     const char* map = TablesData::getNamedResource("bowmap_txt", size);
     engine.loadBowMap(std::string(map, size_t(size)));
     const char* mapC = TablesClampedData::getNamedResource("bowmap_clamped_txt", size);
     engine.loadBowMap(std::string(mapC, size_t(size)), true);
+    const char* mapD = TablesClampedData::getNamedResource("bowmap_drum_txt", size);
+    engine.loadBowMap(std::string(mapD, size_t(size)), true);
 
     int flatSize = 0, meshSize = 0;
     const char* flat = TablesData::getNamedResource("dome_bin", flatSize);
@@ -135,7 +141,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
                                                  return (v > 0.f ? "+" : "") + String(v, 1) + " dB"; })
                                              .withValueFromStringFunction(parse);
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"surface", 1}, "Surface",
-                                                 StringArray {"Dome", "Saddle", "Gutter", "Free", "Custom"}, 0));
+                                                 StringArray {"Dome", "Saddle", "Gutter", "Free", "Custom", "Drumhead"}, 0));
     // 板の縁 (発音時に決まる)。Free: 全周自由端 (以前の板)、Clamped: 全周固定
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"edge", 1}, "Edge", StringArray {"Free", "Clamped"}, 0));
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"exciter", 1}, "Exciter",

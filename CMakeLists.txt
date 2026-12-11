@@ -38,7 +38,8 @@ juce_add_binary_data(BZ16Tables
         data/bowmap/bowmap.txt
         data/mesh/mesh.bin)
 target_link_libraries(BZ16 PUBLIC BZ16Tables)
-# 縁を固定した板の表（cpp/tools/clamptables）と弓の地図。ファイル名が同じなので別の名前空間にする
+# 縁を固定した板の表（cpp/tools/clamptables）と弓の地図。ファイル名が同じなので別の名前空間にする。
+# ドラムヘッドの表（cpp/tools/drumtables）と弓の地図もここに入れる
 juce_add_binary_data(BZ16TablesClamped
     HEADER_NAME TablesClampedData.h
     NAMESPACE TablesClampedData
@@ -48,7 +49,9 @@ juce_add_binary_data(BZ16TablesClamped
         data/tables_clamped/saddle.bin
         data/tables_clamped/gutter.bin
         data/tables_clamped/free.bin
-        data/bowmap/bowmap_clamped.txt)
+        data/tables_clamped/drum.bin
+        data/bowmap/bowmap_clamped.txt
+        data/bowmap/bowmap_drum.txt)
 target_link_libraries(BZ16 PUBLIC BZ16TablesClamped)
 
 # 工場出荷のプリセット (python/make_factory_presets.py が作る presets/factory/NN Name.json)

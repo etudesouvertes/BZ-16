@@ -7,7 +7,7 @@
 
 namespace {
 constexpr int kRes = 400;  // 図の解像度 (長い辺の画素数)
-const char* kSurfaceNames[] = {"Dome", "Saddle", "Gutter", "Free", "Custom"};
+const char* kSurfaceNames[] = {"Dome", "Saddle", "Gutter", "Free", "Custom", "Drumhead"};
 }
 
 SurfacePreview::SurfacePreview(BZ16Processor& p) : proc(p)
@@ -24,11 +24,12 @@ void SurfacePreview::timerCallback()
     if (!isShowing()) return;
     const int s = int(proc.apvts.getRawParameterValue("surface")->load());
     const bool custom = s == bz16::kCustomSurface;
-    const auto h = custom ? proc.getCustomHeights() : bz16::kHeightPatterns[juce::jlimit(0, 3, s) + 1].h;
+    // ドラムヘッドは平らな板 (Shape は張力で、形は変わらない)
+    const auto h = custom ? proc.getCustomHeights() : s == bz16::kDrumSurface ? bz16::kHeightPatterns[0].h : bz16::kHeightPatterns[juce::jlimit(0, 3, s) + 1].h;
     const auto o = custom ? proc.getCustomOutline() : bz16::standardOutline();
     const float shape = proc.apvts.getRawParameterValue("shape")->load(), wheel = proc.wheel.load();
     const float k = juce::jlimit(0.f, 1.f, shape + wheel * (1.f - shape));  // 音源と同じ (Shape + ホイール×(1 − Shape))
-    const bool cl = proc.apvts.getRawParameterValue("edge")->load() > 0.5f;
+    const bool cl = proc.apvts.getRawParameterValue("edge")->load() > 0.5f || s == bz16::kDrumSurface;
     if (cl != clamped) { clamped = cl; repaint(); }
     if (s != surface || h != heights || o != outline) {
         surface = s; heights = h; outline = o; amount = k;
@@ -131,10 +132,11 @@ void SurfacePreview::paint(juce::Graphics& g)
                          juce::AffineTransform::scale(plateArea.getWidth() / float(W), plateArea.getHeight() / float(H)).translated(plateArea.getX(), plateArea.getY()));
         }
     }
-    juce::String name = kSurfaceNames[juce::jlimit(0, 4, surface)];
+    juce::String name = kSurfaceNames[juce::jlimit(0, 5, surface)];
     if (surface == bz16::kCustomSurface && bz16::isFlatHeights(heights)) name << Lang::tr("（平ら）", " (flat)");
     name << "  -  Shape " << juce::String(std::max(0.f, amount), 2);
-    if (clamped) name << "  -  Clamped";
+    if (surface == bz16::kDrumSurface) name << Lang::tr("（張力）", " (tension)");
+    else if (clamped) name << "  -  Clamped";
     g.setColour(juce::Colours::white.withAlpha(0.7f));
     g.setFont(juce::FontOptions(13.f));
     g.drawText(name, getLocalBounds().removeFromBottom(20), juce::Justification::centred);

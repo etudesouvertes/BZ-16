@@ -82,13 +82,15 @@ int main(int argc, char** argv)
 
     ShapeTable tab, tabC;
     tab.load(dir + "/tables", {"dome", "saddle", "gutter", "free"});
-    tabC.load(dir + "/tables_clamped", {"dome", "saddle", "gutter", "free"});
+    tabC.load(dir + "/tables_clamped", {"dome", "saddle", "gutter", "free", "drum"});
     Engine eng;
     eng.init(tab, &tabC);
     const auto map = readAll(dir + "/bowmap/bowmap.txt");
     eng.loadBowMap(std::string(map.begin(), map.end()));
     const auto mapC = readAll(dir + "/bowmap/bowmap_clamped.txt");
     eng.loadBowMap(std::string(mapC.begin(), mapC.end()), true);
+    const auto mapD = readAll(dir + "/bowmap/bowmap_drum.txt");
+    eng.loadBowMap(std::string(mapD.begin(), mapD.end()), true);
     const auto json = readAll(dir + "/tables/tables.json");
     const auto flat = readAll(dir + "/tables/dome.bin");
     const auto mesh = readAll(dir + "/mesh/mesh.bin");
@@ -99,7 +101,7 @@ int main(int argc, char** argv)
     const std::string jsonCs(jsonC.begin(), jsonC.end());
     builder.setClampedData(jsonCs, flatC.data(), flatC.size());
 
-    const std::vector<std::string> surfaces {"Dome", "Saddle", "Gutter", "Free", "Custom"};
+    const std::vector<std::string> surfaces {"Dome", "Saddle", "Gutter", "Free", "Custom", "Drumhead"};
     const std::vector<std::string> exciters {"Mallet", "Bow", "Feedback"};
     const std::vector<std::string> modes {"Low", "Mid", "High"};
     int bad = 0;
