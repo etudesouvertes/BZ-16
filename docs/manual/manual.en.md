@@ -190,6 +190,7 @@ Drag the markers on the plate, or use the knobs on the right (X and Y, in cm). D
 - Points not used by the current exciter are drawn faintly.
 - **Pickup:** Auto uses the default pickups (different points for the mallet and the bow). Manual uses the L and R points. Moving L or R while in Auto switches to Manual.
 - When Custom has a different outline, the points follow the outline.
+- With Edge set to Clamped, the edge hardly moves, so a strike point or a (Manual) pickup near the edge gives a quieter sound (on a free plate it is the opposite: the edge moves the most). A warning appears on the right when a point is close to the clamped edge: "quieter" below about −9 dB of the default point, "almost no sound" below about −18 dB.
 - With Edge set to Clamped, the edge is drawn as a thick frame. On a clamped plate no single bow position can play Low, Mid and High, so while B stays at its starting position, each Bow mode uses its own point that bows well (the picture shows that point). Once you move B, every Bow mode uses that point. The Auto pickups also switch to points chosen for the clamped plate.
 
 **Warnings**

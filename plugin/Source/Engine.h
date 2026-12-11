@@ -84,6 +84,10 @@ constexpr MalletType kMallets[] = {
     {"Metal", 0.005f, 1.5f, 0.f, 0.12f, 5.353e8f, 0.4246f, 2.0f},  // 軽くしないと板に食い込まずに接触が 0.26ms より短くならない
 };
 constexpr int kNumMallets = int(sizeof(kMallets) / sizeof(kMallets[0]));
+// 縁を固定した板での、マレットの種類ごとの音量の補正 (edgecheck loud: 平板・C4・強さ 0.6・既定の位置で、
+// 補正なしでは Classic・Felt は自由端と同じ、Rubber −2.2dB、Wood −8.1dB、Metal −8.4dB だった)
+constexpr float kMalletClampedGain[] = {1.f, 1.f, 1.288f, 2.541f, 2.630f};
+static_assert(sizeof(kMalletClampedGain) / sizeof(float) == kNumMallets);
 
 class Engine {
 public:
@@ -196,6 +200,7 @@ public:
                 c.f[j] = f.f[j0]; c.pp[j] = f.pp[j0]; c.ps[j] = f.ps[j0]; c.pq[j] = f.pq[j0];
                 c.ppR[j] = f.ppR[j0]; c.pqR[j] = f.pqR[j0];
                 for (int i = 0; i < 3; ++i) { c.pb[i][j] = f.pb[i][j0]; c.pbRef[i][j] = f.pbRef[i][j0]; }
+                c.psRef[j] = f.psRef[j0]; c.ppRef[j] = f.ppRef[j0];
             }
             sl.standard = true;
             sl.clamped = false;
@@ -217,9 +222,10 @@ public:
     struct AxisCache {
         std::vector<float> f, pp, ps, pq, ppR, pqR;
         std::vector<float> pb[3], pbRef[3];
+        std::vector<float> psRef, ppRef;  // 既定の打点・マレットの左の収音点 (縁に近いかの目安に使う。動かさない)
         void resize(size_t n)
         {
-            for (auto* v : {&f, &pp, &ps, &pq, &ppR, &pqR}) v->resize(n);
+            for (auto* v : {&f, &pp, &ps, &pq, &ppR, &pqR, &psRef, &ppRef}) v->resize(n);
             for (int i = 0; i < 3; ++i) { pb[i].resize(n); pbRef[i].resize(n); }
         }
     };
@@ -270,6 +276,8 @@ public:
         t.stepValues(ax, sp.bowPickupX, sp.bowPickupY, c.pq.data());
         t.stepValues(ax, sp.pickupRX, sp.pickupRY, c.ppR.data());
         t.stepValues(ax, sp.bowPickupRX, sp.bowPickupRY, c.pqR.data());
+        c.psRef = c.ps;
+        c.ppRef = c.pp;
     }
 
     // 枠 i に、表 t の軸 axis と弓の動作点 bow[モード][k=0,0.25,..,1] を書く (作る側のスレッドで呼ぶ)
@@ -449,6 +457,7 @@ public:
             v->contactSamples = 0;
             v->contacts = 0;
             v->gain = kGain[v->edge][0][0] * (params.malletGainOverride > 0 ? params.malletGainOverride : M.gain)
+                      * (v->edge == int(Edge::Clamped) ? kMalletClampedGain[mt] : 1.f)
                       * float(std::pow(v->ratio, double(M.tilt) / 6.0206));
             v->gainR = v->gain * kRightGain[v->edge][0];
         } else if (v->exciter == int(Exciter::Mallet)) {
@@ -545,6 +554,9 @@ public:
 
     // 今の曲面・Bow mode・変形量で、弓の位置のモード値が既定の位置の何倍か (画面の警告用、音を作るスレッドが毎ブロック書く)
     float bowCoupling() const { return bowCouplingShared.load(); }
+    // 縁を固定した板で、打点 (0)・収音点 L (1)・R (2) の振動の大きさが、既定の位置の何倍か (画面の警告用)。
+    // 低い 6 モードのモード値の二乗和の平方根で比べる。縁を固定した板でなければ、また収音点が Auto なら 1
+    float edgeCoupling(int i) const { return edgeCouplingShared[size_t(std::clamp(i, 0, 2))].load(); }
     // 狙ったモードで持続しなかった音 (checkSustain)。count が増えたら、note と mode (Bow mode の番号) が最新
     struct SustainWarning { int count = 0, note = -1, mode = 0; };
     SustainWarning sustainWarning() const { return {sustainCountShared.load(), sustainNoteShared.load(), sustainModeShared.load()}; }
@@ -740,6 +752,7 @@ private:
     std::atomic<unsigned> busy {1u};       // 音を作る側が使っている枠のビット
     std::atomic<int> curSlotShared {0};    // curSlot の写し (作る側が読む)
     std::atomic<float> bowCouplingShared {1.f};
+    std::array<std::atomic<float>, 3> edgeCouplingShared {1.f, 1.f, 1.f};
     std::atomic<int> sustainCountShared {0}, sustainNoteShared {-1}, sustainModeShared {0};
     int lastPublished = 0;                 // 作る側だけが読み書き
     int curSlotForBuilder() const { return curSlotShared.load(); }
@@ -888,6 +901,26 @@ private:
             const size_t o0 = size_t(i) * nm + T, o1 = o0 + nm;
             const float ref = std::abs(u * c.pbRef[bm][o0] + t * c.pbRef[bm][o1]), now = std::abs(u * c.pb[bm][o0] + t * c.pb[bm][o1]);
             bowCouplingShared.store(ref > 0 ? now / ref : 1.f);
+            // 縁を固定した板: 縁の近くはほとんど動かない (自由端は逆に縁がいちばん動く)
+            const bool cl = surf == kCustomSurface ? slots[size_t(curSlot)].clamped : params.edge == int(Edge::Clamped);
+            auto level = [&](const std::vector<float>& a) {
+                double e = 0;
+                for (int m = 0; m < std::min(nm, 6); ++m) {
+                    const double x = u * a[size_t(i) * nm + m] + t * a[size_t(i + 1) * nm + m];
+                    e += x * x;
+                }
+                return std::sqrt(e);
+            };
+            float ec[3] = {1.f, 1.f, 1.f};
+            if (cl) {
+                const double rs = level(c.psRef), rp = level(c.ppRef);
+                ec[0] = rs > 0 ? float(level(c.ps) / rs) : 1.f;
+                if (params.pickupManual) {
+                    ec[1] = rp > 0 ? float(level(c.pp) / rp) : 1.f;
+                    ec[2] = rp > 0 ? float(level(c.ppR) / rp) : 1.f;
+                }
+            }
+            for (int j = 0; j < 3; ++j) edgeCouplingShared[size_t(j)].store(ec[j]);
         }
         const float kWant = params.shape + std::clamp(params.wheel, 0.f, 1.f) * (1.f - params.shape);
         kCur += kAlpha * (kWant - kCur);

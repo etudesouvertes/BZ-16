@@ -167,6 +167,57 @@ int main(int argc, char** argv)
         return 0;
     }
 
+    if (mode == "loud") {  // 曲面 × 変形量 × 励振で、縁を固定した板と自由端の RMS の差 (左、C4・強さ 0.6)
+        const Case all[] = {{"Classic", 0, 0, 0}, {"Felt", 0, 0, 1}, {"Rubber", 0, 0, 2}, {"Wood", 0, 0, 3}, {"Metal", 0, 0, 4},
+                            {"Bow Low", 1, 0, 0}, {"Bow Mid", 1, 1, 0}, {"Bow High", 1, 2, 0},
+                            {"FB Low", 2, 0, 0}, {"FB Mid", 2, 1, 0}, {"FB High", 2, 2, 0}};
+        std::printf("clamped - free (dB)   ");
+        for (int s = 0; s < 4; ++s) for (float k : {0.f, 0.3f, 1.f}) std::printf(" %6.6s%.1f", surfaceKey(s), k);
+        std::printf("\n");
+        for (const auto& c : all) {
+            std::printf("%-20s", c.name);
+            for (int s = 0; s < 4; ++s)
+                for (float k : {0.f, 0.3f, 1.f}) {
+                    double L[2];
+                    for (int e = 0; e < 2; ++e) {
+                        Engine::Params p;
+                        p.edge = e; p.surface = s; p.shape = k;
+                        p.exciter = c.exciter; p.bowMode = c.mode; p.mallet = c.mallet;
+                        const auto t = play(eng, p, 60, 0.6f);
+                        L[e] = c.exciter == 0 ? rmsDb(t.l, 0.1, 0.4) : rmsDb(t.l, 1.2, 1.7);
+                    }
+                    std::printf(" %+9.1f", L[1] - L[0]);
+                }
+            std::printf("\n");
+        }
+        return 0;
+    }
+
+    if (mode == "near") {  // 打点・収音点を中心から縁へ動かしたときの、縁への近さの目安 (edgeCoupling) と音量 (Dome 0.3・Classic・C4)
+        std::printf("point  x,y (cm)    | strike: coupling  rms(dB rel. default) | pickup L: coupling  rms\n");
+        auto run = [&](float sx, float sy, float lx, float ly, bool manual, float& cS, float& cL) {
+            Engine::Params p;
+            p.edge = 1; p.surface = 0; p.shape = 0.3f; p.hardness = 0.9f;
+            p.strikeX = sx; p.strikeY = sy;
+            p.pickupManual = manual; p.pickLX = lx; p.pickLY = ly; p.pickRX = lx; p.pickRY = ly;
+            const auto t = play(eng, p, 60, 0.6f);
+            cS = eng.edgeCoupling(0); cL = eng.edgeCoupling(1);
+            return rmsDb(t.l, 0.1, 0.4);
+        };
+        float a, b;
+        const double ref = run(float(Positions::strikeX), float(Positions::strikeY), 0, 0, false, a, b);
+        for (int i = 0; i <= 12; ++i) {
+            // 既定の打点から右上の角へ (12 で (0.10, 0.125))
+            const float x = float(0.06 + (0.10 - 0.06) * i / 12.0), y = float(0.035 + (0.125 - 0.035) * i / 12.0);
+            float cS, cL, cS2, cL2;
+            const double rs = run(x, y, float(Positions::pickupX), float(Positions::pickupY), true, cS, cL);
+            const double rp = run(float(Positions::strikeX), float(Positions::strikeY), x, y, true, cS2, cL2);
+            std::printf("%2d  %5.1f,%5.1f     |  %5.2f  %+6.1f                        |  %5.2f  %+6.1f\n", i, x * 100, y * 100, cS, rs - ref, cL2,
+                        rp - ref);
+        }
+        return 0;
+    }
+
     if (mode == "custom") {
         const auto json = readAll(dir + "/tables/tables.json");
         const auto flat = readAll(dir + "/tables/dome.bin");

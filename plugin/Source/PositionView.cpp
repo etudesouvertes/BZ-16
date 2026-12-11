@@ -197,6 +197,28 @@ void PositionView::timerCallback()
             w = what + tr("の点が節に近い位置です", " point is close to a node ") + amt
                 + tr("。持続しないか、小さな音になるかもしれません。", ": it may not sustain, or sound quiet.");
     }
+    // 縁を固定した板: 縁の近くはほとんど動かないので、打点・収音点が縁に近いと音が小さくなる (音源が比を計算する。
+    // 低い 6 モードの大きさの既定の位置に対する比。0.25 で約 −9dB、0.08 で約 −18dB、edgecheck near)
+    {
+        using Lang::tr;
+        const bool mal = mallet(), man = manual();
+        struct Item { int idx; bool used; juce::String name; };
+        const Item items[] = {{0, mal, tr("打点（S）", "Strike point (S)")},
+                              {1, man, tr("収音点 L", "Pickup L")},
+                              {2, man, tr("収音点 R", "Pickup R")}};
+        for (const auto& it : items) {
+            if (!it.used) continue;
+            const float c = proc.edgeCoupling(it.idx);
+            juce::String line;
+            if (c < 0.08f)
+                line = it.name + tr("が固定した縁に近く、ほとんど音が出ません（初期位置の ", " is close to the clamped edge and gives almost no sound (")
+                       + juce::String(c, 2) + tr(" 倍）。内側へ動かしてください。", " x the default point). Move it inwards.");
+            else if (c < 0.25f)
+                line = it.name + tr("が固定した縁に近く、音が小さくなります（初期位置の ", " is close to the clamped edge, so the sound is quieter (")
+                       + juce::String(c, 2) + tr(" 倍）。", " x the default point).");
+            if (line.isNotEmpty()) w = w.isEmpty() ? line : w + juce::newLine + line;
+        }
+    }
     const auto notice = sustainNotice.poll(proc);
     if (notice.isNotEmpty()) w = w.isEmpty() ? notice : w + juce::newLine + notice;
     if (warning.getText() != w) warning.setText(w, juce::dontSendNotification);
@@ -304,7 +326,7 @@ void PositionView::resized()
     prow.removeFromLeft(6);
     pickupBox.setBounds(prow.removeFromLeft(110));
     r.removeFromTop(10);
-    warning.setBounds(r.removeFromTop(40));
+    warning.setBounds(r.removeFromTop(72));  // 弓・縁の近さ・持続しなかった知らせで最大数行
     hint.setBounds(r.removeFromTop(50));
 }
 
