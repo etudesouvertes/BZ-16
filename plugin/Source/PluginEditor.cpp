@@ -1,21 +1,23 @@
 #include "PluginEditor.h"
 
 namespace {
-constexpr int kWidth = 1140, kFullHeight = 540;
+constexpr int kWidth = 1200, kFullHeight = 540;
 constexpr int kKeysH = 26 + 6 + 134 + 6;  // 鍵盤の行・鍵盤・その上の隙間 (Mini Keyboard を隠すと、この分だけ窓が低くなる)
+constexpr int kMiniScopeH = 120 + 6;     // Mini Scope の帯とその下の隙間 (出すと、この分だけ窓が高くなる)
 constexpr int kNumWhiteKeys = 75;         // MIDI の全域 (0〜127) の白鍵の数
 
 }  // namespace
 
 BZ16Editor::BZ16Editor(BZ16Processor& p)
     : AudioProcessorEditor(&p), proc(p),
-      keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), shapeView(p), surfacePreview(p), positionView(p), scopeView(p.scopeTap),
+      keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), shapeView(p), surfacePreview(p), positionView(p), scopeView(p.scopeTap), miniScope(p.scopeTap, true),
       aboutDialog(p.wrapperType)
 {
     addChildComponent(shapeView);
     addChildComponent(surfacePreview);
     addChildComponent(positionView);
     addChildComponent(scopeView);
+    addChildComponent(miniScope);
     for (auto* b : {&mainTab, &shapeTab, &modTab, &positionTab, &scopeTab}) {
         b->setClickingTogglesState(false);
         b->setWantsKeyboardFocus(false);
@@ -152,6 +154,13 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     miniKeyboardButton.onClick = [this] { setMiniKeyboardShown(!proc.miniKeyboardShown.load()); };
     addAndMakeVisible(miniKeyboardButton);
 
+    miniScopeButton.setClickingTogglesState(false);
+    miniScopeButton.setWantsKeyboardFocus(false);
+    miniScopeButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff4f6f9a));
+    miniScopeButton.onClick = [this] { setMiniScopeShown(!proc.miniScopeShown.load()); };
+    addAndMakeVisible(miniScopeButton);
+
+    miniScopeButton.setToggleState(proc.miniScopeShown.load(), juce::dontSendNotification);
     setMiniKeyboardShown(proc.miniKeyboardShown.load());
     setPage(proc.editorPage);
     applyLanguage();
@@ -178,6 +187,7 @@ void BZ16Editor::applyLanguage()
                               "Aftertouch: bow pressure, bow speed and feedback strength (up to x1.3)"));
     miniKeyboardButton.setTooltip(tr("画面下の鍵盤を表示（隠しても PC キーボードで弾けます。← → でオクターブ）",
                                      "Show the keyboard at the bottom (the PC keyboard plays even when hidden; Left / Right: octave)"));
+    miniScopeButton.setTooltip(tr("画面下に波形とスペクトルを常に表示", "Always show the waveform and spectrum at the bottom"));
     updateKeysHint();
     shapeView.applyLanguage();
     positionView.applyLanguage();
@@ -207,7 +217,21 @@ void BZ16Editor::setMiniKeyboardShown(bool shown)
     miniKeyboardButton.setToggleState(shown, juce::dontSendNotification);
     for (juce::Component* c : std::initializer_list<juce::Component*> {&octDown, &octUp, &keysHint, &wheelSlider, &wheelLabel, &pressSlider, &pressLabel})
         c->setVisible(shown);
-    const int h = shown ? kFullHeight : kFullHeight - kKeysH;
+    updateWindowSize();
+}
+
+// Scope ページでは隠し、Scope の表示を下へ広げる (AD-6 と同じ)
+void BZ16Editor::setMiniScopeShown(bool shown)
+{
+    proc.miniScopeShown = shown;
+    miniScopeButton.setToggleState(shown, juce::dontSendNotification);
+    miniScope.setVisible(shown && page != 4);
+    updateWindowSize();
+}
+
+void BZ16Editor::updateWindowSize()
+{
+    const int h = kFullHeight - (proc.miniKeyboardShown.load() ? 0 : kKeysH) + (proc.miniScopeShown.load() ? kMiniScopeH : 0);
     if (getHeight() != h || getWidth() != kWidth) setSize(kWidth, h);
     else resized();
     keyboard.grabKeyboardFocus();
@@ -229,6 +253,9 @@ void BZ16Editor::setPage(int p)
     surfacePreview.setVisible(main);
     positionView.setVisible(page == 3);
     scopeView.setVisible(page == 4);
+    miniScope.setVisible(proc.miniScopeShown.load() && page != 4);
+    miniScopeButton.setEnabled(page != 4);
+    resized();  // Scope ページでは Mini Scope の分も Scope に使う
     mainTab.setToggleState(main, juce::dontSendNotification);
     shapeTab.setToggleState(page == 1, juce::dontSendNotification);
     modTab.setToggleState(mod, juce::dontSendNotification);
@@ -250,6 +277,8 @@ void BZ16Editor::timerCallback()
     }
     if (proc.miniKeyboardShown.load() != miniKeyboardButton.getToggleState())  // プロジェクトを読み込んだとき
         setMiniKeyboardShown(proc.miniKeyboardShown.load());
+    if (proc.miniScopeShown.load() != miniScopeButton.getToggleState())
+        setMiniScopeShown(proc.miniScopeShown.load());
 }
 
 // Save... / Load... で最後に使ったフォルダー (AppSettings)
@@ -340,15 +369,17 @@ void BZ16Editor::resized()
         auto top = r.removeFromTop(44).removeFromTop(28);
         languageSwitch.setBounds(top.removeFromRight(56).withSizeKeepingCentre(56, 20));
         top.removeFromRight(8);
-        aboutButton.setBounds(top.removeFromRight(64));
+        aboutButton.setBounds(top.removeFromRight(60));
         top.removeFromRight(6);
-        loadButton.setBounds(top.removeFromRight(80));
+        loadButton.setBounds(top.removeFromRight(68));
         top.removeFromRight(6);
-        saveButton.setBounds(top.removeFromRight(80));
+        saveButton.setBounds(top.removeFromRight(68));
         top.removeFromRight(6);
         factoryBox.setBounds(top.removeFromRight(150));
         top.removeFromRight(8);
         miniKeyboardButton.setBounds(top.removeFromRight(110));
+        top.removeFromRight(6);
+        miniScopeButton.setBounds(top.removeFromRight(90));
         top.removeFromLeft(168);
         for (auto [b, w] : {std::pair {&mainTab, 58}, std::pair {&shapeTab, 60}, std::pair {&modTab, 94}, std::pair {&positionTab, 74}, std::pair {&scopeTab, 60}}) {
             b->setBounds(top.removeFromLeft(w));
@@ -382,6 +413,13 @@ void BZ16Editor::resized()
         keyboard.setScrollButtonsVisible(false);
         keyboard.setLowestVisibleKey(0);
         keyboard.setKeyWidth(float(bottom.getWidth()) / float(kNumWhiteKeys));
+    }
+
+    // ページと鍵盤の行の間: Mini Scope (Scope ページでは隠し、その分 Scope を広げる)
+    if (proc.miniScopeShown.load()) {
+        auto band = r.removeFromBottom(kMiniScopeH);
+        miniScope.setBounds(band.removeFromTop(120));
+        if (page == 4) r = r.withBottom(band.getBottom());
     }
 
     aboutDialog.setBounds(getLocalBounds());

@@ -64,6 +64,8 @@ public:
     // 画面下の鍵盤 (Mini Keyboard) を出すか。隠しても PC キーボードでは弾ける。プロジェクトに保存する
     std::atomic<bool> miniKeyboardShown {true};
     bool defaultMiniKeyboardShown() const { return wrapperType != wrapperType_VST3; }  // DAW では最初は隠す (AD-6 と同じ)
+    // 画面下の小さいスコープ (Mini Scope) を出すか。プロジェクトに保存する。最初は出す (AD-6 と同じ)
+    std::atomic<bool> miniScopeShown {true};
     int editorPage = 0;  // 画面で開いていたページ (0 = Main, 1 = Shape, 2 = Modulation, 3 = Position, 4 = Scope)。開き直したときに同じページから始める
 
 private:

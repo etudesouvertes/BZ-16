@@ -24,13 +24,14 @@ BZ-16 is a synthesizer that computes the sound of a struck or bowed metal plate 
 From left to right, the top row has:
 
 1. **Page tabs:** Main / Shape / Modulation / Position / Scope. Each page covers one part of the sound.
-2. **Mini Keyboard:** shows or hides the keyboard at the bottom (chapter 9).
-3. **Factory...:** selects a factory preset (chapter 10).
-4. **Save... / Load...:** saves the settings to a file and loads them (chapter 10).
-5. **About:** shows the version, the components used and the preset folder. Please include the version when you report a problem. Close it with "×", the Esc key or a click outside the box.
-6. **JA / EN:** display language.
+2. **Mini Scope:** shows or hides the small scope at the bottom (chapter 8).
+3. **Mini Keyboard:** shows or hides the keyboard at the bottom (chapter 9).
+4. **Factory...:** selects a factory preset (chapter 10).
+5. **Save... / Load...:** saves the settings to a file and loads them (chapter 10).
+6. **About:** shows the version, the components used and the preset folder. Please include the version when you report a problem. Close it with "×", the Esc key or a click outside the box.
+7. **JA / EN:** display language.
 
-The bottom row is the keyboard (chapter 9).
+At the bottom are the output waveform and spectrum (Mini Scope, chapter 8) and the keyboard (chapter 9).
 
 ![Figure 2 About](images/en/about.png)
 
@@ -195,6 +196,12 @@ Shows the output waveform (top) and spectrum (bottom), averaged over the left an
 - **Freeze:** stops the display.
 - Hover over the spectrum to see the frequency, note name, deviation in cents and level (dB) of the nearest peak. Use it to see the order of the modes, or to check that the bow or feedback sounds at the intended pitch.
 - The display is computed only while the Scope page is open.
+
+### Mini Scope
+
+- **Mini Scope** in the top row shows a small waveform and spectrum at the bottom (above the keyboard) on every page. Span is Auto and Normalize is on.
+- Showing it makes the window taller. It is shown at first, and the setting is saved with the project.
+- It is hidden while the Scope page is open, and the Scope page uses the space.
 
 ## 9. Playing
 

@@ -68,11 +68,14 @@ private:
     SurfacePreview surfacePreview;  // Main の板の図 (見るだけ)
     PositionView positionView;
     ScopeView scopeView;  // Scope ページ: 出力の波形とスペクトル (AD-6 と同じ)
+    ScopeView miniScope;  // 画面下に常に出す小さいスコープ (Scope ページでは隠す)
     // ページ (AD-6 と同じく、操作する対象ごとのタブ)。0 = Main、1 = Shape、2 = Modulation、3 = Position、4 = Scope
     juce::TextButton mainTab {"Main"}, shapeTab {"Shape"}, modTab {"Modulation"}, positionTab {"Position"}, scopeTab {"Scope"};
     int page = 0;
     void setPage(int p);
-    juce::TextButton aboutButton {"About"}, miniKeyboardButton {"Mini Keyboard"};
+    juce::TextButton aboutButton {"About"}, miniKeyboardButton {"Mini Keyboard"}, miniScopeButton {"Mini Scope"};
+    void setMiniScopeShown(bool shown);
+    void updateWindowSize();
     LanguageSwitch languageSwitch;
     AboutDialog aboutDialog;
     juce::TooltipWindow tooltipWindow {this, 600};

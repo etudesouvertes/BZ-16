@@ -279,6 +279,7 @@ void BZ16Processor::getStateInformation(juce::MemoryBlock& destData)
 {
     auto st = apvts.copyState();
     st.setProperty("miniKeyboard", miniKeyboardShown.load(), nullptr);
+    st.setProperty("miniScope", miniScopeShown.load(), nullptr);
     if (auto xml = st.createXml()) copyXmlToBinary(*xml, destData);
 }
 
@@ -287,7 +288,9 @@ void BZ16Processor::setStateInformation(const void* data, int sizeInBytes)
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
         if (xml->hasTagName(apvts.state.getType())) {
             miniKeyboardShown = xml->getBoolAttribute("miniKeyboard", defaultMiniKeyboardShown());
+            miniScopeShown = xml->getBoolAttribute("miniScope", true);
             xml->removeAttribute("miniKeyboard");  // 画面の状態なので apvts.state には残さない
+            xml->removeAttribute("miniScope");
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
             // 描いた形は保存していないので計算し直す (約10秒。その間 Custom は前の形)
             if (apvts.state.hasProperty("custom") || apvts.state.hasProperty("outline"))
