@@ -171,6 +171,55 @@ public:
         return s;
     }
 
+    // 張力 (等方、単位 N/m あたり) の剛性 Kt: T ∫ ∇w·∇v。たわみ w の自由度だけ。K0 + T·Kt で張った板になる。
+    // Morley 要素は 2 階の問題 (膜) では収束しないので、p1 = true なら頂点の値の 1 次補間の勾配を使う
+    // (修正 Morley、Wang–Xu–Hu 2006。曲げが小さくなっても収束する)。p1 = false は Morley の勾配そのまま (比較用)。
+    SpMat tensionMatrix(bool p1 = true) const
+    {
+        std::vector<Eigen::Triplet<double>> t;
+        t.reserve(size_t(mesh->nt) * 36);
+        for (const auto& el : elems) {
+            if (p1) {
+                double g[3][2];
+                const double* a = &mesh->p[size_t(el.wd[0]) * 2];
+                const double* b = &mesh->p[size_t(el.wd[1]) * 2];
+                const double* c = &mesh->p[size_t(el.wd[2]) * 2];
+                const double det = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+                g[0][0] = (b[1] - c[1]) / det; g[0][1] = (c[0] - b[0]) / det;
+                g[1][0] = (c[1] - a[1]) / det; g[1][1] = (a[0] - c[0]) / det;
+                g[2][0] = (a[1] - b[1]) / det; g[2][1] = (b[0] - a[0]) / det;
+                for (int i = 0; i < 3; ++i)
+                    for (int j = 0; j < 3; ++j)
+                        t.emplace_back(nU + el.wd[i], nU + el.wd[j], el.area * (g[i][0] * g[j][0] + g[i][1] * g[j][1]));
+            } else {
+                for (int i = 0; i < 6; ++i)
+                    for (int j = 0; j < 6; ++j) {
+                        double s = 0;
+                        for (int q = 0; q < 6; ++q)
+                            s += el.qw[q] * (el.mdphi[q][i][0] * el.mdphi[q][j][0] + el.mdphi[q][i][1] * el.mdphi[q][j][1]);
+                        t.emplace_back(nU + el.wd[i], nU + el.wd[j], s);
+                    }
+            }
+        }
+        SpMat Kt(nDof, nDof);
+        Kt.setFromTriplets(t.begin(), t.end());
+        return Kt;
+    }
+
+    // 張力 T (N/m) をかけた平板 (縁の固定が前提) の固有モード。平らな板ではたわみと面内の動きは分かれていて、
+    // 面内のモード (4 mm のアルミ、0.06 m² で約 12 kHz) は張力で上がらないので、張力が強いと膜のモードの間に
+    // 入り込む。音には出ない (たわみが 0) ので、面内の自由度をペナルティで止めて求める範囲から外す。
+    Modes solveTension(const SpMat& Kt, double T, int nModes, Eigen::MatrixXd* vecsOut = nullptr) const
+    {
+        std::vector<Eigen::Triplet<double>> tp;
+        tp.reserve(size_t(nU));
+        for (int d = 0; d < nU; ++d) tp.emplace_back(d, d, 1e9 * K0.coeff(d, d));
+        SpMat P(nDof, nDof);
+        P.setFromTriplets(tp.begin(), tp.end());
+        SpMat K = K0 + T * Kt + P;
+        return solveK(K, nModes, vecsOut);
+    }
+
     // 高さの倍率 k での固有モード。nModes は剛体モード6個を除いた数。vecsOut には全自由度の固有ベクトル (剛体を含む昇順)
     Modes solve(const ShapeMatrices& sm, double k, int nModes, Eigen::MatrixXd* vecsOut = nullptr) const
     {

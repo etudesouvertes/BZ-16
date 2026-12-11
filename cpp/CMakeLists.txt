@@ -109,3 +109,11 @@ endif()
 # 縁を固定した板の弓の位置の候補 (B-3)
 add_executable(clampsearch tools/clampsearch.cpp)
 target_include_directories(clampsearch PRIVATE ${BZ16_EXTERNAL}/CDT/CDT/include)
+
+# 張った板 (ドラムヘッドの準備) の確認
+add_executable(tensioncheck tools/tensioncheck.cpp)
+target_include_directories(tensioncheck PRIVATE ${BZ16_EXTERNAL}/eigen ${BZ16_EXTERNAL}/spectra/include ${BZ16_EXTERNAL}/CDT/CDT/include)
+target_compile_definitions(tensioncheck PRIVATE EIGEN_MPL2_ONLY)
+if (MSVC)
+    target_compile_options(tensioncheck PRIVATE /bigobj)
+endif()
