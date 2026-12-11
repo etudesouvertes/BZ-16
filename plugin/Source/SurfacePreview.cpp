@@ -10,18 +10,8 @@ constexpr int kRes = 400;  // 図の解像度 (長い辺の画素数)
 const char* kSurfaceNames[] = {"Dome", "Saddle", "Gutter", "Free", "Custom", "Drumhead"};
 }
 
-SurfacePreview::SurfacePreview(BZ16Processor& p) : proc(p)
+bool SurfacePreview::update()
 {
-    setInterceptsMouseClicks(false, false);
-    setWantsKeyboardFocus(false);
-    startTimerHz(20);
-}
-
-SurfacePreview::~SurfacePreview() { stopTimer(); }
-
-void SurfacePreview::timerCallback()
-{
-    if (!isShowing()) return;
     const int s = int(proc.apvts.getRawParameterValue("surface")->load());
     const bool custom = s == bz16::kCustomSurface;
     // ドラムヘッドは平らな板 (Shape は張力で、形は変わらない)
@@ -31,25 +21,28 @@ void SurfacePreview::timerCallback()
     const float shape = proc.apvts.getRawParameterValue("shape")->load(), wheel = proc.wheel.load();
     const float k = juce::jlimit(0.f, 1.f, shape + wheel * (1.f - shape));  // 音源と同じ (Shape + ホイール×(1 − Shape))
     const bool cl = proc.apvts.getRawParameterValue("edge")->load() > 0.5f || s == bz16::kDrumSurface;
-    if (cl != clamped) { clamped = cl; repaint(); }
+    bool changed = cl != clamped;
+    clamped = cl;
     if (s != surface || h != heights || o != outline) {
         surface = s; heights = h; outline = o; amount = k;
         rebuildField();
-        repaint();
-    } else if (std::abs(k - amount) > 1e-4f) {
+        return true;
+    }
+    if (std::abs(k - amount) > 1e-4f) {
         amount = k;
         rebuildImage();
-        repaint();
+        return true;
     }
+    return changed;
 }
 
 void SurfacePreview::rebuildField()
 {
-    if (surface < 0 || getWidth() <= 0) return;
+    if (surface < 0) return;
     bz16::outline::Anchors a;
     for (int i = 0; i < bz16::outline::kAnchors; ++i) a[size_t(i)] = {outline[size_t(2 * i)], outline[size_t(2 * i + 1)]};
     const auto poly = bz16::outline::polygon(a);
-    double bx0 = 1e9, by0 = 1e9, bx1 = -1e9, by1 = -1e9;
+    bx0 = 1e9; by0 = 1e9; bx1 = -1e9; by1 = -1e9;
     for (const auto& q : poly) { bx0 = std::min(bx0, q.x); by0 = std::min(by0, q.y); bx1 = std::max(bx1, q.x); by1 = std::max(by1, q.y); }
     const double Lx = bx1 - bx0, Ly = by1 - by0;
     W = Lx >= Ly ? kRes : std::max(8, int(kRes * Lx / Ly));
@@ -66,7 +59,6 @@ void SurfacePreview::rebuildField()
         pa.closeSubPath();
         g.setColour(juce::Colours::white);
         g.fillPath(pa);
-        rim = pa;
     }
     const float nan = std::numeric_limits<float>::quiet_NaN();
     field.assign(size_t(W) * H, nan);
@@ -93,10 +85,6 @@ void SurfacePreview::rebuildField()
     for (auto& z : field)
         if (!std::isnan(z)) z = half > 1e-6f ? (z - mid) / half : 0.f;
 
-    // 図の範囲: 外接矩形の比を保って収める
-    auto r = getLocalBounds().toFloat().withTrimmedBottom(22.f).reduced(4.f);
-    const float s = std::min(r.getWidth() / float(W), r.getHeight() / float(H));
-    plateArea = juce::Rectangle<float>(float(W) * s, float(H) * s).withCentre(r.getCentre());
     rebuildImage();
 }
 
@@ -122,23 +110,22 @@ void SurfacePreview::rebuildImage()
         }
 }
 
-void SurfacePreview::paint(juce::Graphics& g)
+void SurfacePreview::draw(juce::Graphics& g, const std::function<juce::Point<float>(double, double)>& toScreen, float opacity) const
 {
-    if (picture.isValid()) {
-        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-        g.drawImage(picture, plateArea);
-        if (clamped && W > 0) {  // 縁を固定: 枠を太い線で描く
-            g.setColour(juce::Colour(0xff9aa3ad));
-            g.strokePath(rim, juce::PathStrokeType(6.f),
-                         juce::AffineTransform::scale(plateArea.getWidth() / float(W), plateArea.getHeight() / float(H)).translated(plateArea.getX(), plateArea.getY()));
-        }
-    }
+    if (!picture.isValid()) return;
+    const auto p0 = toScreen(bx0, by1), p1 = toScreen(bx1, by0);  // 画像の左上と右下
+    g.setOpacity(opacity);
+    g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+    g.drawImage(picture, juce::Rectangle<float>(p0, p1));
+    g.setOpacity(1.f);
+}
+
+juce::String SurfacePreview::label() const
+{
     juce::String name = kSurfaceNames[juce::jlimit(0, 5, surface)];
     if (surface == bz16::kCustomSurface && bz16::isFlatHeights(heights)) name << Lang::tr("（平ら）", " (flat)");
     name << "  -  Shape " << juce::String(std::max(0.f, amount), 2);
     if (surface == bz16::kDrumSurface) name << Lang::tr("（張力）", " (tension)");
     else if (clamped) name << "  -  Clamped";
-    g.setColour(juce::Colours::white.withAlpha(0.7f));
-    g.setFont(juce::FontOptions(13.f));
-    g.drawText(name, getLocalBounds().removeFromBottom(20), juce::Justification::centred);
+    return name;
 }

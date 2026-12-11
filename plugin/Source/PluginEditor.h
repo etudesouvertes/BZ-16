@@ -1,4 +1,5 @@
-// 画面: 上段のタブでページ (Main・Shape・Modulation・Position) を切り替える。下の鍵盤 (クリックや PC のキーボードで弾ける) はどのページでも出す
+// 画面: 上段の下に共通の帯 (板・励振・出力の選択とつまみ)、その下を上段のタブでページ (Shape・Modulation・Position・Scope) に切り替える。
+// 下の鍵盤 (クリックや PC のキーボードで弾ける) はどのページでも出す
 #pragma once
 #include "PluginProcessor.h"
 #include "AboutDialog.h"
@@ -7,7 +8,6 @@
 #include "ScopeView.h"
 #include "ShapeView.h"
 #include "SustainNotice.h"
-#include "SurfacePreview.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
 // 画面の鍵盤。MIDI の全域を並べると白鍵が細く「C-1」が収まらないので、C-1 の名前は出さない
@@ -51,7 +51,8 @@ private:
     std::array<Knob, 7> knobs;
     std::array<Knob, 5> modKnobs;  // 変形量の自動化 (エンベロープと LFO)
     juce::Label modTitle;
-    juce::Label sustainLabel;     // Main ページ: 弓・フィードバックが持続しなかったときの知らせ
+    juce::Label sustainLabel;     // 共通の帯の右端: 弓・フィードバックが持続しなかったときの知らせ
+    std::array<int, 2> groupLines {};  // 共通の帯の区切り線 (板｜励振｜出力) の x
     SustainNotice sustainNotice;
     // 確認用: モジュレーションホイールとアフタータッチの代わり (MIDI の値と同じ所に書く)
     juce::Slider wheelSlider, pressSlider;
@@ -65,13 +66,12 @@ private:
     juce::Label keysHint;
     FullRangeKeyboard keyboard;
     ShapeView shapeView;
-    SurfacePreview surfacePreview;  // Main の板の図 (見るだけ)
     PositionView positionView;
     ScopeView scopeView;  // Scope ページ: 出力の波形とスペクトル (AD-6 と同じ)
     ScopeView miniScope;  // 画面下に常に出す小さいスコープ (Scope ページでは隠す)
-    // ページ (AD-6 と同じく、操作する対象ごとのタブ)。0 = Main、1 = Shape、2 = Modulation、3 = Position、4 = Scope
-    juce::TextButton mainTab {"Main"}, shapeTab {"Shape"}, modTab {"Modulation"}, positionTab {"Position"}, scopeTab {"Scope"};
-    int page = 0;
+    // ページ (AD-6 と同じく、操作する対象ごとのタブ)。1 = Shape、2 = Modulation、3 = Position、4 = Scope (0 は廃止した Main。Position として開く)
+    juce::TextButton shapeTab {"Shape"}, modTab {"Modulation"}, positionTab {"Position"}, scopeTab {"Scope"};
+    int page = 3;
     void setPage(int p);
     juce::TextButton aboutButton {"About"}, miniKeyboardButton {"Mini Keyboard"}, miniScopeButton {"Mini Scope"};
     void setMiniScopeShown(bool shown);

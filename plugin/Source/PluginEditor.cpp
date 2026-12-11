@@ -1,7 +1,8 @@
 #include "PluginEditor.h"
 
 namespace {
-constexpr int kWidth = 1200, kFullHeight = 470;
+constexpr int kStripH = 104;   // 共通の帯 (選択とつまみ)。つまみは以前の Main の約 8 割の大きさ
+constexpr int kWidth = 1200, kFullHeight = 470 + kStripH + 8;
 constexpr int kKeyboardH = 64;  // 鍵盤の高さ (AD-6 と同じ)
 constexpr int kKeysH = 26 + 6 + kKeyboardH + 6;  // 鍵盤の行・鍵盤・その上の隙間 (Mini Keyboard を隠すと、この分だけ窓が低くなる)
 constexpr int kMiniScopeH = 120 + 6;     // Mini Scope の帯とその下の隙間 (出すと、この分だけ窓が高くなる)
@@ -11,21 +12,19 @@ constexpr int kNumWhiteKeys = 75;         // MIDI の全域 (0〜127) の白鍵�
 
 BZ16Editor::BZ16Editor(BZ16Processor& p)
     : AudioProcessorEditor(&p), proc(p),
-      keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), shapeView(p), surfacePreview(p), positionView(p), scopeView(p.scopeTap), miniScope(p.scopeTap, true),
+      keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), shapeView(p), positionView(p), scopeView(p.scopeTap), miniScope(p.scopeTap, true),
       aboutDialog(p.wrapperType)
 {
     addChildComponent(shapeView);
-    addChildComponent(surfacePreview);
     addChildComponent(positionView);
     addChildComponent(scopeView);
     addChildComponent(miniScope);
-    for (auto* b : {&mainTab, &shapeTab, &modTab, &positionTab, &scopeTab}) {
+    for (auto* b : {&shapeTab, &modTab, &positionTab, &scopeTab}) {
         b->setClickingTogglesState(false);
         b->setWantsKeyboardFocus(false);
         b->setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff4f6f9a));
         addAndMakeVisible(*b);
     }
-    mainTab.onClick = [this] { setPage(0); };
     shapeTab.onClick = [this] { setPage(1); };
     modTab.onClick = [this] { setPage(2); };
     positionTab.onClick = [this] { setPage(3); };
@@ -40,7 +39,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         addAndMakeVisible(c.box);
         c.attachment = std::make_unique<ComboAttachment>(p.apvts, choiceIds[i], c.box);
         c.label.setText(choiceNames[i], juce::dontSendNotification);
-        c.label.setJustificationType(juce::Justification::centred);
+        c.label.setJustificationType(juce::Justification::centredRight);
         addAndMakeVisible(c.label);
     }
 
@@ -49,7 +48,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     for (int i = 0; i < 7; ++i) {
         auto& k = knobs[size_t(i)];
         k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-        k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 70, 18);
+        k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 64, 16);
         k.slider.setWantsKeyboardFocus(false);
         addAndMakeVisible(k.slider);
         k.attachment = std::make_unique<SliderAttachment>(p.apvts, ids[i], k.slider);
@@ -81,6 +80,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         modTitle.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.6f));
         sustainLabel.setColour(juce::Label::textColourId, juce::Colour(0xffe0a040));
         sustainLabel.setJustificationType(juce::Justification::topLeft);
+        sustainLabel.setFont(juce::FontOptions(12.f));
         addAndMakeVisible(sustainLabel);
         addAndMakeVisible(modTitle);
     }
@@ -196,7 +196,6 @@ void BZ16Editor::applyLanguage()
     updateKeysHint();
     shapeView.applyLanguage();
     positionView.applyLanguage();
-    surfacePreview.repaint();
     aboutDialog.applyLanguage();
     languageSwitch.repaint();
 }
@@ -246,22 +245,17 @@ BZ16Editor::~BZ16Editor() { stopTimer(); }
 
 void BZ16Editor::setPage(int p)
 {
-    page = juce::jlimit(0, 4, p);
+    page = p == 0 ? 3 : juce::jlimit(1, 4, p);  // 0 は廃止した Main
     proc.editorPage = page;
-    const bool main = page == 0, mod = page == 2;
-    for (auto& c : choices) { c.box.setVisible(main); c.label.setVisible(main); }
-    for (auto& k : knobs) { k.slider.setVisible(main); k.label.setVisible(main); }
+    const bool mod = page == 2;
     for (auto& k : modKnobs) { k.slider.setVisible(mod); k.label.setVisible(mod); }
     modTitle.setVisible(mod);
-    sustainLabel.setVisible(main);
     shapeView.setVisible(page == 1);
-    surfacePreview.setVisible(main);
     positionView.setVisible(page == 3);
     scopeView.setVisible(page == 4);
     miniScope.setVisible(proc.miniScopeShown.load() && page != 4);
     miniScopeButton.setEnabled(page != 4);
     resized();  // Scope ページでは Mini Scope の分も Scope に使う
-    mainTab.setToggleState(main, juce::dontSendNotification);
     shapeTab.setToggleState(page == 1, juce::dontSendNotification);
     modTab.setToggleState(mod, juce::dontSendNotification);
     positionTab.setToggleState(page == 3, juce::dontSendNotification);
@@ -280,12 +274,23 @@ void BZ16Editor::timerCallback()
         const auto t = sustainNotice.poll(proc);
         if (sustainLabel.getText() != t) sustainLabel.setText(t, juce::dontSendNotification);
     }
-    {  // ドラムヘッドは縁が常に固定なので Edge は効かない
+    {  // 今の設定で効かない項目は灰色に: ドラムヘッドの Edge (縁は常に固定)、Exciter ごとに使わない項目
         const bool drum = int(proc.apvts.getRawParameterValue("surface")->load()) == bz16::kDrumSurface;
-        if (choices[1].box.isEnabled() == drum) {
-            choices[1].box.setEnabled(!drum);
-            choices[1].label.setEnabled(!drum);
-        }
+        const int ex = int(proc.apvts.getRawParameterValue("exciter")->load());
+        const bool mallet = ex == int(bz16::Exciter::Mallet), bow = ex == int(bz16::Exciter::Bow);
+        auto setActive = [](juce::Component& box, juce::Component& label, bool on) {
+            if (box.isEnabled() == on) return;
+            box.setEnabled(on);
+            box.setAlpha(on ? 1.f : 0.4f);
+            label.setEnabled(on);
+            label.setAlpha(on ? 1.f : 0.4f);
+        };
+        setActive(choices[1].box, choices[1].label, !drum);
+        setActive(choices[4].box, choices[4].label, mallet);     // Mallet
+        setActive(knobs[1].slider, knobs[1].label, mallet);      // Hardness
+        setActive(choices[3].box, choices[3].label, !mallet);    // Bow mode (弓・フィードバック)
+        setActive(knobs[2].slider, knobs[2].label, !mallet);     // Pressure (弓圧・フィードバックの強さ)
+        setActive(knobs[3].slider, knobs[3].label, bow);         // Speed (弓速。フィードバックでは使わない)
     }
     if (proc.miniKeyboardShown.load() != miniKeyboardButton.getToggleState())  // プロジェクトを読み込んだとき
         setMiniKeyboardShown(proc.miniKeyboardShown.load());
@@ -372,6 +377,10 @@ void BZ16Editor::paint(juce::Graphics& g)
     g.setFont(juce::FontOptions(12.f));
     g.setColour(juce::Colours::white.withAlpha(0.5f));
     g.drawText("Etudes ouvertes - prototype", 16, 32, 300, 16, juce::Justification::centredLeft);
+    // 共通の帯の区切り (板｜励振｜出力)
+    g.setColour(juce::Colours::white.withAlpha(0.12f));
+    for (int x : groupLines)
+        if (x > 0) g.drawVerticalLine(x, float(choices[0].box.getY() - 4), float(choices[0].box.getY() + kStripH - 4));
 }
 
 void BZ16Editor::resized()
@@ -393,12 +402,51 @@ void BZ16Editor::resized()
         top.removeFromRight(6);
         miniScopeButton.setBounds(top.removeFromRight(90));
         top.removeFromLeft(168);
-        for (auto [b, w] : {std::pair {&mainTab, 58}, std::pair {&shapeTab, 60}, std::pair {&modTab, 94}, std::pair {&positionTab, 74}, std::pair {&scopeTab, 60}}) {
+        for (auto [b, w] : {std::pair {&shapeTab, 60}, std::pair {&modTab, 94}, std::pair {&positionTab, 74}, std::pair {&scopeTab, 60}}) {
             b->setBounds(top.removeFromLeft(w));
             top.removeFromLeft(3);
         }
     }
     r.removeFromTop(6);
+
+    // 共通の帯: 板 (Surface・Edge・Material・Shape・Decay)｜励振 (Exciter・Mallet・Bow mode・Hardness・Pressure・Speed)｜出力 (Width・Volume)｜持続しなかった知らせ
+    {
+        auto strip = r.removeFromTop(kStripH);
+        r.removeFromTop(8);
+        auto comboColumn = [&](std::initializer_list<int> idx) {
+            auto col = strip.removeFromLeft(196);
+            const int rowH = kStripH / 3;
+            for (int i : idx) {
+                auto row = col.removeFromTop(rowH).withSizeKeepingCentre(196, 26);
+                choices[size_t(i)].label.setBounds(row.removeFromLeft(72));
+                row.removeFromLeft(6);
+                choices[size_t(i)].box.setBounds(row.withTrimmedRight(8));
+            }
+        };
+        auto knob = [&](int i) {
+            auto c = strip.removeFromLeft(80).reduced(4, 0);
+            knobs[size_t(i)].label.setBounds(c.removeFromTop(16));
+            knobs[size_t(i)].slider.setBounds(c);
+        };
+        auto gap = [&](int line) {
+            strip.removeFromLeft(8);
+            groupLines[size_t(line)] = strip.getX();
+            strip.removeFromLeft(10);
+        };
+        comboColumn({0, 1, 5});
+        knob(0);
+        knob(4);
+        gap(0);
+        comboColumn({2, 4, 3});
+        knob(1);
+        knob(2);
+        knob(3);
+        gap(1);
+        knob(5);
+        knob(6);
+        strip.removeFromLeft(12);
+        sustainLabel.setBounds(strip);
+    }
 
     // 下: 鍵盤の行と鍵盤 (どのページでも出す)。Mini Keyboard を隠したら、鍵盤は高さ 0 で残す (キー入力は受ける)
     if (!proc.miniKeyboardShown.load()) {
@@ -440,28 +488,6 @@ void BZ16Editor::resized()
     positionView.setBounds(r);
     scopeView.setBounds(r);
     shapeView.setBounds(r);
-    {
-        auto m = r;
-        surfacePreview.setBounds(m.removeFromLeft(m.getHeight()));  // 左に正方形の図、選択とつまみは右に
-        m.removeFromLeft(8);
-        auto choiceRow = m.removeFromTop(52);
-        const int cw = choiceRow.getWidth() / int(choices.size());
-        for (auto& c : choices) {
-            auto a = choiceRow.removeFromLeft(cw).reduced(8, 0);
-            c.label.setBounds(a.removeFromTop(20));
-            c.box.setBounds(a.removeFromTop(28).withTrimmedTop(2));
-        }
-        m.removeFromTop(16);
-        auto controls = m.removeFromTop(130);
-        const int w = controls.getWidth() / int(knobs.size());
-        for (auto& k : knobs) {
-            auto c = controls.removeFromLeft(w).reduced(6, 0);
-            k.label.setBounds(c.removeFromTop(20));
-            k.slider.setBounds(c);
-        }
-        m.removeFromTop(10);
-        sustainLabel.setBounds(m.removeFromTop(40).reduced(8, 0));
-    }
     {
         auto m = r;
         modTitle.setBounds(m.removeFromTop(22).reduced(6, 0));

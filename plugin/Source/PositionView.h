@@ -1,10 +1,10 @@
 // Position ページ: 打点 (S)・弓 (B)・収音点 (L・R) の位置。
-// 左に板の図 (印をドラッグ、ダブルクリックで初期位置)、右に点ごとの X・Y つまみ。つまみと印は同じパラメーターにつながる。
+// 左に板の図 (今の形の高さで色分け。印をドラッグ、ダブルクリックで初期位置)、右に点ごとの X・Y つまみ。つまみと印は同じパラメーターにつながる。
 // 位置のパラメーターは今の輪郭 (角の丸い正方形) の上の座標 (cm)。Custom で輪郭を変えているときは、
 // 音源と同じ写し方 (outline::mapPointFast) で輪郭に合わせて表示し、ドラッグは逆向きに写して書く。
 #pragma once
 #include "PluginProcessor.h"
-#include "SustainNotice.h"
+#include "SurfacePreview.h"
 #include "../../cpp/src/OutlineGeom.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -63,7 +63,7 @@ private:
     juce::Label pickupLabel;
     std::unique_ptr<ComboAttachment> pickupAttachment;
     juce::Label warning, hint;
-    SustainNotice sustainNotice;
+    SurfacePreview surface;  // 板の塗り (今の Surface を変形量で曲げた形の高さ)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PositionView)
 };

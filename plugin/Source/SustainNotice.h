@@ -1,5 +1,5 @@
 // 弓・フィードバックが狙ったモードで持続しなかったことを、画面に数秒出す (音源の Engine::checkSustain が見つける)。
-// Main ページと Position ページがそれぞれ持つ
+// 共通の帯 (エディター) が持つ
 #pragma once
 #include "Lang.h"
 #include "PluginProcessor.h"

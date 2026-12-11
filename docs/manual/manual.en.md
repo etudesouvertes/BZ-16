@@ -19,17 +19,19 @@ BZ-16 is a synthesizer that computes the sound of a struck or bowed metal plate 
 
 ## 2. Overview
 
-![Figure 1 Overview (Main page)](images/en/main.png)
+![Figure 1 Overview (Position page)](images/en/main.png)
 
 From left to right, the top row has:
 
-1. **Page tabs:** Main / Shape / Modulation / Position / Scope. Each page covers one part of the sound.
+1. **Page tabs:** Shape / Modulation / Position / Scope. Each page covers one part of the sound. The Position page opens first.
 2. **Mini Scope:** shows or hides the small scope at the bottom (chapter 8).
 3. **Mini Keyboard:** shows or hides the keyboard at the bottom (chapter 9).
 4. **Factory...:** selects a factory preset (chapter 10).
 5. **Save... / Load...:** saves the settings to a file and loads them (chapter 10).
 6. **About:** shows the version, the components used and the preset folder. Please include the version when you report a problem. Close it with "×", the Esc key or a click outside the box.
 7. **JA / EN:** display language.
+
+The strip just below the top row holds the plate, exciter and output settings (chapter 4). It can be used on every page.
 
 At the bottom are the output waveform and spectrum (Mini Scope, chapter 8) and the keyboard (chapter 9).
 
@@ -85,20 +87,29 @@ The **Drumhead** surface is a flat plate with a clamped edge under tension. Like
 
 **Bow mode** selects the mode that the bow and feedback play: Low, Mid or High, i.e. a low, middle or high mode. The choice changes the timbre a lot.
 
-## 4. Main page
+## 4. Common settings (the strip below the top row)
 
-The picture on the left shows the current shape seen from above, coloured by height (blue is low, orange is high). It is for viewing only.
+The strip below the top row is shown on every page. From left to right it has three groups:
 
-- The colour range is fixed at a 15 mm rise. At Shape 0 the plate is a single flat colour; as Shape goes up, the colour differences and contour lines (every 1.5 mm) increase.
-- The mod wheel is included in the picture. The envelope and LFO from the Modulation page are not, because they differ from note to note.
-- The surface name and the amount of bending are shown below the picture. With Edge set to Clamped, "Clamped" is added and the edge is drawn as a thick frame. Drumhead shows a flat plate with the frame, and "(tension)" after the amount.
+- **Plate:** Surface, Edge, Material, Shape, Decay
+- **Exciter:** Exciter, Mallet, Bow mode, Hardness, Pressure, Speed
+- **Output:** Width, Volume
+
+Settings that have no effect with the current choices are greyed out and cannot be changed.
+
+| Setting | Greyed out |
+|---|---|
+| Exciter is Mallet | Bow mode, Pressure, Speed |
+| Exciter is Bow | Mallet, Hardness |
+| Exciter is Feedback | Mallet, Hardness, Speed |
+| Surface is Drumhead | Edge |
 
 **Options**
 
 | Name | What it does |
 |---|---|
 | Surface | Kind of surface (Dome / Saddle / Gutter / Free / Custom / Drumhead). Set when a note starts; sounding notes keep their surface |
-| Edge | The plate edge (Free / Clamped, chapter 3). Fixed when you play a note. With Clamped, the picture on the left shows the edge as a frame. No effect with Drumhead (always clamped) |
+| Edge | The plate edge (Free / Clamped, chapter 3). Fixed when you play a note. With Clamped, the plate on the Position page shows the edge as a frame. No effect with Drumhead (always clamped) |
 | Exciter | How the plate is played (Mallet / Bow / Feedback). Set when a note starts |
 | Bow mode | Mode played by the bow and feedback (Low / Mid / High). Set when a note starts |
 | Mallet | Kind of mallet (Classic / Felt / Rubber / Wood / Metal). Set when a note starts |
@@ -135,7 +146,7 @@ With the bow and feedback, the bowed mode keeps sounding whatever the material. 
 
 **When the bow or feedback did not sustain**
 
-If a bowed or fed-back note did not sustain the selected mode, an orange message appears below the knobs (chapter 11).
+If a bowed or fed-back note did not sustain the selected mode, an orange message appears at the right end of the strip (chapter 11).
 
 ## 5. Shape page (drawing a shape)
 
@@ -190,15 +201,19 @@ Bends the plate on each note, separately for each note. This is added to the ben
 
 ## 7. Position page
 
-![Figure 4 Position page](images/en/position.png)
-
-Moves where the plate is struck, where it is bowed, and where the sound is picked up.
+Moves where the plate is struck, where it is bowed, and where the sound is picked up (Figure 1).
 
 - **S (strike):** where the mallet hits.
 - **B (bow):** where the bow touches, and where feedback pushes the plate.
 - **L, R (pickups):** where the left and right channels pick up the sound.
 
 Drag the markers on the plate, or use the knobs on the right (X and Y, in cm). Double-click a marker to return it to its starting position. Changes also act on sounding notes.
+
+The plate shows the current shape seen from above, coloured by height (blue is low, orange is high).
+
+- The colour range is fixed at a 15 mm rise. At Shape 0 the plate is a single flat colour; as Shape goes up, the colour differences and contour lines (every 1.5 mm) increase.
+- The mod wheel is included. The envelope and LFO from the Modulation page are not, because they differ from note to note.
+- The surface name and the amount of bending are shown below the plate. With Edge set to Clamped, "Clamped" is added. Drumhead shows a flat plate, with "(tension)" after the amount.
 
 - Points not used by the current exciter are drawn faintly.
 - **Pickup:** Auto uses the default pickups (different points for the mallet and the bow). Manual uses the L and R points. Moving L or R while in Auto switches to Manual.
@@ -215,7 +230,7 @@ If the bow point is close to a node (a line that does not move) of the bowed mod
 
 ## 8. Scope page
 
-![Figure 5 Scope page](images/en/scope.png)
+![Figure 4 Scope page](images/en/scope.png)
 
 Shows the output waveform (top) and spectrum (bottom), averaged over the left and right channels.
 
@@ -277,7 +292,7 @@ Select them with "Factory..." in the top row. They also appear in your DAW's pro
 
 BZ-16 computes the friction between the bow and the plate from physics. As with a real instrument, under some conditions the bow cannot drive the selected mode, and another mode sounds or the sound stops. This is not a fault but a property of the physical model.
 
-If a note did not sustain the selected mode, the Main and Position pages show a message like this for a few seconds:
+If a note did not sustain the selected mode, the right end of the strip below the top row shows a message like this for a few seconds:
 
 > G9: the bow / feedback did not sustain the Mid mode.
 

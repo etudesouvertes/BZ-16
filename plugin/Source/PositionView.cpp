@@ -37,7 +37,7 @@ std::vector<double> gridPoints()
 }
 }  // namespace
 
-PositionView::PositionView(BZ16Processor& p) : proc(p)
+PositionView::PositionView(BZ16Processor& p) : proc(p), surface(p)
 {
     stdPoly = bz16::outline::polygon(bz16::outline::standard());
     stdCands = bz16::outline::mapCandidates(stdPoly, gridPoints(), 100000);
@@ -219,13 +219,12 @@ void PositionView::timerCallback()
             if (line.isNotEmpty()) w = w.isEmpty() ? line : w + juce::newLine + line;
         }
     }
-    const auto notice = sustainNotice.poll(proc);
-    if (notice.isNotEmpty()) w = w.isEmpty() ? notice : w + juce::newLine + notice;
     if (warning.getText() != w) warning.setText(w, juce::dontSendNotification);
     // Auto の収音点のつまみは薄く (回すと Manual になる)
     const float alpha = manual() ? 1.f : 0.45f;
     for (int i = 4; i < 8; ++i) knobs[size_t(i)].slider.setAlpha(alpha);
-    repaint(plateArea.toNearestInt().expanded(int(kMarkR) + 4));
+    if (surface.update()) repaint();
+    else repaint(plateArea.toNearestInt().expanded(int(kMarkR) + 4));
 }
 
 void PositionView::visibilityChanged()
@@ -261,6 +260,8 @@ void PositionView::paint(juce::Graphics& g)
     pa.closeSubPath();
     g.setColour(juce::Colour(0xff3a3f47));
     g.fillPath(pa);
+    // 今の形の高さで色分け (印が見えるよう少し薄く)
+    surface.draw(g, [this](double x, double y) { return toScreen({x, y}); }, 0.8f);
     if (clamped()) {  // 縁を固定: 枠を太い線で描く
         g.setColour(juce::Colour(0xff9aa3ad));
         g.strokePath(pa, juce::PathStrokeType(6.f));
@@ -277,9 +278,13 @@ void PositionView::paint(juce::Graphics& g)
         auto col = kColours[pt].withAlpha(used ? 1.f : 0.35f);
         const juce::Rectangle<float> r(c.x - kMarkR, c.y - kMarkR, 2 * kMarkR, 2 * kMarkR);
         if (pt >= PickL && !man) {
+            g.setColour(juce::Colour(0xff1e2126));
+            g.drawEllipse(r, 4.f);
             g.setColour(col);
             g.drawEllipse(r, 2.f);
         } else {
+            g.setColour(juce::Colour(0xff1e2126));  // 色分けした板の上でも見えるよう、暗い縁取り
+            g.fillEllipse(r.expanded(2.f));
             g.setColour(col);
             g.fillEllipse(r);
             g.setColour(juce::Colour(0xff1e2126));
@@ -289,10 +294,9 @@ void PositionView::paint(juce::Graphics& g)
     }
     g.setColour(juce::Colours::white.withAlpha(0.5f));
     g.setFont(juce::FontOptions(11.f));
-    juce::String outlineName = standard ? Lang::tr("角の丸い正方形", "Rounded square") : Lang::tr("描いた輪郭", "Custom outline");
-    if (int(param("surface")) == bz16::kDrumSurface) outlineName << Lang::tr("・ドラムヘッド", ", drumhead");
-    else if (clamped()) outlineName << Lang::tr("・縁を固定", ", clamped edge");
-    g.drawText(outlineName + (man ? juce::String() : Lang::tr("   （収音点: Auto）", "   (pickups: Auto)")), plateArea.toNearestInt().removeFromBottom(14).translated(0, 16),
+    g.setColour(juce::Colours::white.withAlpha(0.7f));
+    g.setFont(juce::FontOptions(12.f));
+    g.drawText(surface.label() + (man ? juce::String() : Lang::tr("   （収音点: Auto）", "   (pickups: Auto)")), plateArea.toNearestInt().removeFromBottom(14).translated(0, 16),
                juce::Justification::centred);
 }
 
@@ -327,7 +331,7 @@ void PositionView::resized()
     prow.removeFromLeft(6);
     pickupBox.setBounds(prow.removeFromLeft(110));
     r.removeFromTop(10);
-    warning.setBounds(r.removeFromTop(72));  // 弓・縁の近さ・持続しなかった知らせで最大数行
+    warning.setBounds(r.removeFromTop(56));  // 弓・縁の近さで最大数行
     hint.setBounds(r.removeFromTop(50));
 }
 
