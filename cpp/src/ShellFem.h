@@ -211,13 +211,17 @@ public:
     // 入り込む。音には出ない (たわみが 0) ので、面内の自由度をペナルティで止めて求める範囲から外す。
     Modes solveTension(const SpMat& Kt, double T, int nModes, Eigen::MatrixXd* vecsOut = nullptr) const
     {
+        return solveK(tensionK(Kt, T), nModes, vecsOut);
+    }
+
+    SpMat tensionK(const SpMat& Kt, double T) const
+    {
         std::vector<Eigen::Triplet<double>> tp;
         tp.reserve(size_t(nU));
         for (int d = 0; d < nU; ++d) tp.emplace_back(d, d, 1e9 * K0.coeff(d, d));
         SpMat P(nDof, nDof);
         P.setFromTriplets(tp.begin(), tp.end());
-        SpMat K = K0 + T * Kt + P;
-        return solveK(K, nModes, vecsOut);
+        return K0 + T * Kt + P;
     }
 
     // 高さの倍率 k での固有モード。nModes は剛体モード6個を除いた数。vecsOut には全自由度の固有ベクトル (剛体を含む昇順)
@@ -248,6 +252,26 @@ public:
     {
         const auto Hc = normalizeHeights(HcRaw);
         const auto sm = shapeMatrices(Hc);
+        return buildAxisK([&](double k) -> SpMat { return K0 + k * sm.K1 + (k * k) * sm.K2; }, flatF, flatV, nModes, nExtra,
+                          nSteps, threads, progress, minMac, steps, keep, cancel);
+    }
+
+    // 張力の軸 (ドラムヘッド): 段 s の張力は tension(k)、k = s / (nSteps - 1)。並びは buildAxis と同じ
+    std::vector<float> buildTensionAxis(const std::function<double(double)>& tension, const float* flatF, const float* flatV,
+                                        int nModes, int nExtra, int nSteps, int threads, std::vector<double>* minMac = nullptr) const
+    {
+        const SpMat Kt = tensionMatrix(true);
+        return buildAxisK([&](double k) -> SpMat { return tensionK(Kt, tension(k)); }, flatF, flatV, nModes, nExtra, nSteps,
+                          threads, nullptr, minMac, {}, nullptr, nullptr, true);
+    }
+
+    // buildAxis の本体。stiffness(k) が段の剛性行列
+    std::vector<float> buildAxisK(const std::function<SpMat(double)>& stiffness, const float* flatF, const float* flatV,
+                                  int nModes, int nExtra, int nSteps, int threads, std::atomic<int>* progress = nullptr,
+                                  std::vector<double>* minMac = nullptr, const std::vector<int>& steps = {},
+                                  std::vector<Modes>* keep = nullptr, const std::atomic<bool>* cancel = nullptr,
+                                  bool alignPairs = false) const
+    {
         const int M = nModes, ME = nModes + nExtra, G = mesh->ng;
         const Eigen::MatrixXd* X0 = blockDepth > 0 ? &flatStart(ME) : nullptr;
         std::vector<Modes> local;
@@ -269,7 +293,8 @@ public:
                 if (cancel && cancel->load()) return;
                 const int s = todo[size_t(i)];
                 const double k = double(s) / (nSteps - 1);
-                res[size_t(s)] = blockDepth > 0 ? solveBlock(sm, k, ME, *X0, blockDepth, perStep) : solve(sm, k, ME);
+                const SpMat K = stiffness(k);
+                res[size_t(s)] = blockDepth > 0 ? solveBlockK(K, ME, *X0, blockDepth, perStep) : solveK(K, ME);
                 if (progress) ++*progress;
             }
         };
@@ -318,6 +343,27 @@ public:
                     for (int g = 0; g < G; ++g) cv[size_t(g) * M + i] = -cv[size_t(g) * M + i];
                 if (minMac) (*minMac)[size_t(s)] = std::min((*minMac)[size_t(s)], mac[size_t(i) * ME + j]);
             }
+            // 重なったモードの対 (対称な輪郭で周波数がほぼ同じ 2 つ) は、解くたびに対の中で向きが回る。前の段の
+            // 向きに最も近くなるよう 2×2 の直交変換をかける (段の間の補間で打ち消し合わないように)。
+            // alignPairs のときだけ (張力の軸。形の軸の表は今までどおり)
+            if (alignPairs)
+                for (int i = 0; i + 1 < M; ++i) {
+                    if (std::abs(cf[i + 1] / cf[i] - 1) > 1e-3) continue;
+                    double C[2][2] {};  // C = Qᵀ P (Q: 今の段、P: 前の段)
+                    for (int g = 0; g < G; ++g)
+                        for (int r = 0; r < 2; ++r)
+                            for (int c = 0; c < 2; ++c) C[r][c] += cv[size_t(g) * M + i + r] * pv[size_t(g) * M + i + c];
+                    Eigen::Matrix2d Cm;
+                    Cm << C[0][0], C[0][1], C[1][0], C[1][1];
+                    Eigen::JacobiSVD<Eigen::Matrix2d> svd(Cm, Eigen::ComputeFullU | Eigen::ComputeFullV);
+                    const Eigen::Matrix2d Rm = svd.matrixU() * svd.matrixV().transpose();  // Q R ≈ P
+                    for (int g = 0; g < G; ++g) {
+                        const double q0 = cv[size_t(g) * M + i], q1 = cv[size_t(g) * M + i + 1];
+                        cv[size_t(g) * M + i] = q0 * Rm(0, 0) + q1 * Rm(1, 0);
+                        cv[size_t(g) * M + i + 1] = q0 * Rm(0, 1) + q1 * Rm(1, 1);
+                    }
+                    ++i;
+                }
             // 間の段 (解いていない段) は線形に補間する
             for (int q = prev + 1; q < s; ++q) {
                 const double t = double(q - prev) / double(s - prev);
