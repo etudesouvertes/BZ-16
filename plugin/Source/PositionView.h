@@ -4,6 +4,7 @@
 // 音源と同じ写し方 (outline::mapPointFast) で輪郭に合わせて表示し、ドラッグは逆向きに写して書く。
 #pragma once
 #include "PluginProcessor.h"
+#include "SustainNotice.h"
 #include "../../cpp/src/OutlineGeom.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -61,6 +62,7 @@ private:
     juce::Label pickupLabel;
     std::unique_ptr<ComboAttachment> pickupAttachment;
     juce::Label warning, hint;
+    SustainNotice sustainNotice;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PositionView)
 };

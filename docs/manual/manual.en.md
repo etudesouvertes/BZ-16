@@ -1,0 +1,261 @@
+# Études ouvertes BZ-16 Manual
+
+Version @VERSION@ (preview)
+
+## 1. Introduction
+
+BZ-16 is a synthesizer that computes the sound of a struck or bowed metal plate from physics.
+
+- **Sound from shape:** you set the height of the plate (a Bézier surface) and its outline (a Bézier curve). BZ-16 computes how a plate of that shape vibrates and plays it. The 16 in the name is the number of control points (4 × 4) that set the height.
+- **Change the shape while it sounds:** turning the Shape knob bends a flat plate into a curved one. All the partials move with the shape.
+- **Three ways to excite the plate:** strike it with a mallet (Mallet), rub it with a bow (Bow), or pick up its vibration and feed it back into the plate (Feedback). Bow and Feedback keep sounding while you hold the key.
+- **Draw your own shape:** move the height control points and the outline to make a new plate (Shape page).
+
+**How to read this manual**
+
+- Hover over a button to see a short description.
+- "JA / EN" at the top right switches the display between Japanese and English. Knob and option names stay in English so that they match the names shown in your DAW.
+- BZ-16 is a physical model, so with some settings the bow or feedback may not sound at the intended pitch. See chapter 10.
+
+## 2. Overview
+
+![Figure 1 Overview (Main page)](images/en/main.png)
+
+From left to right, the top row has:
+
+1. **Page tabs:** Main / Shape / Modulation / Position. Each page covers one part of the sound.
+2. **Mini Keyboard:** shows or hides the keyboard at the bottom (chapter 8).
+3. **Factory...:** selects a factory preset (chapter 9).
+4. **Save... / Load...:** saves the settings to a file and loads them (chapter 9).
+5. **About:** shows the version, the components used and the preset folder. Please include the version when you report a problem. Close it with "×", the Esc key or a click outside the box.
+6. **JA / EN:** display language.
+
+The bottom row is the keyboard (chapter 8).
+
+![Figure 2 About](images/en/about.png)
+
+## 3. How BZ-16 works
+
+### Plates and modes
+
+A struck plate vibrates in several fixed patterns at once, called **modes**. Each mode has its own frequency (pitch) and decay rate, and together they make the timbre of the plate. Unlike strings and pipes, the mode frequencies of a metal plate are not whole-number multiples of each other, which gives a bell- or gong-like sound.
+
+BZ-16 computes these modes from the shape of the plate with the finite element method, and plays 40 of them together. It shifts the pitch of the whole plate to match the key you play.
+
+- With the mallet, the lowest mode sounds at the pitch of the key.
+- With the bow and feedback, the bowed mode (Bow mode) sounds at the pitch of the key.
+
+### Shape (Surface and Shape)
+
+- **Surface** selects the kind of curved surface: Dome, Saddle, Gutter, Free (an irregular surface) or Custom (your own shape).
+- **Shape** is the amount of bending, from a flat plate (0) to the selected surface (1). At Shape 1 the surface rises 15 mm from its lowest to its highest point.
+
+When the plate bends, only the modes that stretch the plate rise sharply in pitch; the others barely change. So turning Shape reshuffles the order of the partials. Shape also acts on notes that are already sounding.
+
+### Excitation (Exciter)
+
+- **Mallet:** strikes the plate once. It keeps ringing after you release the key until it dies away.
+- **Bow:** keeps rubbing the plate. The selected mode keeps sounding while you hold the key.
+- **Feedback:** picks up the vibration of the plate, passes only the band around the selected mode, and feeds it back into the plate (like an E-bow). It keeps sounding while you hold the key.
+
+**Bow mode** selects the mode that the bow and feedback play: Low, Mid or High, i.e. a low, middle or high mode. The choice changes the timbre a lot.
+
+## 4. Main page
+
+The picture on the left shows the current shape seen from above, coloured by height (blue is low, orange is high). It is for viewing only.
+
+- The colour range is fixed at a 15 mm rise. At Shape 0 the plate is a single flat colour; as Shape goes up, the colour differences and contour lines (every 1.5 mm) increase.
+- The mod wheel is included in the picture. The envelope and LFO from the Modulation page are not, because they differ from note to note.
+- The surface name and the amount of bending are shown below the picture.
+
+**Options**
+
+| Name | What it does |
+|---|---|
+| Surface | Kind of surface (Dome / Saddle / Gutter / Free / Custom). Set when a note starts; sounding notes keep their surface |
+| Exciter | How the plate is played (Mallet / Bow / Feedback). Set when a note starts |
+| Bow mode | Mode played by the bow and feedback (Low / Mid / High). Set when a note starts |
+| Mallet | Kind of mallet (Classic / Felt / Rubber / Wood / Metal). Set when a note starts |
+| Material | Material (Aluminium / Steel / Brass / Glass / Wood). Changes how long the plate rings and how long the high partials last. The frequency ratios do not change |
+
+**Knobs**
+
+| Name | What it does |
+|---|---|
+| Shape | Amount of bending, from a flat plate (0) to the surface (1). Also acts on sounding notes |
+| Hardness | Mallet hardness. Harder means a shorter contact and a brighter sound |
+| Pressure | Bow pressure, or feedback strength (×0.7 to ×1.4) |
+| Speed | Bow speed (×0.7 to ×1.4) |
+| Decay | Length of the ring (×0.25 to ×4) |
+| Width | Stereo width. 0 gives the same sound in both channels; 1 uses the left and right pickups as they are |
+| Volume | Overall volume (−36 to +6 dB) |
+
+**Mallets**
+
+- **Classic:** strikes with a fixed force pulse. Hardness changes the contact time (4 ms to 0.3 ms at C4).
+- **Felt / Rubber / Wood / Metal:** BZ-16 computes the collision from the mass and springiness of the mallet. Felt is soft and gets brighter the harder you play. Wood and Metal are hard and give a bright, clicky attack. Hardness scales their contact time from ×2 (0) to ×1/2 (1).
+
+**Materials**
+
+| Material | Sound |
+|---|---|
+| Aluminium | The basic material. About 5 seconds around C4 |
+| Steel | Long, and the high partials last too |
+| Brass | Long in the low range; the high partials die away quickly |
+| Glass | The high partials last well |
+| Wood | Short and muffled |
+
+With the bow and feedback, the bowed mode keeps sounding whatever the material. The material mainly shows in the ring after you release the key.
+
+**When the bow or feedback did not sustain**
+
+If a bowed or fed-back note did not sustain the selected mode, an orange message appears below the knobs (chapter 10).
+
+## 5. Shape page (drawing a shape)
+
+![Figure 3 Shape page](images/en/shape.png)
+
+Here you draw the shape played by the **Custom** surface. On the left is the picture you edit, in the middle the controls and calculation status, and on the right a 3D view. When you change the shape, Surface switches to Custom automatically.
+
+### Height
+
+- Drag one of the 4 × 4 control points up or down to change the height. Hold Shift to move it finely. Double-click to set it to 0.
+- Heights are relative. However you draw, the difference between the highest and lowest points is always 15 mm.
+- "Preset..." copies the Flat, Dome, Saddle, Gutter or Free shape.
+
+### Outline
+
+- Drag any of the 8 outline points (squares) to change the outline of the plate. Moves that make the outline cross itself, or that make it too thin, are not accepted.
+- The plate area is the same for every outline (0.06 m²).
+- "Preset..." offers Rounded square (the starting outline), Circle, Ellipse, Bar, Rounded rectangle, Rounded triangle, Peanut, Drop, Clover and Half moon.
+- When the outline changes, BZ-16 chooses the modes played by the bow and feedback (Low, Mid, High) again for that outline. Their numbers appear in the status line.
+
+### Calculation
+
+The calculation starts shortly after you release the mouse. It takes from a few seconds to about 10 seconds, depending on the computer.
+
+- You can keep playing during the calculation. A rough version becomes playable first ("Preview playing"), and the exact shape replaces it when it is finished.
+- With the bow or feedback, about 1 second is added to work out how to bow the new shape.
+- When it is finished, "Ready (seconds)" appears. If a mode is hard to bow on this shape, its name is shown.
+- The drawn shape is also computed again when a project is opened. Until it is ready, Custom plays a flat plate.
+
+### 3D view
+
+The view on the right shows the drawn shape in 3D. It is for viewing only.
+
+- Drag to rotate freely. Use the wheel to zoom, and double-click to return to the starting view.
+- The height is exaggerated 5 times ("Height x5" at the top right). The lower left shows the directions of the X, Y and Z axes.
+
+## 6. Modulation page
+
+Bends the plate on each note, separately for each note. This is added to the bending set by Shape and the mod wheel.
+
+| Name | What it does |
+|---|---|
+| Env amount | How much the envelope bends the plate (−1 to 1) |
+| Env attack | Time to rise from 0 to the maximum (0 to 2 s) |
+| Env decay | Time to fall from the maximum back to 0 (0.05 to 10 s). At the far right, Hold, it does not fall back |
+| LFO rate | Speed of the wobble (0.05 to 10 Hz) |
+| LFO depth | Depth of the wobble (0 to 0.5) |
+
+- Playing a sounding note again restarts the envelope and the LFO.
+- The bow and feedback are tuned to the shape after the movement settles (after the envelope returns; the centre of the LFO).
+
+## 7. Position page
+
+![Figure 4 Position page](images/en/position.png)
+
+Moves where the plate is struck, where it is bowed, and where the sound is picked up.
+
+- **S (strike):** where the mallet hits.
+- **B (bow):** where the bow touches, and where feedback pushes the plate.
+- **L, R (pickups):** where the left and right channels pick up the sound.
+
+Drag the markers on the plate, or use the knobs on the right (X and Y, in cm). Double-click a marker to return it to its starting position. Changes also act on sounding notes.
+
+- Points not used by the current exciter are drawn faintly.
+- **Pickup:** Auto uses the default pickups (different points for the mallet and the bow). Manual uses the L and R points. Moving L or R while in Auto switches to Manual.
+- When Custom has a different outline, the points follow the outline.
+
+**Warnings**
+
+If the bow point is close to a node (a line that does not move) of the bowed mode, the bow and feedback cannot work well, and a warning appears on the right.
+
+- "is on a node": it will not sustain here.
+- "is close to a node": it may not sustain, or sound quiet (bow only).
+
+## 8. Playing
+
+### On-screen keyboard (Mini Keyboard)
+
+- **Mini Keyboard** in the top row shows or hides the keyboard row at the bottom. Hiding it makes the window shorter.
+- It starts shown in the Standalone version and hidden in the VST3 version. The setting is saved with the project.
+- The keyboard covers the full MIDI range (C-1 to G9). Where you click sets the velocity (lower is stronger).
+- **Wheel / Press:** vertical sliders on the screen that stand in for the mod wheel and aftertouch.
+
+### Computer keyboard
+
+- Play with the keys A W S E D F T G Y H U J K O L P ;. The note of A is shown in the keyboard row.
+- "Oct -" and "Oct +", or the Left and Right arrow keys, change the octave. This also works while the keyboard is hidden.
+- If the keys do not play, click the on-screen keyboard first.
+
+### MIDI
+
+| Input | What it does |
+|---|---|
+| Notes (0–127) | Pitch. Velocity sets the mallet strength and how fast the bow starts (faster when stronger) |
+| Mod wheel (CC1) | Bends the plate from the Shape setting towards the fully curved shape |
+| Aftertouch (channel and poly) | Bow pressure, bow speed and feedback strength, up to ×1.3 |
+
+Up to 16 notes can sound at once. Beyond that, the oldest note is stopped.
+
+## 9. Presets
+
+### Factory presets
+
+Select them with "Factory..." in the top row. They also appear in your DAW's program list. The first part of the name is the category:
+
+- **Mallet:** struck sounds.
+- **Bow:** bowed sounds.
+- **Feedback:** feedback sounds.
+- **Morph:** sounds whose shape changes as they play, through Shape or Modulation.
+
+### Saving and loading
+
+- "Save..." saves all parameters and the drawn shape (height and outline) in one file (.json).
+- "Load..." loads one. Files saved by older versions can be loaded too. Settings missing from the file keep their current values, except the strike, bow and pickup positions and the mallet type, which return to their defaults.
+- The default folder is "Documents\\Etudes ouvertes\\BZ-16\\Presets". BZ-16 remembers the last folder you used. "Open" in the About window opens this folder.
+
+## 10. When the bow or feedback does not sound
+
+BZ-16 computes the friction between the bow and the plate from physics. As with a real instrument, under some conditions the bow cannot drive the selected mode, and another mode sounds or the sound stops. This is not a fault but a property of the physical model.
+
+If a note did not sustain the selected mode, the Main and Position pages show a message like this for a few seconds:
+
+> G9: the bow / feedback did not sustain the Mid mode.
+
+**Conditions that make it hard, and what to try**
+
+| Condition | What to try |
+|---|---|
+| The bow point is close to a node of the bowed mode (warning on the Position page) | Move the bow point (B). Double-click it to return it to the start |
+| A mode is hard to bow on the drawn shape (shown on the Shape page) | Choose another Bow mode. Change the shape slightly |
+| Very high notes on a bent plate | Set Bow mode to Low. Reduce Shape |
+| Extreme bow pressure or speed | Bring Pressure and Speed closer to 1 |
+
+**High notes on a bent plate**
+
+On a flat plate (Shape 0), every surface plays at the intended pitch over the full MIDI range. On a bent plate (Shape 1), the bow may lose to a lower mode from the following notes upwards (measured with Pressure and Speed at 1 and the default bow position):
+
+| Surface (Shape 1) | Hard to bow from |
+|---|---|
+| Dome | Mid: F8 (note 113) |
+| Saddle | Mid: A#8 (note 118) |
+| Gutter | Mid: B8 (note 119), High: G#6 (note 92) |
+| Free | None |
+
+## 11. Performance
+
+- With 16 notes sounding at once, the CPU load is about 15–20% of one core (measured on a Ryzen 9 8940HX).
+- Internally, BZ-16 runs at twice your DAW's sample rate.
+- The drawn shape is computed on a separate thread, so the sound does not stop during the calculation.

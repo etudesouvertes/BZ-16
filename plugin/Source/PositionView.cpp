@@ -190,6 +190,8 @@ void PositionView::timerCallback()
             w = what + tr("の点が節に近い位置です", " point is close to a node ") + amt
                 + tr("。持続しないか、小さな音になるかもしれません。", ": it may not sustain, or sound quiet.");
     }
+    const auto notice = sustainNotice.poll(proc);
+    if (notice.isNotEmpty()) w = w.isEmpty() ? notice : w + juce::newLine + notice;
     if (warning.getText() != w) warning.setText(w, juce::dontSendNotification);
     // Auto の収音点のつまみは薄く (回すと Manual になる)
     const float alpha = manual() ? 1.f : 0.45f;

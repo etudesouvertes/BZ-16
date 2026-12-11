@@ -93,6 +93,7 @@ int main(int argc, char** argv)
             p.bowMode = c.mode;
             p.mallet = c.mallet;
             eng.setParams(p);
+            const int warn0 = eng.sustainWarning().count;
             const int n = int(3.1 * SR);
             std::vector<float> l(static_cast<size_t>(n)), r(static_cast<size_t>(n));
             for (int i = 0; i < n; i += BLOCK) {
@@ -113,8 +114,10 @@ int main(int argc, char** argv)
             const double keyHz = 261.6255653 * std::pow(2.0, (note - 60) / 12.0);
             const double f = peakHz(l, a, SR);
             const double cents = 1200 * std::log2(f / keyHz);
-            std::printf("  %3d %8.1fHz: %6.1f %6.1f  %+8.0f c (%.0f Hz)%s%s\n", note, keyHz, 20 * std::log10(peak + 1e-20),
-                        10 * std::log10(e / (SR / 2) + 1e-20), cents, f, nan ? "  NaN!" : "", peak > 1.0 ? "  CLIP" : "");
+            const bool warned = eng.sustainWarning().count != warn0;  // 狙ったモードで持続しなかった (画面に知らせる)
+            std::printf("  %3d %8.1fHz: %6.1f %6.1f  %+8.0f c (%.0f Hz)%s%s%s\n", note, keyHz, 20 * std::log10(peak + 1e-20),
+                        10 * std::log10(e / (SR / 2) + 1e-20), cents, f, nan ? "  NaN!" : "", peak > 1.0 ? "  CLIP" : "",
+                        warned ? "  WARN" : "");
             bad += nan;
         }
     }

@@ -132,6 +132,7 @@ public:
     }
 
     static constexpr float kEnvHold = 10.f;
+    static constexpr double kSustainCheckSec = 0.6;  // 弓・フィードバックが持続しているかを見始める時間 (立ち上がりは最大 0.4 秒)
     static constexpr float kBowSigmaKnee = 2093.f;  // 弓・フィードバックで鳴らすモードの減衰の抑え方を変える周波数 (C7)
     static constexpr float kMalletSpeed = 3.f;  // 物理モデルのマレットを強さ 1 で打つ速さ (m/s)
 
@@ -410,6 +411,8 @@ public:
             if (fresh) { v->pm = pressureMul(*v); v->sm = speedMul(*v); }
             applyBowMul(*v);
             v->gateTarget = 1.f;
+            v->heldBlocks = 0;
+            v->sustainReported = false;
             if (fresh) {
                 v->gate = 0.f;
                 v->elapsed = 0;
@@ -481,6 +484,9 @@ public:
 
     // 今の曲面・Bow mode・変形量で、弓の位置のモード値が既定の位置の何倍か (画面の警告用、音を作るスレッドが毎ブロック書く)
     float bowCoupling() const { return bowCouplingShared.load(); }
+    // 狙ったモードで持続しなかった音 (checkSustain)。count が増えたら、note と mode (Bow mode の番号) が最新
+    struct SustainWarning { int count = 0, note = -1, mode = 0; };
+    SustainWarning sustainWarning() const { return {sustainCountShared.load(), sustainNoteShared.load(), sustainModeShared.load()}; }
 
     int activeVoices() const
     {
@@ -534,6 +540,9 @@ private:
         float xm = 0, vm = 0, hzScale = 1, hzK = 0, hzMass = 1, hzAlpha = 1, hzHyst = 0;
         int hzLeft = 0, contactSamples = 0, contacts = 0;
         int bowModeIndex() const { return bowMode; }
+        // 弓・フィードバックが狙ったモードで持続しているかの見張り (画面に知らせる)
+        int heldBlocks = 0;
+        bool sustainReported = false;
     };
     // ---- 打点・弓・収音点の位置 ----
     struct PosKey {
@@ -655,6 +664,7 @@ private:
     std::atomic<unsigned> busy {1u};       // 音を作る側が使っている枠のビット
     std::atomic<int> curSlotShared {0};    // curSlot の写し (作る側が読む)
     std::atomic<float> bowCouplingShared {1.f};
+    std::atomic<int> sustainCountShared {0}, sustainNoteShared {-1}, sustainModeShared {0};
     int lastPublished = 0;                 // 作る側だけが読み書き
     int curSlotForBuilder() const { return curSlotShared.load(); }
 
@@ -826,8 +836,35 @@ private:
                 v.pm += aMul * (pressureMul(v) - v.pm);
                 v.sm += aMul * (speedMul(v) - v.sm);
                 applyBowMul(v);
+                checkSustain(v);
             }
             updateShape(v);
+        }
+    }
+
+    // 弓・フィードバックで鍵を押さえている間、打鍵から kSustainCheckSec 後から 50ms ごとに、狙ったモード
+    // (と周波数が 1% 以内のモード。正方形に近い板の縮退した対) のエネルギーより大きいモードがほかにあれば、1 音につき 1 回知らせる。
+    // 全体に対する割合では判定しない (Free の高音では狙ったモードが最大のまま、ほかの 2 つが計 5 割を持ち、音程は正しい)。
+    // 物理モデルなので、形・位置・弓圧・音域によっては弓が負けてほかのモードが鳴る (rangecheck)
+    void checkSustain(Voice& v)
+    {
+        if (v.gateTarget <= 0.f || v.sustainReported) return;
+        ++v.heldBlocks;
+        const int start = int(kSustainCheckSec * sr / kShapeBlock), every = std::max(1, int(0.05 * sr / kShapeBlock));
+        if (v.heldBlocks < start || (v.heldBlocks - start) % every != 0) return;
+        const auto& mv = v.mv;
+        const float wt = mv.w2[v.target];
+        float eT = 0, eOther = 0;
+        for (int m = 0; m < mv.nm; ++m) {
+            const float e = mv.modeEnergy(m);
+            if (wt > 0 && mv.w2[m] > 0 && std::abs(mv.w2[m] / wt - 1.f) < 0.02f) eT += e;
+            else eOther = std::max(eOther, e);
+        }
+        if (eOther > 0 && eT < eOther) {
+            v.sustainReported = true;
+            sustainNoteShared.store(v.note);
+            sustainModeShared.store(v.bowMode);
+            sustainCountShared.fetch_add(1);
         }
     }
 

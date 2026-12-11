@@ -74,6 +74,9 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         modKnobs[3].slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " Hz"; };
         for (int i : {1, 2, 3}) modKnobs[size_t(i)].slider.updateText();
         modTitle.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.6f));
+        sustainLabel.setColour(juce::Label::textColourId, juce::Colour(0xffe0a040));
+        sustainLabel.setJustificationType(juce::Justification::topLeft);
+        addAndMakeVisible(sustainLabel);
         addAndMakeVisible(modTitle);
     }
 
@@ -219,6 +222,7 @@ void BZ16Editor::setPage(int p)
     for (auto& k : knobs) { k.slider.setVisible(main); k.label.setVisible(main); }
     for (auto& k : modKnobs) { k.slider.setVisible(mod); k.label.setVisible(mod); }
     modTitle.setVisible(mod);
+    sustainLabel.setVisible(main);
     shapeView.setVisible(page == 1);
     surfacePreview.setVisible(main);
     positionView.setVisible(page == 3);
@@ -236,6 +240,10 @@ void BZ16Editor::timerCallback()
         keyboard.grabKeyboardFocus();
     }
     if (Lang::version() != shownLang) applyLanguage();  // 他のインスタンスで切り替えた場合も
+    {
+        const auto t = sustainNotice.poll(proc);
+        if (sustainLabel.getText() != t) sustainLabel.setText(t, juce::dontSendNotification);
+    }
     if (proc.miniKeyboardShown.load() != miniKeyboardButton.getToggleState())  // プロジェクトを読み込んだとき
         setMiniKeyboardShown(proc.miniKeyboardShown.load());
 }
@@ -396,6 +404,8 @@ void BZ16Editor::resized()
             k.label.setBounds(c.removeFromTop(20));
             k.slider.setBounds(c);
         }
+        m.removeFromTop(10);
+        sustainLabel.setBounds(m.removeFromTop(40).reduced(8, 0));
     }
     {
         auto m = r;

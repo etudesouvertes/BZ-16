@@ -5,6 +5,7 @@
 #include "LanguageSwitch.h"
 #include "PositionView.h"
 #include "ShapeView.h"
+#include "SustainNotice.h"
 #include "SurfacePreview.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
@@ -49,6 +50,8 @@ private:
     std::array<Knob, 7> knobs;
     std::array<Knob, 5> modKnobs;  // 変形量の自動化 (エンベロープと LFO)
     juce::Label modTitle;
+    juce::Label sustainLabel;     // Main ページ: 弓・フィードバックが持続しなかったときの知らせ
+    SustainNotice sustainNotice;
     // 確認用: モジュレーションホイールとアフタータッチの代わり (MIDI の値と同じ所に書く)
     juce::Slider wheelSlider, pressSlider;
     juce::Label wheelLabel, pressLabel;
