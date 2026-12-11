@@ -168,7 +168,7 @@ void PositionView::refreshOutline()
     if (surf == shownSurface && o == shownOutline && !poly.empty()) return;
     shownSurface = surf;
     shownOutline = o;
-    standard = surf != bz16::kCustomSurface || bz16::isStandardOutline(o);
+    standard = (surf != bz16::kCustomSurface && surf != bz16::kDrumSurface) || bz16::isStandardOutline(o);
     if (standard) {
         poly = stdPoly;
         cands = stdCands;

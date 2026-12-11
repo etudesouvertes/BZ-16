@@ -258,11 +258,44 @@ public:
 
     // 張力の軸 (ドラムヘッド): 段 s の張力は tension(k)、k = s / (nSteps - 1)。並びは buildAxis と同じ
     std::vector<float> buildTensionAxis(const std::function<double(double)>& tension, const float* flatF, const float* flatV,
-                                        int nModes, int nExtra, int nSteps, int threads, std::vector<double>* minMac = nullptr) const
+                                        int nModes, int nExtra, int nSteps, int threads, std::vector<double>* minMac = nullptr,
+                                        std::atomic<int>* progress = nullptr, const std::vector<int>& steps = {},
+                                        std::vector<Modes>* keep = nullptr, const std::atomic<bool>* cancel = nullptr) const
     {
         const SpMat Kt = tensionMatrix(true);
         return buildAxisK([&](double k) -> SpMat { return tensionK(Kt, tension(k)); }, flatF, flatV, nModes, nExtra, nSteps,
-                          threads, nullptr, minMac, {}, nullptr, nullptr, true);
+                          threads, progress, minMac, steps, keep, cancel, true, true);
+    }
+
+    // ---- ドラムヘッド (標準の表 drumtables と、描いた輪郭の計算 CustomBuilder で共通) ----
+    // 張力の段: β = T R² / D (R は同じ面積 0.06 m² の円の半径)。11 段、2 番目と 40 番目のモードの比の変化がほぼ均等
+    static constexpr int kDrumSteps = 11;
+    static constexpr double kDrumBetas[kDrumSteps] = {0, 2, 4.5, 8, 13, 21, 35, 60, 120, 400, 10000};
+    static double drumBeta(double k, int nSteps = kDrumSteps)
+    {
+        return kDrumBetas[size_t(std::clamp(int(std::lround(k * (nSteps - 1))), 0, kDrumSteps - 1))];
+    }
+    static double drumTension(double k, int nSteps = kDrumSteps)
+    {
+        const double D = kE * std::pow(kH, 3) / (12 * (1 - kNu * kNu));
+        const double R = std::sqrt(0.06 / 3.141592653589793);
+        return drumBeta(k, nSteps) * D / (R * R);
+    }
+    // 張力の軸 (buildTensionAxis の結果) の周波数を、段ごとに最低モードが lowest になるようにそろえ、減衰の列も合わせる
+    // (張力では音程を変えず音色だけを変える)。lowest は平板 (段 0) の最低モード
+    static void normalizeDrumAxis(std::vector<float>& blob, int M, int S, double lowest)
+    {
+        for (int s = 0; s < S; ++s) {
+            float* f = &blob[size_t(s) * M];
+            float lo = 1e30f;
+            for (int m = 0; m < M; ++m) lo = std::min(lo, f[m]);
+            if (!(lo > 0)) continue;
+            const double sc = lowest / lo;
+            for (int m = 0; m < M; ++m) {
+                f[m] = float(f[m] * sc);
+                blob[size_t(S) * M + size_t(s) * M + m] = float(1.2 + 1.75e-6 * double(f[m]) * f[m]);
+            }
+        }
     }
 
     // buildAxis の本体。stiffness(k) が段の剛性行列
@@ -270,10 +303,13 @@ public:
                                   int nModes, int nExtra, int nSteps, int threads, std::atomic<int>* progress = nullptr,
                                   std::vector<double>* minMac = nullptr, const std::vector<int>& steps = {},
                                   std::vector<Modes>* keep = nullptr, const std::atomic<bool>* cancel = nullptr,
-                                  bool alignPairs = false) const
+                                  bool alignPairs = false, bool exact = false) const
     {
+        // exact: まとめて解く方式を使わず Spectra で解く (張力の軸。平板のモードから出発する方式では、張力が強い段で
+        // 膜のモードを表せず、無効な固有値になった)
+        const int depth = exact ? 0 : blockDepth;
         const int M = nModes, ME = nModes + nExtra, G = mesh->ng;
-        const Eigen::MatrixXd* X0 = blockDepth > 0 ? &flatStart(ME) : nullptr;
+        const Eigen::MatrixXd* X0 = depth > 0 ? &flatStart(ME) : nullptr;
         std::vector<Modes> local;
         if (!keep) keep = &local;
         if (int(keep->size()) != nSteps) keep->assign(size_t(nSteps), Modes {});
@@ -294,7 +330,7 @@ public:
                 const int s = todo[size_t(i)];
                 const double k = double(s) / (nSteps - 1);
                 const SpMat K = stiffness(k);
-                res[size_t(s)] = blockDepth > 0 ? solveBlockK(K, ME, *X0, blockDepth, perStep) : solveK(K, ME);
+                res[size_t(s)] = depth > 0 ? solveBlockK(K, ME, *X0, depth, perStep) : solveK(K, ME);
                 if (progress) ++*progress;
             }
         };
@@ -326,7 +362,8 @@ public:
                     for (int g = 0; g < G; ++g) d += pv[size_t(g) * M + i] * r.values[size_t(g) * ME + j];
                     const double mc = d * d / (np[size_t(i)] * nc[size_t(j)]);
                     mac[size_t(i) * ME + j] = mc;
-                    cost[size_t(i) * ME + j] = (1 - mc) + 2.0 * std::abs(std::log(pf[i] / r.freqs[size_t(j)]));
+                    const double c = (1 - mc) + 2.0 * std::abs(std::log(pf[i] / r.freqs[size_t(j)]));
+                    cost[size_t(i) * ME + j] = std::isfinite(c) ? c : 1e9;  // 無効な値で割り当て問題が終わらなくならないよう
                 }
             const auto col = hungarian(cost, M, ME);
             double* cf = &Ft[size_t(s) * M];

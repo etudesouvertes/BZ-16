@@ -9,6 +9,7 @@
 // 使い方: drumtables <data> <出力ディレクトリ> [スレッド数] [β の並び (カンマ区切り 11 個、試す用)]
 #include "../src/ShellFem.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -29,7 +30,7 @@ int main(int argc, char** argv)
     const int threads = argc > 3 ? std::atoi(argv[3]) : 8;
     constexpr int M = 40, E = 8, S = 11;
     constexpr double kPi = 3.141592653589793;
-    std::vector<double> kBetas = {0, 2, 4.5, 8, 13, 21, 35, 60, 120, 400, 10000};
+    std::vector<double> kBetas(std::begin(ShellFem::kDrumBetas), std::end(ShellFem::kDrumBetas));  // 既定は ShellFem の段
     if (argc > 4) {
         kBetas.clear();
         for (const char* q = argv[4]; *q;) {
@@ -56,23 +57,25 @@ int main(int argc, char** argv)
     const double D = ShellFem::kE * std::pow(ShellFem::kH, 3) / (12 * (1 - ShellFem::kNu * ShellFem::kNu));
     const double R = std::sqrt(0.06 / kPi);
     auto beta = [&](double k) { return kBetas[size_t(std::lround(k * (S - 1)))]; };
-    auto tension = [&](double k) { return beta(k) * D / (R * R); };
+    // 既定の段なら ShellFem::drumTension (描いた輪郭の計算と同じ式)
+    const bool def = std::equal(kBetas.begin(), kBetas.end(), std::begin(ShellFem::kDrumBetas));
+    auto tension = [&](double k) { return def ? ShellFem::drumTension(k, S) : beta(k) * D / (R * R); };
 
     const auto t0 = Clock::now();
     auto blob = fem.buildTensionAxis(tension, flatF.data(), flatV.data(), M, E, S, threads);
     std::printf("解いた: %.1f 秒\n", secs(t0));
 
     // 段ごとに最低モードを平板の最低モードにそろえる
+    std::vector<float> lows(S);
     for (int s = 0; s < S; ++s) {
-        float* f = &blob[size_t(s) * M];
         float lo = 1e30f;
-        for (int m = 0; m < M; ++m) lo = std::min(lo, f[m]);
-        const double sc = flat.freqs[0] / lo;
-        std::printf("段 %2d  β=%7g  最低 %8.1f Hz (倍率 %6.3f)  比:", s, beta(double(s) / (S - 1)), lo, 1 / sc);
-        for (int m = 0; m < M; ++m) {
-            f[m] = float(f[m] * sc);
-            blob[size_t(S) * M + size_t(s) * M + m] = float(1.2 + 1.75e-6 * double(f[m]) * f[m]);
-        }
+        for (int m = 0; m < M; ++m) lo = std::min(lo, blob[size_t(s) * M + m]);
+        lows[size_t(s)] = lo;
+    }
+    ShellFem::normalizeDrumAxis(blob, M, S, flat.freqs[0]);
+    for (int s = 0; s < S; ++s) {
+        const float* f = &blob[size_t(s) * M];
+        std::printf("段 %2d  β=%7g  最低 %8.1f Hz (倍率 %6.3f)  比:", s, beta(double(s) / (S - 1)), lows[size_t(s)], lows[size_t(s)] / flat.freqs[0]);
         for (int m = 1; m < 9; ++m) std::printf(" %.3f", f[m] / f[0]);
         std::printf("  40 番目 %.2f\n", f[M - 1] / f[0]);
     }

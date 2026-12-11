@@ -132,6 +132,7 @@ public:
         float lfoDepth = 0.f;     // 0〜0.5
         int mallet = 0;           // kMallets の番号 (発音時に決まる)
         int edge = 0;             // Edge (発音時に決まる。Custom では描いた形を計算したときの縁)
+        bool drumCustom = false;  // 描いた輪郭が今のものと違う (Drumhead はその輪郭で計算した枠で鳴る。まだなければ埋め込んだ表)
         // 打点・弓・収音点の位置 (m、今の輪郭の上の座標。ほかの輪郭では輪郭に合わせて写す。縁から 5mm より外は内側へ寄せる)。
         // 発音中の音にもかかる。既定は Positions と同じ (既定のままなら以前と同じ音)
         float strikeX = float(Positions::strikeX), strikeY = float(Positions::strikeY);
@@ -213,6 +214,7 @@ public:
             }
             sl.standard = true;
             sl.clamped = false;
+            sl.drum = false;
             sl.have = PosKey::of(Params {});
             sl.hasTab = false;
         }
@@ -292,15 +294,16 @@ public:
     // 枠 i に、表 t の軸 axis と弓の動作点 bow[モード][k=0,0.25,..,1] を書く (作る側のスレッドで呼ぶ)
     // targets: Low・Mid・High で鳴らすモードの番号 (今の輪郭では kBowModes)
     // poly・cands: 輪郭を変えたときの輪郭の多角形と、位置を寄せる候補 (outline::mapCandidates)。null なら今の輪郭
-    // clamped: 縁を固定した板として計算した形か (sp・targets もその縁のもの)
+    // clamped: 縁を固定した板として計算した形か (sp・targets もその縁のもの)。drum: ドラムヘッド (張力の軸) として計算した形か
     void writeSlot(int i, const ShapeTable& t, const std::string& axis, const BowPoint (&bow)[3][5], const Spots& sp = {},
                    const int (&targets)[3] = kBowModes, const std::vector<Vec2>* poly = nullptr, const std::vector<double>* cands = nullptr,
-                   bool clamped = false)
+                   bool clamped = false, bool drum = false)
     {
         auto& sl = slots[size_t(i)];
         for (int m = 0; m < 3; ++m) sl.targets[m] = targets[m];
         fillSpots(sl.cache, t, axis, sp);
         sl.clamped = clamped;
+        sl.drum = drum;
         for (int m = 0; m < 3; ++m)
             for (int k = 0; k < 5; ++k) sl.bow[m][k] = bow[m][k];
         // 位置を後から動かせるよう、格子ごと写しておく (音を作る側が、使うときに今の位置で計算し直す)
@@ -382,7 +385,7 @@ public:
         Voice* v = nullptr;
         // 同じ鍵は同じ板を鳴らし直す。ただし曲面・励振・マレットの種類・描いた形が変わっていたら、新しいボイスで鳴らす
         // (前の音はそのまま減衰する。描き換えた形が次の打鍵からすぐ聞こえるように)
-        const int surf = std::clamp(params.surface, 0, kDrumSurface);
+        const int surf = playSurface();
         // 縁: 描いた形は計算したときの縁 (Edge を切り替えると計算し直すので、終わるまでは前の縁)。ドラムヘッドは固定
         const int edge = edgeOf(surf);
         for (auto& x : voices)
@@ -655,6 +658,7 @@ private:
         std::string axis;
         bool hasTab = false, standard = true;
         bool clamped = false;            // 縁を固定した板として計算した形
+        bool drum = false;               // ドラムヘッド (描いた輪郭に張力) として計算した形
         Spots spots;                     // 既定の位置をこの輪郭に写したもの
         std::vector<Vec2> poly;          // 輪郭 (standard なら空)
         std::vector<double> cands;
@@ -773,6 +777,13 @@ private:
     const AxisCache& axisOf(const Voice& v) const
     {
         return v.surface == kCustomSurface ? slots[size_t(v.slot)].cache : edges[size_t(v.edge)].cache[size_t(axisIndex(v.surface))];
+    }
+    // 鳴らす曲面。Drumhead で輪郭を変えていて、その輪郭のドラムヘッドを計算し終えていれば、描いた形の枠 (Custom と同じ扱い)
+    int playSurface() const
+    {
+        const int s = std::clamp(params.surface, 0, kDrumSurface);
+        if (s == kDrumSurface && params.drumCustom && slots[size_t(curSlot)].drum) return kCustomSurface;
+        return s;
     }
     // 曲面 surf で鳴らすときの縁
     int edgeOf(int surf) const
@@ -901,7 +912,7 @@ private:
         wantPos = PosKey::of(params);
         {
             // ビット: 縁×kNumAxes + 軸
-            const int ps = std::clamp(params.surface, 0, kDrumSurface);
+            const int ps = playSurface();
             unsigned used = ps != kCustomSurface ? 1u << (edgeOf(ps) * kNumAxes + axisIndex(ps)) : 0u;
             for (const auto& v : voices)
                 if (v.active && v.surface != kCustomSurface) used |= 1u << (v.edge * kNumAxes + axisIndex(v.surface));
@@ -912,7 +923,7 @@ private:
         for (int i = 0; i < kSlots; ++i)
             if (b & (1u << i)) refreshSlot(slots[size_t(i)]);
         {
-            const int surf = std::clamp(params.surface, 0, kDrumSurface), bm = std::clamp(params.bowMode, 0, 2);
+            const int surf = playSurface(), bm = std::clamp(params.bowMode, 0, 2);
             const auto& es = edges[size_t(edgeOf(surf))];
             const auto& c = surf == kCustomSurface ? slots[size_t(curSlot)].cache : es.cache[size_t(axisIndex(surf))];
             const size_t T = size_t(surf == kCustomSurface ? slots[size_t(curSlot)].targets[bm] : es.targets[bm]);

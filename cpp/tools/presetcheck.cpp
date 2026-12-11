@@ -129,6 +129,7 @@ int main(int argc, char** argv)
         }
         if (has(s, "edge")) p.edge = str(s, "edge") == "Clamped" ? 1 : 0;
         builder.setClamped(p.edge == 1);
+        builder.setDrum(p.surface == kDrumSurface);
         if (has(s, "mallet")) {
             const auto m = str(s, "mallet");
             for (int i = 0; i < kNumMallets; ++i) if (m == kMallets[i].name) p.mallet = i;
@@ -148,14 +149,18 @@ int main(int argc, char** argv)
 
         std::string warn;
         double secs = 0;
-        if (p.surface == kCustomSurface) {
+        // ドラムヘッドで輪郭を変えているものは、その輪郭で計算した枠で鳴らす (プラグインと同じ)
+        const bool drumCustom = p.surface == kDrumSurface && has(s, "outline") && !isStandardOutline(arr(s, "outline"));
+        p.drumCustom = drumCustom;
+        if (p.surface == kCustomSurface || drumCustom) {
             CustomBuilder::Heights h = arr(s, "custom");
             CustomBuilder::Outline o = arr(s, "outline");
             builder.request(h, o);
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
             while (true) {
                 const auto st = builder.status();
-                if (!st.busy && st.ready && st.heights == h && st.outline == o && st.clamped == (p.edge == 1)) {
+                if (!st.busy && st.ready && (drumCustom || st.heights == h) && st.outline == o && st.drum == drumCustom
+                    && st.clamped == (p.edge == 1 || drumCustom)) {
                     for (int m = 0; m < 3; ++m) if (!st.bowable[m]) warn += std::string(warn.empty() ? "  may not sustain:" : "") + " " + modes[size_t(m)];
                     secs = st.seconds;
                     if (!isStandardOutline(o))

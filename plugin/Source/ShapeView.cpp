@@ -99,7 +99,7 @@ ShapeView::ShapeView(BZ16Processor& p) : proc(p)
     outlinePreset.onChange = [this] {
         const int i = outlinePreset.getSelectedId() - 1;
         if (i < 0 || outlinePatterns()[size_t(i)].o == o) return;
-        selectCustomSurface();
+        selectCustomSurface(true);
         setShape(h, outlinePatterns()[size_t(i)].o, true);
     };
     hint.setFont(juce::FontOptions(11.f));
@@ -350,7 +350,8 @@ void ShapeView::paint(juce::Graphics& g)
                                                         : tr("完了（", "Ready (") + juce::String(status.seconds, 1) + tr(" 秒）", " s)");
         if (built() && !bz16::isStandardOutline(o))
             line << tr("   弓のモード ", "   bow modes ") << status.targets[0] << ", " << status.targets[1] << ", " << status.targets[2];
-        if (built() && status.clamped) line << tr("   縁を固定", "   clamped edge");
+        if (built() && status.drum) line << tr("   ドラムヘッド", "   drumhead");
+        else if (built() && status.clamped) line << tr("   縁を固定", "   clamped edge");
         g.setColour(juce::Colours::white.withAlpha(0.7f));
         g.drawText(line, r.removeFromTop(18), juce::Justification::centredLeft);
         if (!weak.isEmpty()) {
@@ -443,7 +444,7 @@ void ShapeView::mouseUp(const juce::MouseEvent&)
     if (drag < 0) return;
     drag = -1;
     if (h != proc.getCustomHeights() || o != proc.getCustomOutline()) {
-        selectCustomSurface();
+        selectCustomSurface(h == proc.getCustomHeights());  // 輪郭だけを動かしたなら Drumhead のまま
         setShape(h, o, false);
     } else {
         rebuildGeometry(false);
@@ -502,17 +503,22 @@ void ShapeView::updateSurfaceNote()
     const auto name = p != nullptr ? p->getCurrentValueAsText() : juce::String();
     const bool show = p != nullptr && name != "Custom";
     if (show) {
-        const auto t = Lang::tr("Surface は今 %s です。ここで描く形は Custom で鳴ります（点を動かすと Custom に切り替わります）。",
-                                "Surface is now %s. The shape drawn here plays with Custom (moving a point switches to Custom).")
-                           .replace("%s", name);
+        const auto t = name == "Drumhead"
+                           ? Lang::tr("Surface は今 Drumhead です。ここで描く輪郭の膜で鳴ります（高さは使いません。高さの点を動かすと Custom に切り替わります）。",
+                                      "Surface is now Drumhead. It plays a membrane with the outline drawn here (heights are not used; moving a height point switches to Custom).")
+                           : Lang::tr("Surface は今 %s です。ここで描く形は Custom で鳴ります（点を動かすと Custom に切り替わります）。",
+                                      "Surface is now %s. The shape drawn here plays with Custom (moving a point switches to Custom).")
+                                 .replace("%s", name);
         if (surfaceNote.getText() != t) surfaceNote.setText(t, juce::dontSendNotification);
     }
     if (surfaceNote.isVisible() != show) surfaceNote.setVisible(show);
 }
 
-void ShapeView::selectCustomSurface()
+void ShapeView::selectCustomSurface(bool outlineOnly)
 {
     if (auto* p = proc.apvts.getParameter("surface")) {
+        // ドラムヘッドは描いた輪郭で鳴るので、輪郭だけを変えたときは Drumhead のまま
+        if (outlineOnly && int(p->convertFrom0to1(p->getValue())) == bz16::kDrumSurface) return;
         const float v = p->convertTo0to1(float(bz16::kCustomSurface));
         if (std::abs(p->getValue() - v) > 1e-6f) {
             p->beginChangeGesture();

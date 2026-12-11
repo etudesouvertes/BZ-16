@@ -76,6 +76,7 @@ private:
     bz16::Engine engine;
     std::string tablesJson, tablesJsonC;
     std::unique_ptr<bz16::CustomBuilder> builder;
+    std::atomic<bool> outlineCustom {false};  // 描いた輪郭が今のもの (角の丸い正方形) と違う (Drumhead の枠を使うか)
     std::vector<float> mono, right;
     juce::Array<FactoryPreset> factory;
     int currentProgram = 0;

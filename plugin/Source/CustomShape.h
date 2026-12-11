@@ -6,6 +6,8 @@
 // 高さの表を有限要素法で作り (約6〜9秒)、Low・Mid・High の弓の簡易な地図を作り (約1〜3秒)、Engine の空いた枠に書いて渡す。
 // 計算中に新しい形が来たら、今の計算が終わってから最新の形だけを計算し直す。
 // 縁 (Edge) を切り替えたら、最後に頼まれた形をその縁で計算し直す (縁を固定した板は表・モード・弓の位置がすべて別)。
+// ドラムヘッド (Surface: Drumhead) で輪郭を変えているときは、高さの代わりにその輪郭の張力の軸を計算する (縁は固定)。
+// 輪郭が今のもののドラムヘッドは埋め込んだ表で鳴るので計算しない。Custom と Drumhead を切り替えたら計算し直す。
 #pragma once
 #include "../../cpp/src/BowSearch.h"
 #include "../../cpp/src/OutlineMesh.h"
@@ -60,6 +62,13 @@ public:
         if (b && !flatRawC) return;  // 表がない (試験用)
         // 計算中の形は最後まで計算し、その後に計算し直す (ここで仕上げを止めると、止めた形を誰も計算し直さないことがある)
         wantClamped.store(b);
+    }
+
+    // ドラムヘッドにするか (Surface が Drumhead のとき true)。音を作るスレッドから毎ブロック呼んでよい (ロックなし)
+    void setDrum(bool b)
+    {
+        if (b && !flatRawC) return;  // 縁を固定した板の表がない (試験用)
+        wantDrum.store(b);
     }
 
     ~CustomBuilder()
@@ -148,6 +157,12 @@ private:
     std::atomic<bool> needBow {false}; // 弓の地図が要る (励振が弓・フィードバック)
     std::atomic<bool> wantClamped {false}; // 縁を固定した板にする (音を作るスレッドが書く)
     bool builtClamped = false;         // いま鳴っている (計算を始めた) 形の縁 (作る側だけが使う。最初の枠は自由端の平板)
+    std::atomic<bool> wantDrum {false};    // ドラムヘッドにする (音を作るスレッドが書く)
+    bool builtDrum = false;            // 計算を始めた形がドラムヘッドか (作る側だけが使う)
+    // 最後に全段を渡した形 (同じものを頼まれたら計算しない。作る側だけが使う)
+    bool pubValid = false, pubClamped = false, pubDrum = false;
+    Heights pubH {};
+    Outline pubO = standardOutline();
     Heights lastH {};                  // 最後に頼まれた形 (縁を切り替えたときに計算し直す。作る側だけが使う)
     Outline lastO = standardOutline();
     bool mapMissing = false;           // いま鳴っている形の弓の地図を作っていない (作る側だけが使う)
@@ -170,7 +185,7 @@ private:
             {
                 std::unique_lock<std::mutex> lk(mx);
                 // needBow はロックなしで変わるので、0.1 秒ごとにも見る
-                auto edgeChanged = [this] { return wantClamped.load() != builtClamped; };
+                auto edgeChanged = [this] { return wantClamped.load() != builtClamped || wantDrum.load() != builtDrum; };
                 while (!cv.wait_for(lk, std::chrono::milliseconds(100),
                                     [&] { return quit || hasWant || (mapMissing && needBow.load()) || edgeChanged(); })) {}
                 if (quit) return;
@@ -193,7 +208,7 @@ private:
                     h = want;
                     o = wantOutline;
                     hasWant = false;
-                } else {  // 縁が変わった: 最後の形をその縁で計算し直す
+                } else {  // 縁 (または Custom と Drumhead) が変わった: 最後の形をその縁で計算し直す
                     h = lastH;
                     o = lastO;
                     st.busy = true;
@@ -388,12 +403,18 @@ private:
     {
         const auto t0 = std::chrono::steady_clock::now();
         const int M = work.nModes, S = work.nSteps;
-        const bool flat = isFlat(h);
+        const bool drum = wantDrum.load();
+        builtDrum = drum;
+        builtClamped = wantClamped.load();
+        const bool clamped = builtClamped || drum;  // ドラムヘッドは縁を固定
+        // ドラムヘッドで輪郭が今のもの: 埋め込んだ表で鳴るので計算しない
+        if (drum && isStandardOutline(o)) return;
+        // 最後に全段を渡した形と同じなら計算しない (Custom と Drumhead を行き来したときなど)。ドラムヘッドは高さを使わない
+        if (pubValid && pubDrum == drum && pubClamped == clamped && pubO == o && (drum || pubH == h)) return;
+        const bool flat = !drum && isFlat(h);
         initDone = 0; femDone = 0; mapDone = 0;
         previewDone = false;
         mapMissing = false;
-        const bool clamped = wantClamped.load();
-        builtClamped = clamped;
         const bool sameBase = base.valid && base.outline == o && base.clamped == clamped;
         const bool standard = isStandardOutline(o);
         {
@@ -421,9 +442,19 @@ private:
         const float* flatF = base.flatAxis.data();
         const float* flatV = base.flatAxis.data() + size_t(2) * S * M;
         std::vector<ShellFem::Modes> keep;
+        // 高さの軸、またはドラムヘッドなら張力の軸 (段ごとに最低モードを平板にそろえる。張力では音程を変えない)
+        float lowest = 1e30f;
+        for (int m = 0; m < M; ++m) lowest = std::min(lowest, flatF[m]);
+        auto solve = [&](const std::vector<int>& steps) {
+            if (!drum) return base.fem->buildAxis(h, flatF, flatV, M, kExtra, S, nThreads, &femDone, nullptr, steps, &keep, &newer);
+            auto blob = base.fem->buildTensionAxis([S](double k) { return ShellFem::drumTension(k, S); }, flatF, flatV, M, kExtra, S,
+                                                   nThreads, nullptr, &femDone, steps, &keep, &newer);
+            if (!blob.empty()) ShellFem::normalizeDrumAxis(blob, M, S, lowest);
+            return blob;
+        };
         // 1) 試し鳴らし: k=0.5 と 1 だけを解き、間は補間する。弓の動作点は全段で平板の点 (地図は仕上げで作る)
         {
-            const auto blob = base.fem->buildAxis(h, flatF, flatV, M, kExtra, S, nThreads, &femDone, nullptr, {S / 2, S - 1}, &keep, &newer);
+            const auto blob = solve({S / 2, S - 1});
             if (blob.empty()) return;
             work.addAxis(axis, blob.data(), blob.size() * sizeof(float));
             if (!publishShape(h, o, bow, bowable, true, t0, false)) return;
@@ -431,7 +462,7 @@ private:
         if (newer) return;  // 新しい形が来ていたら、仕上げはしない
         // 2) 仕上げ: 残りの段を解き、全段で追跡し直す (k=0.5・1 は解き直さない)
         {
-            const auto blob = base.fem->buildAxis(h, flatF, flatV, M, kExtra, S, nThreads, &femDone, nullptr, {}, &keep, &newer);
+            const auto blob = solve({});
             if (blob.empty()) return;
             work.addAxis(axis, blob.data(), blob.size() * sizeof(float));
         }
@@ -479,8 +510,11 @@ private:
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
         engine.writeSlot(slot, work, "custom", bow, base.spots, base.targets, base.standard ? nullptr : &base.poly,
-                         base.standard ? nullptr : &base.cands, base.clamped);
+                         base.standard ? nullptr : &base.cands, base.clamped, builtDrum);
         engine.publish(slot);
+        // 全段を渡した形を覚える (試し鳴らしは途中なので覚えない)
+        pubValid = !preview;
+        pubH = h; pubO = o; pubClamped = base.clamped; pubDrum = builtDrum;
         const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         std::lock_guard<std::mutex> lk(mx);
         st.ready = true;
@@ -489,6 +523,7 @@ private:
         st.preview = preview;
         st.bowMapped = mapped;
         st.clamped = base.clamped;
+        st.drum = builtDrum;
         for (int i = 0; i < 3; ++i) { st.bowable[i] = bowable[i]; st.targets[i] = base.targets[i]; }
         if (preview) {
             st.previewSeconds = sec;

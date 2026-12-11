@@ -7,6 +7,7 @@
 //   edgecheck <data> full   : 同じものを MIDI の全域 (ノート 0〜127) で、Shape 0・1
 //   edgecheck <data> custom : 描いた形を縁を固定した板として計算させ (今の輪郭・円)、同じように鳴らす。
 //                             途中で Edge を Free に戻して、計算し直されることも確かめる
+//   edgecheck <data> drumcustom : 描いた輪郭 (円) のドラムヘッド。山の比を円形の膜と比べ、Custom との行き来も確かめる
 //   edgecheck <data> drum   : ドラムヘッド (Surface = Drumhead)。縁を固定した平板との RMS の差 (Shape 0・0.5・1、C4・強さ 0.6、
 //                             全励振) と、Shape 0・0.5・1 × 励振 × ノート 36〜96 (12 ごと) の音程・知らせ・NaN
 #include "../../plugin/Source/CustomShape.h"
@@ -266,6 +267,121 @@ int main(int argc, char** argv)
                         rp - ref);
         }
         return 0;
+    }
+
+    if (mode == "drumcustom") {  // 描いた輪郭のドラムヘッド (円)。円形の膜の比、Custom との行き来、今の輪郭に戻す
+        std::setvbuf(stdout, nullptr, _IONBF, 0);
+        const auto json = readAll(dir + "/tables/tables.json");
+        const auto flat = readAll(dir + "/tables/dome.bin");
+        const auto jsonC = readAll(dir + "/tables_clamped/tables.json");
+        const auto flatC = readAll(dir + "/tables_clamped/dome.bin");
+        const auto mesh = readAll(dir + "/mesh/mesh.bin");
+        CustomBuilder builder(eng, std::string(json.begin(), json.end()), flat.data(), flat.size(), mesh.data(), mesh.size());
+        const std::string jc(jsonC.begin(), jsonC.end());
+        builder.setClampedData(jc, flatC.data(), flatC.size());
+        builder.setNeedBowMap(true);
+        auto ring = [](double r) {
+            CustomOutline o {};
+            for (int i = 0; i < 8; ++i) {
+                const double th = 2 * 3.14159265358979323846 * i / 8;
+                o[size_t(2 * i)] = std::cos(th) * r;
+                o[size_t(2 * i + 1)] = std::sin(th) * r;
+            }
+            return o;
+        };
+        const CustomHeights dome {0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0};
+        const auto circle = ring(1.0);
+        // drum: Drumhead で鳴らすか。drumCustom: 輪郭を変えているか (プラグインの outlineCustom)
+        auto waitReady = [&](const CustomHeights& h, const CustomOutline& o, bool drum, bool clamped) {
+            const auto t0 = std::chrono::steady_clock::now();
+            std::vector<float> l(BLOCK), r(BLOCK);
+            Engine::Params p;
+            p.surface = drum ? kDrumSurface : kCustomSurface;
+            p.drumCustom = true;
+            eng.setParams(p);
+            for (;;) {
+                eng.render(l.data(), r.data(), BLOCK);
+                const auto st = builder.status();
+                if (!st.busy && st.ready && (drum || st.heights == h) && st.outline == o && st.drum == drum && st.clamped == clamped
+                    && !st.preview && st.bowMapped) break;
+                if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(90)) {
+                    std::printf("  TIMEOUT busy %d ready %d preview %d mapped %d drum %d clamped %d outline %d heights %d\n", int(st.busy),
+                                int(st.ready), int(st.preview), int(st.bowMapped), int(st.drum), int(st.clamped), int(st.outline == o),
+                                int(st.heights == h));
+                    std::exit(2);
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+            for (int i = 0; i < 4; ++i) eng.render(l.data(), r.data(), BLOCK);
+            const auto st = builder.status();
+            std::printf("  ready %.1f s (計算 %.1f s), targets %d %d %d, bowable %d %d %d, clamped %d, drum %d\n",
+                        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), st.seconds, st.targets[0],
+                        st.targets[1], st.targets[2], int(st.bowable[0]), int(st.bowable[1]), int(st.bowable[2]), int(st.clamped),
+                        int(st.drum));
+        };
+        // 音の山 (最大から -45dB 以内の極大) の周波数を、いちばん低い山との比で並べる
+        auto peakRatios = [&](const std::vector<float>& x) {
+            const size_t N = 1 << 16, st0 = size_t(0.15 * SR);
+            std::vector<std::complex<double>> a(N);
+            for (size_t i = 0; i < N; ++i) {
+                const double w = 0.5 - 0.5 * std::cos(2 * 3.141592653589793 * double(i) / double(N - 1));
+                a[i] = st0 + i < x.size() ? x[st0 + i] * w : 0.0;
+            }
+            fft(a);
+            std::vector<double> m(N / 2);
+            double mx = 0;
+            for (size_t k = 0; k < N / 2; ++k) { m[k] = std::abs(a[k]); mx = std::max(mx, m[k]); }
+            std::vector<double> f;
+            for (size_t k = size_t(30.0 * N / SR); k + 1 < N / 2 && f.size() < 10; ++k)
+                if (m[k] > mx * 0.0056 && m[k] >= m[k - 1] && m[k] > m[k + 1]) f.push_back(double(k) * SR / double(N));
+            std::printf("    山の比:");
+            for (double v : f) std::printf(" %.3f", v / f[0]);
+            std::printf("\n");
+        };
+        int bad = 0;
+        auto playAll = [&](int surface, bool drumCustom, bool clamped) {
+            for (const auto& c : kCases)
+                for (float k : {0.f, 0.5f, 1.f})
+                    for (int note : {48, 72}) {
+                        if (c.exciter == 0 && c.mallet != 0 && note == 72) continue;
+                        Engine::Params p;
+                        p.surface = surface;
+                        p.drumCustom = drumCustom;
+                        p.edge = clamped;
+                        p.shape = k;
+                        p.exciter = c.exciter;
+                        p.bowMode = c.mode;
+                        p.mallet = c.mallet;
+                        std::printf("  k=%.1f", k);
+                        const auto t = play(eng, p, note, 0.7f);
+                        bad += report(t, c, note);
+                        if (c.exciter == 0 && c.mallet == 0 && note == 48) peakRatios(t.l);
+                    }
+        };
+        std::printf("円形の膜の比: 1 1.594 2.136 2.296 2.653 2.917 3.156 3.501 3.600\n");
+        std::printf("== Drumhead, circle\n");
+        builder.setDrum(true);
+        builder.request(CustomHeights {}, circle);
+        waitReady(CustomHeights {}, circle, true, true);
+        playAll(kDrumSurface, true, false);
+        std::printf("== Custom (dome, circle, free) に切り替える\n");
+        builder.setDrum(false);
+        builder.request(dome, circle);
+        waitReady(dome, circle, false, false);
+        playAll(kCustomSurface, true, false);
+        std::printf("== Drumhead に戻す (計算し直す)\n");
+        builder.setDrum(true);
+        waitReady(dome, circle, true, true);
+        playAll(kDrumSurface, true, false);
+        std::printf("== Drumhead、今の輪郭に戻す (埋め込んだ表で鳴る)\n");
+        builder.request(dome, standardOutline());
+        {
+            std::vector<float> l(BLOCK), r(BLOCK);
+            for (int i = 0; i < 50; ++i) { eng.render(l.data(), r.data(), BLOCK); std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+        }
+        playAll(kDrumSurface, false, false);
+        std::printf("%d problems\n", bad);
+        return bad ? 1 : 0;
     }
 
     if (mode == "custom") {

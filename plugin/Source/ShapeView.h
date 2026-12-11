@@ -40,7 +40,7 @@ private:
     juce::Point<float> anchorPos(int i) const;               // 輪郭のアンカー点
     int hitHeightPoint(juce::Point<float> p) const;
     int hitAnchor(juce::Point<float> p) const;
-    void selectCustomSurface();
+    void selectCustomSurface(bool outlineOnly = false);
     void setMode(Mode m);
     bool built() const;
 

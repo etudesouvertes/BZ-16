@@ -121,7 +121,9 @@ void BZ16Processor::setCustomShape(const Heights& h, const Outline& o)
         apvts.state.setProperty("outline", to.joinIntoString(" "), nullptr);
     }
     // 保存した (丸めた) 値で計算する。画面の値と一致させるため
+    outlineCustom.store(!bz16::isStandardOutline(getCustomOutline()));
     builder->setClamped(apvts.getRawParameterValue("edge")->load() > 0.5f);
+    builder->setDrum(int(apvts.getRawParameterValue("surface")->load()) == bz16::kDrumSurface);
     builder->setNeedBowMap(int(apvts.getRawParameterValue("exciter")->load()) != int(bz16::Exciter::Mallet));
     builder->request(getCustomHeights(), getCustomOutline());
 }
@@ -234,6 +236,7 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     p.material = int(apvts.getRawParameterValue("material")->load());
     p.mallet = int(apvts.getRawParameterValue("mallet")->load());
     p.edge = int(apvts.getRawParameterValue("edge")->load());
+    p.drumCustom = outlineCustom.load();
     p.wheel = wheel.load();
     p.envAmount = apvts.getRawParameterValue("envamount")->load();
     p.envAttack = apvts.getRawParameterValue("envattack")->load();
@@ -251,6 +254,7 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     engine.setParams(p);
     builder->setNeedBowMap(p.exciter != int(bz16::Exciter::Mallet));
     builder->setClamped(p.edge == int(bz16::Edge::Clamped));  // 変わったら描いた形を計算し直す
+    builder->setDrum(p.surface == bz16::kDrumSurface);          // Custom と Drumhead を切り替えても計算し直す
     engine.setChannelPressure(channelPressure.load());
     const float w = apvts.getRawParameterValue("width")->load();
     volume.setTargetValue(juce::Decibels::decibelsToGain(apvts.getRawParameterValue("volume")->load()));
@@ -317,7 +321,9 @@ void BZ16Processor::setStateInformation(const void* data, int sizeInBytes)
             xml->removeAttribute("miniScope");
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
             // 描いた形は保存していないので計算し直す (約10秒。その間 Custom は前の形)
+            outlineCustom.store(!bz16::isStandardOutline(getCustomOutline()));
             builder->setClamped(apvts.getRawParameterValue("edge")->load() > 0.5f);
+            builder->setDrum(int(apvts.getRawParameterValue("surface")->load()) == bz16::kDrumSurface);
             builder->setNeedBowMap(int(apvts.getRawParameterValue("exciter")->load()) != int(bz16::Exciter::Mallet));
             builder->request(getCustomHeights(), getCustomOutline());
         }

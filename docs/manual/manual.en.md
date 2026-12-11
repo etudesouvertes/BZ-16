@@ -71,7 +71,10 @@ The **Drumhead** surface is a flat plate with a clamped edge under tension. Like
 - **Shape** is the tension, not the amount of bending. 0 is the flat clamped plate (the same sound as a flat plate with Edge set to Clamped) and 1 is almost a membrane. In between, the overtones move gradually from the plate's to the membrane's.
 - Turning Shape does not change the pitch: the lowest mode stays at the pitch of the key and only the overtones change. A real drum goes up in pitch when tightened, but here that would move the note by several octaves as Shape changes.
 - The edge is always clamped. While Drumhead is selected, Edge has no effect (it is greyed out).
-- Only the standard outline (the rounded square) is available; drawn outlines cannot be used.
+- The membrane uses the outline drawn on the Shape page (you can make a round drum, for example). The heights are not used.
+  - With the rounded square outline, it plays at once.
+  - With a different outline, the membrane for that outline is computed (about 15 seconds; until then it plays the rounded square membrane). The Shape page shows the progress.
+  - Switching between Custom and Drumhead also recomputes.
 - Air and the drum shell are not simulated, so it sounds more metallic than a real drum.
 
 ### Excitation (Exciter)
@@ -138,7 +141,7 @@ If a bowed or fed-back note did not sustain the selected mode, an orange message
 
 ![Figure 3 Shape page](images/en/shape.png)
 
-Here you draw the shape played by the **Custom** surface. On the left is the picture you edit, in the middle the controls and calculation status, and on the right a 3D view. When you change the shape, Surface switches to Custom automatically. While Surface is not Custom, an orange line below "Preset..." names the selected surface (the pictures on this page still show the drawn shape).
+Here you draw the shape played by the **Custom** surface. On the left is the picture you edit, in the middle the controls and calculation status, and on the right a 3D view. When you change the shape, Surface switches to Custom automatically. While Surface is Drumhead, moving the outline keeps Drumhead (it plays a membrane with the drawn outline); moving a height point switches to Custom. While Surface is not Custom, an orange line below "Preset..." names the selected surface (the pictures on this page still show the drawn shape).
 
 ### Height
 
@@ -199,7 +202,7 @@ Drag the markers on the plate, or use the knobs on the right (X and Y, in cm). D
 
 - Points not used by the current exciter are drawn faintly.
 - **Pickup:** Auto uses the default pickups (different points for the mallet and the bow). Manual uses the L and R points. Moving L or R while in Auto switches to Manual.
-- When Custom has a different outline, the points follow the outline.
+- When Custom or Drumhead has a different outline, the points follow the outline.
 - With Edge set to Clamped, and with Drumhead, the edge hardly moves, so a strike point or a (Manual) pickup near the edge gives a quieter sound (on a free plate it is the opposite: the edge moves the most). A warning appears on the right when a point is close to the clamped edge: "quieter" below about −9 dB of the default point, "almost no sound" below about −18 dB.
 - With Edge set to Clamped, the edge is drawn as a thick frame. On a clamped plate no single bow position can play Low, Mid and High, so while B stays at its starting position, each Bow mode uses its own point that bows well (the picture shows that point). Once you move B, every Bow mode uses that point. The Auto pickups also switch to points chosen for the clamped plate. Drumhead works the same way.
 

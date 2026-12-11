@@ -41,6 +41,7 @@ struct CustomStatus {
     double previewSeconds = 0;             // 試し鳴らしが鳴るまでの時間
     bool bowMapped = true;                 // 弓の地図を作った (false なら bowable は未確認。マレットのときは作らない)
     bool clamped = false;                  // いま鳴っている形は縁を固定した板として計算したもの
+    bool drum = false;                     // いま鳴っている形はドラムヘッド (描いた輪郭に張力) として計算したもの
 };
 
 // 全部の高さがほぼ 0 なら平板
