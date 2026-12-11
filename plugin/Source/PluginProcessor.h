@@ -1,4 +1,5 @@
 #pragma once
+#include "AudioTap.h"
 #include "CustomStatus.h"
 #include "Engine.h"
 
@@ -36,6 +37,7 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
     juce::MidiKeyboardState keyboardState;
+    AudioTap scopeTap;  // Scope ページ用の出力のコピー (左右の平均)
     // モジュレーションホイールとアフタータッチ (0〜1)。MIDI と画面の確認用スライダーの、最後に動かした方
     std::atomic<float> wheel {0.f}, channelPressure {0.f};  // 画面の鍵盤 (PC のキーボードでも弾ける)
 
@@ -62,7 +64,7 @@ public:
     // 画面下の鍵盤 (Mini Keyboard) を出すか。隠しても PC キーボードでは弾ける。プロジェクトに保存する
     std::atomic<bool> miniKeyboardShown {true};
     bool defaultMiniKeyboardShown() const { return wrapperType != wrapperType_VST3; }  // DAW では最初は隠す (AD-6 と同じ)
-    int editorPage = 0;  // 画面で開いていたページ (0 = Main, 1 = Shape, 2 = Modulation, 3 = Position)。開き直したときに同じページから始める
+    int editorPage = 0;  // 画面で開いていたページ (0 = Main, 1 = Shape, 2 = Modulation, 3 = Position, 4 = Scope)。開き直したときに同じページから始める
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();

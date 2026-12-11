@@ -15,7 +15,7 @@ BZ-16 is a synthesizer that computes the sound of a struck or bowed metal plate 
 
 - Hover over a button to see a short description.
 - "JA / EN" at the top right switches the display between Japanese and English. Knob and option names stay in English so that they match the names shown in your DAW.
-- BZ-16 is a physical model, so with some settings the bow or feedback may not sound at the intended pitch. See chapter 10.
+- BZ-16 is a physical model, so with some settings the bow or feedback may not sound at the intended pitch. See chapter 11.
 
 ## 2. Overview
 
@@ -23,14 +23,14 @@ BZ-16 is a synthesizer that computes the sound of a struck or bowed metal plate 
 
 From left to right, the top row has:
 
-1. **Page tabs:** Main / Shape / Modulation / Position. Each page covers one part of the sound.
-2. **Mini Keyboard:** shows or hides the keyboard at the bottom (chapter 8).
-3. **Factory...:** selects a factory preset (chapter 9).
-4. **Save... / Load...:** saves the settings to a file and loads them (chapter 9).
+1. **Page tabs:** Main / Shape / Modulation / Position / Scope. Each page covers one part of the sound.
+2. **Mini Keyboard:** shows or hides the keyboard at the bottom (chapter 9).
+3. **Factory...:** selects a factory preset (chapter 10).
+4. **Save... / Load...:** saves the settings to a file and loads them (chapter 10).
 5. **About:** shows the version, the components used and the preset folder. Please include the version when you report a problem. Close it with "×", the Esc key or a click outside the box.
 6. **JA / EN:** display language.
 
-The bottom row is the keyboard (chapter 8).
+The bottom row is the keyboard (chapter 9).
 
 ![Figure 2 About](images/en/about.png)
 
@@ -109,7 +109,7 @@ With the bow and feedback, the bowed mode keeps sounding whatever the material. 
 
 **When the bow or feedback did not sustain**
 
-If a bowed or fed-back note did not sustain the selected mode, an orange message appears below the knobs (chapter 10).
+If a bowed or fed-back note did not sustain the selected mode, an orange message appears below the knobs (chapter 11).
 
 ## 5. Shape page (drawing a shape)
 
@@ -184,7 +184,19 @@ If the bow point is close to a node (a line that does not move) of the bowed mod
 - "is on a node": it will not sustain here.
 - "is close to a node": it may not sustain, or sound quiet (bow only).
 
-## 8. Playing
+## 8. Scope page
+
+![Figure 5 Scope page](images/en/scope.png)
+
+Shows the output waveform (top) and spectrum (bottom), averaged over the left and right channels.
+
+- **Span:** the length of waveform shown. Auto (2 cycles) estimates the period of the sound and shows two cycles. The partials of a metal plate are not whole-number multiples, so the period sometimes cannot be found; then 10 ms is shown. You can also choose 2 to 50 ms.
+- **Normalize:** scales the waveform to the full height (the factor is shown at the top right).
+- **Freeze:** stops the display.
+- Hover over the spectrum to see the frequency, note name, deviation in cents and level (dB) of the nearest peak. Use it to see the order of the modes, or to check that the bow or feedback sounds at the intended pitch.
+- The display is computed only while the Scope page is open.
+
+## 9. Playing
 
 ### On-screen keyboard (Mini Keyboard)
 
@@ -209,7 +221,7 @@ If the bow point is close to a node (a line that does not move) of the bowed mod
 
 Up to 16 notes can sound at once. Beyond that, the oldest note is stopped.
 
-## 9. Presets
+## 10. Presets
 
 ### Factory presets
 
@@ -226,7 +238,7 @@ Select them with "Factory..." in the top row. They also appear in your DAW's pro
 - "Load..." loads one. Files saved by older versions can be loaded too. Settings missing from the file keep their current values, except the strike, bow and pickup positions and the mallet type, which return to their defaults.
 - The default folder is "Documents\\Etudes ouvertes\\BZ-16\\Presets". BZ-16 remembers the last folder you used. "Open" in the About window opens this folder.
 
-## 10. When the bow or feedback does not sound
+## 11. When the bow or feedback does not sound
 
 BZ-16 computes the friction between the bow and the plate from physics. As with a real instrument, under some conditions the bow cannot drive the selected mode, and another mode sounds or the sound stops. This is not a fault but a property of the physical model.
 
@@ -254,7 +266,7 @@ On a flat plate (Shape 0), every surface plays at the intended pitch over the fu
 | Gutter | Mid: B8 (note 119), High: G#6 (note 92) |
 | Free | None |
 
-## 11. Performance
+## 12. Performance
 
 - With 16 notes sounding at once, the CPU load is about 15–20% of one core (measured on a Ryzen 9 8940HX).
 - Internally, BZ-16 runs at twice your DAW's sample rate.

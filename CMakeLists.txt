@@ -78,6 +78,7 @@ endif()
 target_link_libraries(BZ16
     PRIVATE
         juce::juce_audio_utils
+        juce::juce_dsp
         BZ16Brand
     PUBLIC
         juce::juce_recommended_config_flags

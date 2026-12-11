@@ -4,6 +4,7 @@
 #include "AboutDialog.h"
 #include "LanguageSwitch.h"
 #include "PositionView.h"
+#include "ScopeView.h"
 #include "ShapeView.h"
 #include "SustainNotice.h"
 #include "SurfacePreview.h"
@@ -66,8 +67,9 @@ private:
     ShapeView shapeView;
     SurfacePreview surfacePreview;  // Main の板の図 (見るだけ)
     PositionView positionView;
-    // ページ (AD-6 と同じく、操作する対象ごとのタブ)。0 = Main、1 = Shape、2 = Modulation、3 = Position
-    juce::TextButton mainTab {"Main"}, shapeTab {"Shape"}, modTab {"Modulation"}, positionTab {"Position"};
+    ScopeView scopeView;  // Scope ページ: 出力の波形とスペクトル (AD-6 と同じ)
+    // ページ (AD-6 と同じく、操作する対象ごとのタブ)。0 = Main、1 = Shape、2 = Modulation、3 = Position、4 = Scope
+    juce::TextButton mainTab {"Main"}, shapeTab {"Shape"}, modTab {"Modulation"}, positionTab {"Position"}, scopeTab {"Scope"};
     int page = 0;
     void setPage(int p);
     juce::TextButton aboutButton {"About"}, miniKeyboardButton {"Mini Keyboard"};

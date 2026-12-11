@@ -9,13 +9,14 @@ constexpr int kNumWhiteKeys = 75;         // MIDI の全域 (0〜127) の白鍵�
 
 BZ16Editor::BZ16Editor(BZ16Processor& p)
     : AudioProcessorEditor(&p), proc(p),
-      keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), shapeView(p), surfacePreview(p), positionView(p),
+      keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), shapeView(p), surfacePreview(p), positionView(p), scopeView(p.scopeTap),
       aboutDialog(p.wrapperType)
 {
     addChildComponent(shapeView);
     addChildComponent(surfacePreview);
     addChildComponent(positionView);
-    for (auto* b : {&mainTab, &shapeTab, &modTab, &positionTab}) {
+    addChildComponent(scopeView);
+    for (auto* b : {&mainTab, &shapeTab, &modTab, &positionTab, &scopeTab}) {
         b->setClickingTogglesState(false);
         b->setWantsKeyboardFocus(false);
         b->setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff4f6f9a));
@@ -25,6 +26,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     shapeTab.onClick = [this] { setPage(1); };
     modTab.onClick = [this] { setPage(2); };
     positionTab.onClick = [this] { setPage(3); };
+    scopeTab.onClick = [this] { setPage(4); };
     const char* choiceIds[] = {"surface", "exciter", "bowmode", "mallet", "material"};
     const char* choiceNames[] = {"Surface", "Exciter", "Bow mode", "Mallet", "Material"};
     for (int i = 0; i < 5; ++i) {
@@ -215,7 +217,7 @@ BZ16Editor::~BZ16Editor() { stopTimer(); }
 
 void BZ16Editor::setPage(int p)
 {
-    page = juce::jlimit(0, 3, p);
+    page = juce::jlimit(0, 4, p);
     proc.editorPage = page;
     const bool main = page == 0, mod = page == 2;
     for (auto& c : choices) { c.box.setVisible(main); c.label.setVisible(main); }
@@ -226,10 +228,12 @@ void BZ16Editor::setPage(int p)
     shapeView.setVisible(page == 1);
     surfacePreview.setVisible(main);
     positionView.setVisible(page == 3);
+    scopeView.setVisible(page == 4);
     mainTab.setToggleState(main, juce::dontSendNotification);
     shapeTab.setToggleState(page == 1, juce::dontSendNotification);
     modTab.setToggleState(mod, juce::dontSendNotification);
     positionTab.setToggleState(page == 3, juce::dontSendNotification);
+    scopeTab.setToggleState(page == 4, juce::dontSendNotification);
     keyboard.grabKeyboardFocus();
 }
 
@@ -342,13 +346,13 @@ void BZ16Editor::resized()
         top.removeFromRight(6);
         saveButton.setBounds(top.removeFromRight(80));
         top.removeFromRight(6);
-        factoryBox.setBounds(top.removeFromRight(160));
+        factoryBox.setBounds(top.removeFromRight(150));
         top.removeFromRight(8);
         miniKeyboardButton.setBounds(top.removeFromRight(110));
-        top.removeFromLeft(180);
-        for (auto [b, w] : {std::pair {&mainTab, 70}, std::pair {&shapeTab, 70}, std::pair {&modTab, 104}, std::pair {&positionTab, 84}}) {
+        top.removeFromLeft(168);
+        for (auto [b, w] : {std::pair {&mainTab, 58}, std::pair {&shapeTab, 60}, std::pair {&modTab, 94}, std::pair {&positionTab, 74}, std::pair {&scopeTab, 60}}) {
             b->setBounds(top.removeFromLeft(w));
-            top.removeFromLeft(4);
+            top.removeFromLeft(3);
         }
     }
     r.removeFromTop(6);
@@ -384,6 +388,7 @@ void BZ16Editor::resized()
 
     // ページの中身 (r)
     positionView.setBounds(r);
+    scopeView.setBounds(r);
     shapeView.setBounds(r);
     {
         auto m = r;

@@ -180,6 +180,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
 void BZ16Processor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     engine.prepare(sampleRate);
+    scopeTap.sampleRate.store(sampleRate);
     mono.assign(size_t(samplesPerBlock), 0.f);
     right.assign(size_t(samplesPerBlock), 0.f);
     volume.reset(sampleRate, 0.02);
@@ -266,6 +267,7 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
         buffer.copyFrom(1, 0, right.data(), n);
         for (int ch = 2; ch < buffer.getNumChannels(); ++ch) buffer.clear(ch, 0, n);
     }
+    scopeTap.push(mono.data(), stereo ? right.data() : nullptr, n);
 }
 
 juce::AudioProcessorEditor* BZ16Processor::createEditor()
