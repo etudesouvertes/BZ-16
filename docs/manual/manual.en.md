@@ -210,6 +210,7 @@ Bends the plate on each note, separately for each note. This is added to the ben
 | Kettle | Air inside a closed Drumhead shell (0 to 1; 1 is a 10 cm deep shell, higher is shallower). Off: no effect |
 | Shell | How much the Drumhead shell rings (0 to 1). Off: no effect |
 | Shell tune | Pitch of the shell resonances (−12 to +12 semitones) |
+| Snare | Snare wires under the Drumhead (0 to 1, the weight of the wires). Off: no effect |
 | Release mute | Stops the ring when the key is released, like a hand on the plate. The value is the time it takes to die away (about 0.1 s at 1). Off: it keeps ringing as before |
 
 - **Tension bend:** a drumhead stretches more the harder it is hit, so its tension and pitch rise. As the vibration dies away the pitch falls back to the key, so each hit swoops down.
@@ -236,6 +237,13 @@ Bends the plate on each note, separately for each note. This is added to the ben
   - With the bow or feedback it is quieter (1/4): a sustained note is a single mode, so the shell adds no new partials and would only make it louder.
   - It works even with Kettle Off.
   - Limits of the approximation: the pitches and ring times of the shell resonances are fixed choices, not computed from a shell size or material. Nothing feeds back from the shell to the head.
+  - It works only on the Drumhead (otherwise it is greyed out).
+- **Snare:** stretches snare wires under the head.
+  - The wires are pressed lightly against the head. Hit hard, and they leave the head and slap back, adding a buzz. Soft hits barely rattle (at C4 the buzz starts around velocity 0.3).
+  - The wires are five points on a straight line through the centre of the head. On a drawn outline the points follow the outline.
+  - The value is the weight of the wires. It is taken when the key is played and does not change sounding notes.
+  - With the bow or feedback the wires keep rattling, so their sound is quieter (1/4). On bow Low the wires can take away enough energy that the note does not sustain (a notice appears).
+  - Limits of the approximation: on a real snare the wires touch the bottom head; here they touch the single head directly. The buzz is the difference between the speeds of the wires and the head, added to the output.
   - It works only on the Drumhead (otherwise it is greyed out).
 - **Release mute:** works on every surface and exciter. Mallet notes can ring only while the key is held.
 
@@ -321,7 +329,7 @@ Select them with "Factory..." in the top row. They also appear in your DAW's pro
 - **Bow:** bowed sounds.
 - **Feedback:** feedback sounds.
 - **Morph:** sounds whose shape changes as they play, through Shape or Modulation.
-- **Drum:** Drumhead sounds, using Tension bend and Release mute. The round ones take about 15 seconds of computing after you select them before they sound with their outline.
+- **Drum:** Drumhead sounds, using Tension bend, Air, Kettle, Shell, Snare and Release mute (Timpani, Wood Tom, Snare, Bowed Kettle and others). The round ones take about 15 seconds of computing after you select them before they sound with their outline.
 
 ### Saving and loading
 

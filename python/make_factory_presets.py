@@ -53,7 +53,7 @@ OUTLINES = {
 def preset(name, note, surface="Dome", exciter="Mallet", bowmode="Low", shape=0.0, mallet="Classic", hardness=0.5,
            decay=1.0, pressure=1.0, speed=1.0, volume=-6.0, custom=FLAT, outline="Rounded square",
            material="Aluminium", width=0.7, edge="Free", envamount=0.0, envattack=0.0, envdecay=1.0, lforate=1.0, lfodepth=0.0,
-           tensionbend=0.0, releasemute=0.0, air=0.0, kettle=0.0, shell=0.0, shelltune=0.0):
+           tensionbend=0.0, releasemute=0.0, air=0.0, kettle=0.0, shell=0.0, shelltune=0.0, snare=0.0):
     return name, {
         "format": "BZ-16 preset",
         "version": 1,
@@ -65,7 +65,7 @@ def preset(name, note, surface="Dome", exciter="Mallet", bowmode="Low", shape=0.
             "material": material, "width": width, "edge": edge,
             "envamount": envamount, "envattack": envattack, "envdecay": envdecay,
             "lforate": lforate, "lfodepth": lfodepth,
-            "tensionbend": tensionbend, "releasemute": releasemute, "air": air, "kettle": kettle, "shell": shell, "shelltune": shelltune,
+            "tensionbend": tensionbend, "releasemute": releasemute, "air": air, "kettle": kettle, "shell": shell, "shelltune": shelltune, "snare": snare,
         },
         # 高さは保存時と同じく小数4桁。輪郭は丸めない (今の輪郭かどうかの判定は 1e-6 の差まで)
         "custom": [round(x, 4) for x in custom],
@@ -138,6 +138,19 @@ PRESETS = [
     preset("Drum - Plastic Toy Drum", "A plastic drumhead tapped with a wooden stick. Short, dry and a little bendy, like a toy drum.",
            surface="Drumhead", shape=0.7, mallet="Wood", hardness=0.6, decay=1.0, volume=6.0, material="Plastic",
            tensionbend=0.8),
+    # 胴の中の空気・胴の鳴り・響き線 (2026-12-12)
+    preset("Drum - Timpani", "A round kettle drum with a felt mallet. Air and the kettle pull the overtones toward a clearer pitch.",
+           surface="Drumhead", shape=1.0, mallet="Felt", hardness=0.35, decay=1.5, volume=3.0, outline="Circle",
+           tensionbend=0.5, air=1.0, kettle=0.6),
+    preset("Drum - Wood Tom", "A round tom with a ringing wooden shell. Release the key to damp it.",
+           surface="Drumhead", shape=0.8, mallet="Wood", hardness=0.5, decay=1.0, volume=4.0, outline="Circle",
+           releasemute=0.3, air=0.5, kettle=0.3, shell=0.7),
+    preset("Drum - Snare", "A round drum with snare wires. Soft hits are almost clean; hard hits buzz.",
+           surface="Drumhead", shape=0.7, mallet="Wood", hardness=0.7, decay=0.8, volume=-1.0, outline="Circle",
+           releasemute=0.5, air=0.4, shell=0.4, shelltune=5.0, snare=1.0),
+    preset("Drum - Bowed Kettle", "A bowed kettle drum: a steady, hollow drone that follows the key.",
+           surface="Drumhead", exciter="Bow", bowmode="Low", shape=1.0, decay=1.0, volume=-7.0, outline="Circle",
+           air=0.6, kettle=0.8, shell=0.3),
 ]
 
 

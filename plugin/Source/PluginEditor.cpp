@@ -77,9 +77,9 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         modKnobs[1].slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " s"; };
         modKnobs[3].slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " Hz"; };
         for (int i : {1, 2, 3}) modKnobs[size_t(i)].slider.updateText();
-        const char* sids[] = {"tensionbend", "air", "kettle", "shell", "shelltune", "releasemute"};
-        const char* snames[] = {"Tension bend", "Air", "Kettle", "Shell", "Shell tune", "Release mute"};
-        for (int i = 0; i < 6; ++i) {
+        const char* sids[] = {"tensionbend", "air", "kettle", "shell", "shelltune", "snare", "releasemute"};
+        const char* snames[] = {"Tension bend", "Air", "Kettle", "Shell", "Shell tune", "Snare", "Release mute"};
+        for (int i = 0; i < 7; ++i) {
             auto& k = strikeKnobs[size_t(i)];
             k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
             k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 64, 16);
@@ -214,7 +214,11 @@ void BZ16Editor::applyLanguage()
                                         "Quieter (1/4) with the bow or feedback"));
     strikeKnobs[4].slider.setTooltip(tr("胴の共鳴の高さ（半音）。3 つの共鳴をまとめて上下します",
                                         "Pitch of the shell resonances (semitones). Moves all three together"));
-    strikeKnobs[5].slider.setTooltip(tr("鍵盤を離したら響きを止めます（手で押さえるように）。数値は止まるまでの時間。Off なら鳴り続けます。全部の Surface で効きます",
+    strikeKnobs[5].slider.setTooltip(tr("Drumhead の響き線（スネア）。膜の下の線が、強く叩くと膜から離れてぶつかり「ザッ」と鳴ります。弱く叩くとほとんど鳴りません。"
+                                        "数値は線の重さ。打鍵のときの値で鳴ります。弓の Low では線が鳴り続けて持続しにくくなります",
+                                        "Snare wires under the Drumhead. Hit hard and the wires leave the head and slap back, adding a buzz; soft hits barely rattle. "
+                                        "The value is the weight of the wires, taken when the key is played. With the bow on Low the wires keep rattling and the note may not sustain"));
+    strikeKnobs[6].slider.setTooltip(tr("鍵盤を離したら響きを止めます（手で押さえるように）。数値は止まるまでの時間。Off なら鳴り続けます。全部の Surface で効きます",
                                         "Stops the ring when the key is released, like a hand on the plate. The value is the time to die away. Off: it keeps ringing. Works on every surface"));
     saveButton.setTooltip(tr("全部の設定と描いた形をファイルに保存します", "Save all settings and the custom shape to a file"));
     loadButton.setTooltip(tr("設定と描いた形をファイルから読み込みます", "Load settings and the custom shape from a file"));
@@ -332,6 +336,7 @@ void BZ16Editor::timerCallback()
         setActive(strikeKnobs[2].slider, strikeKnobs[2].label, drum);            // Kettle (ドラムヘッド)
         setActive(strikeKnobs[3].slider, strikeKnobs[3].label, drum);            // Shell (ドラムヘッド)
         setActive(strikeKnobs[4].slider, strikeKnobs[4].label, drum);            // Shell tune (ドラムヘッド)
+        setActive(strikeKnobs[5].slider, strikeKnobs[5].label, drum);            // Snare (ドラムヘッド)
     }
     if (proc.miniKeyboardShown.load() != miniKeyboardButton.getToggleState())  // プロジェクトを読み込んだとき
         setMiniKeyboardShown(proc.miniKeyboardShown.load());

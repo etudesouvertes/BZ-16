@@ -14,6 +14,7 @@
 namespace bz16 {
 
 constexpr int kMaxModes = 64;
+constexpr int kMaxSnare = 8;
 
 template <typename T>
 struct ModalVoice {
@@ -46,6 +47,17 @@ struct ModalVoice {
     alignas(32) T pk[kMaxModes] {};
     alignas(32) T pkd[kMaxModes] {};   // pk / (1 + σdt)
     bool kOn = false;
+    // 響き線 (ドラムヘッド): 膜の下の snN 点に、質量 snM・ばね snK (静止位置 snRest)・減衰 snC の線。
+    // 線が膜より上に出た分 δ だけ接触の力 snKc·δ (δ > 0 のときだけ) が膜を押し上げ、線を押し下げる。
+    // 1 点ずつ陰的に解く (その点の自分の項だけ。点どうしの結び付きはそのサンプルの中では陽的)。snN = 0 なら使わない
+    int snN = 0;
+    alignas(32) T snPhi[kMaxSnare][kMaxModes] {};
+    alignas(32) T snPhiD[kMaxSnare][kMaxModes] {};  // φ / (1 + σdt)
+    T snG[kMaxSnare] {};                             // Σ φ² dt² / (1 + σdt)
+    T snY[kMaxSnare] {}, snV[kMaxSnare] {};          // 線の変位・速度
+    T snM = 1, snK = 0, snC = 0, snKc = 0, snRest = 0;
+    T snPen = 0;                                     // 試験用: 接触の力の最大
+    T snOut = 0;                                     // 線と膜の速度の差の和 (離れてぶつかる音。膜と一緒に動いている間は 0)
     T g = 0;  // Σ φ_b² dt / (1 + σdt)
     T gs = 0; // Σ φ_s² dt² / (1 + σdt): 打点に力 F を加えたときの、1 サンプル後の打点の変位の増え方 (変位 = 自由な変位 + gs·F)
 
@@ -135,11 +147,22 @@ struct ModalVoice {
         }
         const T fdt = F * dt;
         T y = 0, yy = 0;
-        for (int i = 0; i < nm; ++i) {
-            v[i] = vt[i] + phbd[i] * fdt;
-            q[i] += dt * v[i];
-            y += php[i] * v[i];
-            yy += php2[i] * v[i];
+        if (snN > 0) {
+            for (int i = 0; i < nm; ++i) vt[i] += phbd[i] * fdt;
+            snareContact();
+            for (int i = 0; i < nm; ++i) {
+                v[i] = vt[i];
+                q[i] += dt * v[i];
+                y += php[i] * v[i];
+                yy += php2[i] * v[i];
+            }
+        } else {
+            for (int i = 0; i < nm; ++i) {
+                v[i] = vt[i] + phbd[i] * fdt;
+                q[i] += dt * v[i];
+                y += php[i] * v[i];
+                yy += php2[i] * v[i];
+            }
         }
         y2 = yy;
         if (++sampleCount == ctrlBlock) {
@@ -193,9 +216,99 @@ struct ModalVoice {
         return s;
     }
 
+    // 響き線の点の値を設定する (setShape の後に呼ぶ。dinv を使う)。phi[j] は点 j のモード値
+    template <typename S>
+    void setSnare(int n, const S* const* phi, T mass, T k, T c, T kc, T rest)
+    {
+        snN = n;
+        snM = mass; snK = k; snC = c; snKc = kc; snRest = rest;
+        for (int j = 0; j < n; ++j) {
+            T g2 = 0;
+            for (int i = 0; i < nm; ++i) {
+                snPhi[j][i] = T(phi[j][i]);
+                snPhiD[j][i] = T(phi[j][i]) * dinv[i];
+                g2 += T(phi[j][i]) * T(phi[j][i]) * dt * dt * dinv[i];
+            }
+            snG[j] = g2;
+        }
+    }
+    void clearSnare() { snN = 0; }
+    // 静止のつり合い (膜が線に押されてたわみ、線はばねで押し付けている) に膜と線を置く。打鍵で新しいボイスを鳴らすとき (q = 0) に呼ぶ。
+    // 力 F_j: (I + snK·S + snK/snKc) F = snK·snRest (S_jk = Σ φ_j φ_k / ω²)
+    void snareRest()
+    {
+        const int n = snN;
+        if (n <= 0) return;
+        T A[kMaxSnare][kMaxSnare + 1];
+        for (int j = 0; j < n; ++j) {
+            for (int k = 0; k < n; ++k) {
+                T sjk = 0;
+                for (int i = 0; i < nm; ++i)
+                    if (w2[i] > 0) sjk += snPhi[j][i] * snPhi[k][i] / w2[i];
+                A[j][k] = snK * sjk + (j == k ? T(1) + snK / snKc : T(0));
+            }
+            A[j][n] = snK * snRest;
+        }
+        for (int c = 0; c < n; ++c) {  // ガウスの消去 (対称正定値なので軸の選択なし)
+            for (int r = c + 1; r < n; ++r) {
+                const T f = A[r][c] / A[c][c];
+                for (int k = c; k <= n; ++k) A[r][k] -= f * A[c][k];
+            }
+        }
+        T Fs[kMaxSnare];
+        for (int r = n - 1; r >= 0; --r) {
+            T acc = A[r][n];
+            for (int k = r + 1; k < n; ++k) acc -= A[r][k] * Fs[k];
+            Fs[r] = acc / A[r][r];
+        }
+        for (int i = 0; i < nm; ++i) {
+            T qs = 0;
+            if (w2[i] > 0)
+                for (int j = 0; j < n; ++j) qs += snPhi[j][i] * Fs[j] / w2[i];
+            q[i] = qs;
+            v[i] = 0;
+        }
+        for (int j = 0; j < n; ++j) {
+            T wj = 0;
+            for (int i = 0; i < nm; ++i) wj += snPhi[j][i] * q[i];
+            snY[j] = wj + Fs[j] / snKc;
+            snV[j] = 0;
+        }
+    }
+
     T modeEnergy(int i) const { return T(0.5) * (v[i] * v[i] + w2[i] * q[i] * q[i]); }
 
 private:
+    // 響き線の接触 (vt は外力を入れた後の 1 サンプル後の速度)。点ごとに、線と膜の 1 サンプル後の変位から接触の力を求め、vt に足す
+    void snareContact()
+    {
+        const T dtm = dt / snM;
+        const T C0 = dt * dt / snM;
+        T out = 0;
+        for (int j = 0; j < snN; ++j) {
+            T d = 0, hv = 0;
+            for (int i = 0; i < nm; ++i) {
+                d += snPhi[j][i] * (q[i] + dt * vt[i]);
+                hv += snPhi[j][i] * vt[i];
+            }
+            // 線: ばねと減衰 (半陰的)
+            const T vf = snV[j] + dtm * (-snK * (snY[j] - snRest) - snC * snV[j]);
+            const T yf = snY[j] + dt * vf;
+            const T d0 = yf - d;  // 食い込み (線が膜より上)
+            T Fc = 0;
+            if (d0 > 0) Fc = snKc * d0 / (T(1) + snKc * (C0 + snG[j]));
+            snV[j] = vf - dtm * Fc;
+            snY[j] += dt * snV[j];
+            out += snV[j] - (hv + snG[j] * Fc / dt);
+            if (Fc > 0) {
+                const T fdt2 = Fc * dt;
+                for (int i = 0; i < nm; ++i) vt[i] += snPhiD[j][i] * fdt2;
+                if (Fc > snPen) snPen = Fc;
+            }
+        }
+        snOut = out;
+    }
+
     void controlBlock(T Fb, T* energy)
     {
         if (energy)

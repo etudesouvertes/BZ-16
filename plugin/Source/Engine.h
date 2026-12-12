@@ -143,6 +143,8 @@ public:
         float kettle = 0.f;
         // ドラムヘッドの胴そのものの鳴り 0〜1 (kShellRatio の共鳴体 3 つ)。0 で効かない。shellTune: 共鳴の高さ (半音、−12〜12)
         float shell = 0.f;
+        // ドラムヘッドの響き線 0〜1 (線の重さ。ModalVoice の snare)。0 で効かない。打鍵で決まる
+        float snare = 0.f;
         float shellTune = 0.f;
         int edge = 0;             // Edge (発音時に決まる。Custom では描いた形を計算したときの縁)
         bool drumCustom = false;  // 描いた輪郭が今のものと違う (Drumhead はその輪郭で計算した枠で鳴る。まだなければ埋め込んだ表)
@@ -205,7 +207,14 @@ public:
         stdPoly = outline::polygon(outline::standard());
         // 標準の輪郭のドラムヘッドの胴の中の空気 (表から直接求める。1ms 程度)
         if (edges[1].tab->hasAxis("drum"))
-            edges[1].cache[size_t(axisIndex(kDrumSurface))].kettleP = air::axisKettle(*edges[1].tab, "drum", stdPoly);
+        {
+            auto& dc = edges[1].cache[size_t(axisIndex(kDrumSurface))];
+            dc.kettleP = air::axisKettle(*edges[1].tab, "drum", stdPoly);
+            for (int j = 0; j < kSnarePts; ++j) {
+                dc.snare[j].resize(size_t(nSteps) * nm);
+                edges[1].tab->stepValues("drum", kSnareX[j], 0.0, dc.snare[j].data());
+            }
+        }
         {
             std::vector<double> pts;
             for (double y = -0.2; y <= 0.2; y += 0.004)
@@ -254,6 +263,8 @@ public:
         std::vector<float> airMu, airS;
         // 胴の中の空気 (ドラムヘッドだけ。空なら効かない): Kettle = 1 での結合ベクトル p (ω² に p_m p_n が加わる、C4 合わせ) [段][モード]
         std::vector<float> kettleP;
+        // 響き線の点 (kSnarePts 点) のモード値 [段][モード] (ドラムヘッドだけ。空なら効かない)
+        std::vector<float> snare[8];
         void resize(size_t n)
         {
             for (auto* v : {&f, &pp, &ps, &pq, &ppR, &pqR, &psRef, &ppRef}) v->resize(n);
@@ -331,7 +342,14 @@ public:
             sl.cache.airMu.assign(a.begin(), a.begin() + std::ptrdiff_t(n));
             sl.cache.airS.assign(a.begin() + std::ptrdiff_t(n), a.end());
             sl.cache.kettleP = air::axisKettle(t, axis, poly ? *poly : stdPoly);
+            for (int j = 0; j < kSnarePts; ++j) {
+                const Vec2 pt = poly ? outline::mapPointFast(stdPoly, *poly, {double(kSnareX[j]), 0.0}, cands && !cands->empty() ? *cands : stdCands)
+                                     : Vec2 {double(kSnareX[j]), 0.0};
+                sl.cache.snare[j].resize(size_t(t.nSteps) * size_t(t.nModes));
+                t.stepValues(axis, pt.x, pt.y, sl.cache.snare[j].data());
+            }
         } else {
+            for (auto& sv : sl.cache.snare) sv.clear();
             sl.cache.airMu.clear();
             sl.cache.airS.clear();
             sl.cache.kettleP.clear();
@@ -491,7 +509,9 @@ public:
                 v->ratio = kC4 * std::pow(2.0, (note - 60) / 12.0) / lowestFreq(axisOf(*v), restK(), v);
             v->note = note;  // 胴の共鳴の高さに使う
             for (auto& b : v->shellBp) b = {};
+            v->snareAmt = params.snare > 0.f && drumVoice(*v) && !axisOf(*v).snare[0].empty() ? params.snare : 0.f;
             updateShape(*v);
+            if (v->snareAmt > 0.f) v->mv.snareRest();  // 線を押し付けたつり合いから始める (打鍵の前に線が鳴らないように)
         }
         v->active = true;
         v->note = note;
@@ -584,6 +604,11 @@ public:
                     if (!v.active) continue;
                     y += tickVoice(v) * v.gain;
                     y2 += v.mv.y2 * v.gainR;
+                    if (v.snareAmt > 0.f) {
+                        const float sn = v.mv.snOut * kSnOut * (v.exciter == int(Exciter::Mallet) ? 1.f : 0.25f);
+                        y += sn * v.gain;
+                        y2 += sn * v.gainR;
+                    }
                     if (v.shellOn) {
                         const float sh = tickShell(v);
                         y += sh * v.gain;
@@ -694,6 +719,7 @@ private:
         float muteMix = 0;                     // 離鍵後 20ms で 0 → 1
         // 胴の鳴り (ドラムヘッド): 膜の押しのける体積の速さ Σ shellQ_m v_m を共鳴体 3 つに通す
         bool shellOn = false;
+        float snareAmt = 0;                    // 響き線 (打鍵で決まる。0 なら使わない)
         float shellQ[kMaxModes] {};
         Biquad shellBp[3];
     };
@@ -1088,6 +1114,18 @@ public:
     static constexpr float kShellRatio[3] = {0.75f, 1.6f, 2.7f};
     static constexpr float kShellQ[3] = {15.f, 20.f, 25.f};
     static constexpr float kShellWeight[3] = {1.f, 0.7f, 0.5f};
+    // 響き線: 今の輪郭の座標で、中心を通る x の向きの一直線上の点。線の重さは Snare × kSnMass × (中心の点の膜の重さ)、
+    // 線のばねの高さ kSnWireHz・接触の硬さ kSnContactHz (C4 に合わせた板での値、音程の倍率をかける)、押し付け kSnPreload (変位)。
+    // 押し付けは 1/音程の倍率² (1/倍率 では低い音ほど鳴りすぎ、高い音で鳴らなかった。edgecheck snare の音域)。
+    // 出力: 線と膜の速度の差 (離れてぶつかる音) × kSnOut。弓・フィードバックは鳴り続けて大きすぎるので 1/4
+    static constexpr int kSnarePts = 5;
+    static constexpr float kSnareX[kSnarePts] = {-0.09f, -0.045f, 0.f, 0.045f, 0.09f};
+    static constexpr float kSnMass = 0.05f;
+    static constexpr float kSnWireHz = 150.f;
+    static constexpr float kSnContactHz = 3000.f;
+    static constexpr float kSnZeta = 0.2f;
+    static constexpr float kSnPreload = 3e-6f;
+    static constexpr float kSnOut = 0.5f;
     static constexpr float kShellGain = 0.03f;  // Shell 1 でマレットの胴の分が膜の約 −3dB (edgecheck shell)
     static float releaseT60(float mute) { return 0.1f * std::pow(300.f, 1.f - mute); }
 
@@ -1293,6 +1331,23 @@ private:
             for (auto& b : v.shellBp) b = {};
         }
         v.shellOn = shell;
+        if (v.snareAmt > 0.f) {
+            const float* phi[kSnarePts];
+            float sv[kSnarePts][kMaxModes];
+            float c2 = 0;
+            for (int j = 0; j < kSnarePts; ++j) {
+                const auto& a = c.snare[j];
+                for (int m = 0; m < nm; ++m) sv[j][m] = w[m] > 0 ? u * a[o0 + m] + t * a[o1 + m] : 0.f;
+                phi[j] = sv[j];
+            }
+            for (int m = 0; m < nm; ++m) c2 += sv[kSnarePts / 2][m] * sv[kSnarePts / 2][m];
+            const float r = float(v.ratio);
+            const float mass = v.snareAmt * kSnMass / std::max(c2, 1e-6f);
+            const float ww = 6.2831853f * kSnWireHz * r, wc = 6.2831853f * kSnContactHz * r;
+            v.mv.setSnare(kSnarePts, phi, mass, mass * ww * ww, 2.f * kSnZeta * mass * ww, mass * wc * wc, kSnPreload / (r * r));
+        } else if (v.mv.snN > 0) {
+            v.mv.clearSnare();
+        }
         if (v.exciter == int(Exciter::Feedback)) {
             // フィードバックの強さの補正: 鳴らすモードの振幅が既定の位置と同じになるように (振幅 ∝ ψ·力/σ)。
             // 節の上で大きくなりすぎないよう kPosCompMax 倍まで

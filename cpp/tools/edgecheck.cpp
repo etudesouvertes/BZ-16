@@ -19,6 +19,7 @@
 //                             Air 0 との違い (C4 Classic の 40dB 下がるまでの時間)
 //   edgecheck <data> kettle : Kettle (閉じた胴の中の空気)。air と同じ試験を Air 0 で Kettle 0.5・1、Air 1 で Kettle 1
 //   edgecheck <data> shell  : Shell (胴の鳴り) の大きさ (膜に対する dB)・ピーク・NaN。Shell tune −12・0・12 × Shape 0・0.5・1
+//   edgecheck <data> snare  : 響き線。Snare 1 と 0 の高い帯域・全体の RMS の差を、強さ・励振・Shape・音域ごとに。NaN・ピーク
 //   edgecheck <data> mute   : Release mute。離鍵後に 40dB 下がるまでの時間 (秒) を、曲面・励振・Mute ごとに
 #include "../../plugin/Source/CustomShape.h"
 
@@ -411,6 +412,63 @@ int main(int argc, char** argv)
                 }
             }
         std::printf("NaN %d, highest peak %+.1f dBFS\n", nan, 20 * std::log10(worstPeak + 1e-12));
+        return 0;
+    }
+    if (mode == "snare") {
+        // 響き線: Snare 0 と 1 の高い帯域 (2kHz 以上、1 次の高域通過 3 段) の RMS の差 (dB、0.02〜0.3 秒) と、全体の RMS の差。
+        // 強さ 0.15・0.3・0.6・1.0。弱いと鳴らず、強いと鳴るか
+        auto hp = [](const std::vector<float>& x) {
+            std::vector<float> y = x;
+            const double a = std::exp(-2 * 3.141592653589793 * 2000.0 / SR);
+            for (int pass = 0; pass < 3; ++pass) {
+                double px = 0, py = 0;
+                for (auto& v : y) { const double o = a * (py + v - px); px = v; py = o; v = float(o); }
+            }
+            return y;
+        };
+        int nan = 0, warns = 0;
+        double worst = 0;
+        const Case cs[] = {{"Classic", 0, 0, 0}, {"Felt", 0, 0, 1}, {"Wood", 0, 0, 3}, {"Bow Low", 1, 0, 0}, {"Bow Mid", 1, 1, 0}, {"Bow High", 1, 2, 0},
+                           {"FB Low", 2, 0, 0}, {"FB Mid", 2, 1, 0}, {"FB High", 2, 2, 0}};
+        for (float shape : {0.3f, 0.7f, 1.f}) {
+            std::printf("Drumhead Shape %.1f: high band dB / total dB (Snare 1 vs 0) at velocity 0.15 0.3 0.6 1.0, C4; peak\n", shape);
+            for (const auto& c : cs) {
+                std::printf("  %-8s", c.name);
+                double pk = 0;
+                for (float vel : {0.15f, 0.3f, 0.6f, 1.0f}) {
+                    Engine::Params p;
+                    p.surface = kDrumSurface;
+                    p.shape = shape;
+                    p.exciter = c.exciter;
+                    p.mallet = c.mallet;
+                    p.bowMode = c.mode;
+                    const auto a = play(eng, p, 60, vel, 2.0, 2.6);
+                    p.snare = 1.f;
+                    const auto b = play(eng, p, 60, vel, 2.0, 2.6);
+                    nan += a.nan + b.nan;
+                    pk = std::max(pk, b.peak);
+                    if (c.exciter != 0 && b.warned) ++warns;
+                    const double t0 = c.exciter == 0 ? 0.02 : 1.0, t1 = c.exciter == 0 ? 0.3 : 2.0;
+                    std::printf("  %+5.1f/%+5.1f%s", rmsDb(hp(b.l), t0, t1) - rmsDb(hp(a.l), t0, t1), rmsDb(b.l, t0, t1) - rmsDb(a.l, t0, t1), c.exciter != 0 && b.warned ? "W" : " ");
+                }
+                worst = std::max(worst, pk);
+                std::printf("   %+.1f\n", 20 * std::log10(pk + 1e-12));
+            }
+        }
+        // 音域: Classic 強さ 0.8、Shape 0.7
+        std::printf("range (Classic, velocity 0.8, Shape 0.7): high band / total\n ");
+        for (int note = 36; note <= 96; note += 12) {
+            Engine::Params p;
+            p.surface = kDrumSurface;
+            p.shape = 0.7f;
+            const auto a = play(eng, p, note, 0.8f, 2.0, 2.6);
+            p.snare = 1.f;
+            const auto b = play(eng, p, note, 0.8f, 2.0, 2.6);
+            nan += a.nan + b.nan;
+            worst = std::max(worst, b.peak);
+            std::printf("  %d: %+5.1f/%+5.1f", note, rmsDb(hp(b.l), 0.02, 0.3) - rmsDb(hp(a.l), 0.02, 0.3), rmsDb(b.l, 0.02, 0.3) - rmsDb(a.l, 0.02, 0.3));
+        }
+        std::printf("\nNaN %d, not sustained %d, highest peak %+.1f dBFS\n", nan, warns, 20 * std::log10(worst + 1e-12));
         return 0;
     }
     if (mode == "mute") {
