@@ -180,6 +180,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"lforate", 1}, "Shape LFO rate",
                                                 NormalisableRange<float>(0.05f, 10.f, 0.f, 0.3f), 1.f));
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"lfodepth", 1}, "Shape LFO depth", NormalisableRange<float>(0.f, 0.5f), 0.f, plain));
+    // ドラムヘッドのマレット: 叩いた直後に張力で上がる音程 (半音、強さ 1)。0 で効かない
+    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"tensionbend", 1}, "Tension bend", NormalisableRange<float>(0.f, 7.f, 0.f, 0.5f), 0.f,
+                                                AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
+                                                    return v <= 0.f ? String("Off") : "+" + String(v, 2) + " st"; })));
+    // 離鍵で響きを止める量 (全曲面・全励振)。0 で鳴り続ける
+    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"releasemute", 1}, "Release mute", NormalisableRange<float>(0.f, 1.f), 0.f,
+                                                AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
+                                                    return v <= 0.f ? String("Off") : String(bz16::Engine::releaseT60(v), 2) + " s"; })));
     // 打点・弓・収音点の位置 (cm、今の輪郭の上の座標。ほかの輪郭では輪郭に合わせて写す)
     {
         auto pos = [&](const char* id, const char* name, double def) {
@@ -243,6 +251,8 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     p.envDecay = apvts.getRawParameterValue("envdecay")->load();
     p.lfoRate = apvts.getRawParameterValue("lforate")->load();
     p.lfoDepth = apvts.getRawParameterValue("lfodepth")->load();
+    p.tensionBend = apvts.getRawParameterValue("tensionbend")->load();
+    p.releaseMute = apvts.getRawParameterValue("releasemute")->load();
     {
         auto cm = [&](const char* id) { return apvts.getRawParameterValue(id)->load() * 0.01f; };
         p.strikeX = cm("strikex"); p.strikeY = cm("strikey");
@@ -372,7 +382,7 @@ juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce:
         if (!params.hasProperty(rp->getParameterID())) {
             // ないものは今の値のまま。ただし後から足したマレットの種類・縁・位置は、ない古いファイルでは既定 (以前の音) にする
             static const juce::StringArray resetIfMissing {"mallet", "edge", "strikex", "strikey", "bowx", "bowy", "pickup",
-                                                           "pickuplx", "pickuply", "pickuprx", "pickupry"};
+                                                           "pickuplx", "pickuply", "pickuprx", "pickupry", "tensionbend", "releasemute"};
             if (resetIfMissing.contains(rp->getParameterID())) {
                 rp->beginChangeGesture();
                 rp->setValueNotifyingHost(rp->getDefaultValue());

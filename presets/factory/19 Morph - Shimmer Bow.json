@@ -20,7 +20,9 @@
     "envattack": 0.0,
     "envdecay": 1.0,
     "lforate": 5.0,
-    "lfodepth": 0.15
+    "lfodepth": 0.15,
+    "tensionbend": 0.0,
+    "releasemute": 0.0
   },
   "custom": [
     0.0,

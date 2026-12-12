@@ -52,7 +52,8 @@ OUTLINES = {
 
 def preset(name, note, surface="Dome", exciter="Mallet", bowmode="Low", shape=0.0, mallet="Classic", hardness=0.5,
            decay=1.0, pressure=1.0, speed=1.0, volume=-6.0, custom=FLAT, outline="Rounded square",
-           material="Aluminium", width=0.7, edge="Free", envamount=0.0, envattack=0.0, envdecay=1.0, lforate=1.0, lfodepth=0.0):
+           material="Aluminium", width=0.7, edge="Free", envamount=0.0, envattack=0.0, envdecay=1.0, lforate=1.0, lfodepth=0.0,
+           tensionbend=0.0, releasemute=0.0):
     return name, {
         "format": "BZ-16 preset",
         "version": 1,
@@ -64,6 +65,7 @@ def preset(name, note, surface="Dome", exciter="Mallet", bowmode="Low", shape=0.
             "material": material, "width": width, "edge": edge,
             "envamount": envamount, "envattack": envattack, "envdecay": envdecay,
             "lforate": lforate, "lfodepth": lfodepth,
+            "tensionbend": tensionbend, "releasemute": releasemute,
         },
         # 高さは保存時と同じく小数4桁。輪郭は丸めない (今の輪郭かどうかの判定は 1e-6 の差まで)
         "custom": [round(x, 4) for x in custom],
@@ -122,6 +124,16 @@ PRESETS = [
            surface="Dome", shape=0.6, mallet="Wood", hardness=0.5, decay=1.2, volume=4.0),
     preset("Mallet - Steel Bell", "A fully domed steel plate struck with a metal beater. Bright, ringing.",
            surface="Dome", shape=1.0, mallet="Metal", hardness=0.5, decay=1.5, volume=2.0, material="Steel"),
+    # ドラムヘッド (2026-12-12。Tension bend・Release mute。番号を変えないよう末尾に足す)
+    preset("Drum - Floor Tom", "A round drumhead struck with a rubber mallet. Hard hits bend the pitch down; release the key to damp it.",
+           surface="Drumhead", shape=1.0, mallet="Rubber", hardness=0.4, decay=1.0, volume=5.0, outline="Circle",
+           tensionbend=1.5, releasemute=0.35),
+    preset("Drum - Talking Drum", "A round drumhead with a big tension bend: each hit swoops down. Velocity sets the depth.",
+           surface="Drumhead", shape=0.8, mallet="Wood", hardness=0.45, decay=1.3, volume=4.5, outline="Circle",
+           tensionbend=5.0, releasemute=0.45),
+    preset("Drum - Damped Plate Drum", "A half-tensioned square drumhead, damped on release. Short and punchy.",
+           surface="Drumhead", shape=0.5, mallet="Felt", hardness=0.6, decay=0.8, volume=3.5,
+           tensionbend=1.0, releasemute=0.8),
 ]
 
 

@@ -10,6 +10,9 @@
 //   edgecheck <data> drumcustom : 描いた輪郭 (円) のドラムヘッド。山の比を円形の膜と比べ、Custom との行き来も確かめる
 //   edgecheck <data> drum   : ドラムヘッド (Surface = Drumhead)。縁を固定した平板との RMS の差 (Shape 0・0.5・1、C4・強さ 0.6、
 //                             全励振) と、Shape 0・0.5・1 × 励振 × ノート 36〜96 (12 ごと) の音程・知らせ・NaN
+//   edgecheck <data> bend   : Tension bend (ドラムヘッドのマレット)。打鍵後の時刻ごとのいちばん低い山の音程 (セント) を、
+//                             Tension bend 2・7、強さ 0.2・0.6・1、マレット 5 種、ノート 36〜84 で
+//   edgecheck <data> mute   : Release mute。離鍵後に 40dB 下がるまでの時間 (秒) を、曲面・励振・Mute ごとに
 #include "../../plugin/Source/CustomShape.h"
 
 #include <chrono>
@@ -108,6 +111,26 @@ static Take play(Engine& eng, const Engine::Params& p, int note, float vel, doub
     return t;
 }
 
+// 短い窓 (len サンプル、ハン窓、2^15 に 0 を足す) で、最大の山から -25dB 以内のいちばん低い山 (Hz)
+static double lowPeakShort(const std::vector<float>& x, size_t start, size_t len, int sr)
+{
+    const size_t N = 1 << 15;
+    std::vector<std::complex<double>> a(N);
+    for (size_t i = 0; i < len && start + i < x.size(); ++i)
+        a[i] = x[start + i] * (0.5 - 0.5 * std::cos(2 * 3.141592653589793 * double(i) / double(len - 1)));
+    fft(a);
+    std::vector<double> m(N / 2);
+    for (size_t k = 0; k < N / 2; ++k) m[k] = std::abs(a[k]);
+    size_t best = 2;
+    for (size_t k = 2; k < N / 2 - 1; ++k)
+        if (m[k] > m[best]) best = k;
+    const double th = m[best] * 0.056;  // -25dB (ハン窓の側帯 -31dB を山と取り違えないように)
+    for (size_t k = std::max<size_t>(size_t(20.0 * N / sr) + 1, 2); k < best; ++k)
+        if (m[k] > th && m[k] >= m[k - 1] && m[k] >= m[k + 1]) { best = k; break; }
+    const double l = std::log(m[best - 1] + 1e-30), c = std::log(m[best] + 1e-30), r = std::log(m[best + 1] + 1e-30);
+    return (double(best) + 0.5 * (l - r) / (l - 2 * c + r)) * sr / double(N);
+}
+
 static double rmsDb(const std::vector<float>& x, double a, double b)
 {
     double e = 0;
@@ -150,6 +173,87 @@ int main(int argc, char** argv)
     const auto mapD = readAll(dir + "/bowmap/bowmap_drum.txt");
     eng.loadBowMap(std::string(mapD.begin(), mapD.end()), true);
 
+    if (mode == "bend") {
+        // 窓 4096 サンプル (85ms) の中心の時刻 (打鍵からの秒)
+        const double times[] = {0.06, 0.15, 0.3, 0.6, 1.0, 2.0, 3.5};
+        int nan = 0;
+        double worstRest = 0;
+        for (float bend : {2.f, 7.f})
+            for (float shape : {0.5f, 1.f}) {
+                std::printf("\nTension bend %.0f st, Drumhead Shape %.1f: cents from the key at t =", bend, shape);
+                for (double t : times) std::printf(" %5.2f", t);
+                std::printf(" s\n");
+                for (int mal = 0; mal < 5; ++mal)
+                    for (int note : {36, 60, 84})
+                        for (float vel : {0.2f, 0.6f, 1.f}) {
+                            Engine::Params p;
+                            p.surface = kDrumSurface;
+                            p.shape = shape;
+                            p.mallet = mal;
+                            p.tensionBend = bend;
+                            const auto tk = play(eng, p, note, vel, 4.0, 4.2);
+                            nan += tk.nan;
+                            const double key = 261.63 * std::pow(2.0, (note - 60) / 12.0);
+                            std::printf("  %-7s n%-3d v%.1f  (expect %+5.0f)", kMallets[mal].name, note, vel, 100.0 * bend * vel * vel);
+                            for (double t : times) {
+                                const size_t len = 4096, st = size_t((0.1 + t) * SR) - len / 2;
+                                const double c = 1200 * std::log2(lowPeakShort(tk.l, st, len, SR) / key);
+                                std::printf(" %+5.0f", c);
+                                if (t == times[6]) worstRest = std::max(worstRest, std::abs(c));
+                            }
+                            std::printf("\n");
+                        }
+            }
+        // 落ち着いた後の音程は長い窓で
+        double worstLong = 0;
+        for (int mal : {0, 4})
+            for (int note : {36, 60, 84}) {
+                Engine::Params p;
+                p.surface = kDrumSurface;
+                p.shape = 1.f;
+                p.mallet = mal;
+                p.tensionBend = 7.f;
+                const auto tk = play(eng, p, note, 1.f, 4.0, 4.2);
+                const double key = 261.63 * std::pow(2.0, (note - 60) / 12.0);
+                worstLong = std::max(worstLong, std::abs(1200 * std::log2(peakHz(tk.l, size_t(3.0 * SR), SR, true) / key)));
+            }
+        std::printf("\nNaN %d, |cents| at 3.5 s (short window) max %.1f, at 3.0-3.7 s (long window, bend 7, vel 1) max %.2f\n", nan, worstRest, worstLong);
+        return 0;
+    }
+    if (mode == "mute") {
+        // 離鍵 (打鍵から 1 秒) の後、10ms ごとの RMS が離鍵直前より 40dB 下がるまでの時間
+        std::printf("Release mute: seconds to fall 40 dB after release (C4, vel 0.6). T60 of the added damping in brackets\n");
+        std::printf("%-20s", "");
+        const float mutes[] = {0.f, 0.25f, 0.5f, 0.75f, 1.f};
+        for (float m : mutes) std::printf("  mute %.2f(%5.2f)", m, m > 0 ? Engine::releaseT60(m) : 0.f);
+        std::printf("\n");
+        int nan = 0;
+        struct S { const char* name; int surface; float shape; int exciter; int mode; };
+        const S ss[] = {{"Dome 0.5 mallet", 0, 0.5f, 0, 0}, {"Free 1 mallet", 3, 1.f, 0, 0}, {"Drumhead 1 mallet", kDrumSurface, 1.f, 0, 0},
+                        {"Dome 0.5 bow Low", 0, 0.5f, 1, 0}, {"Drumhead 1 FB High", kDrumSurface, 1.f, 2, 2}};
+        for (const auto& c : ss) {
+            std::printf("%-20s", c.name);
+            for (float m : mutes) {
+                Engine::Params p;
+                p.surface = c.surface;
+                p.shape = c.shape;
+                p.exciter = c.exciter;
+                p.bowMode = c.mode;
+                p.releaseMute = m;
+                const auto tk = play(eng, p, 60, 0.6f, 1.0, 4.1);
+                nan += tk.nan;
+                const double ref = rmsDb(tk.l, 1.05, 1.1);
+                double tFall = -1;
+                for (double t = 1.1; t + 0.01 < 4.1; t += 0.01)
+                    if (rmsDb(tk.l, t, t + 0.01) < ref - 40) { tFall = t - 1.1; break; }
+                if (tFall < 0) std::printf("  %16s", "> 3");
+                else std::printf("  %16.2f", tFall);
+            }
+            std::printf("\n");
+        }
+        std::printf("NaN %d\n", nan);
+        return 0;
+    }
     if (mode == "drum") {
         const Case all[] = {{"Classic", 0, 0, 0}, {"Felt", 0, 0, 1}, {"Rubber", 0, 0, 2}, {"Wood", 0, 0, 3}, {"Metal", 0, 0, 4},
                             {"Bow Low", 1, 0, 0}, {"Bow Mid", 1, 1, 0}, {"Bow High", 1, 2, 0},

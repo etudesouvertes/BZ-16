@@ -200,6 +200,19 @@ Bends the plate on each note, separately for each note. This is added to the ben
 - Playing a sounding note again restarts the envelope and the LFO.
 - The bow and feedback are tuned to the shape after the movement settles (after the envelope returns; the centre of the LFO).
 
+### Strike and release
+
+| Name | What it does |
+|---|---|
+| Tension bend | How far the pitch rises right after a mallet hits the Drumhead (0 to 7 semitones at velocity 1). Off: no effect |
+| Release mute | Stops the ring when the key is released, like a hand on the plate. The value is the time it takes to die away (about 0.1 s at 1). Off: it keeps ringing as before |
+
+- **Tension bend:** a drumhead stretches more the harder it is hit, so its tension and pitch rise. As the vibration dies away the pitch falls back to the key, so each hit swoops down.
+  - The rise grows with the square of the velocity (a quarter at velocity 0.5).
+  - Higher notes die away sooner, so they also fall back sooner.
+  - It works only with a mallet on the Drumhead (otherwise it is greyed out). With the bow or feedback the vibration keeps going, so the pitch would stay off.
+- **Release mute:** works on every surface and exciter. Mallet notes can ring only while the key is held.
+
 ## 7. Position page
 
 Moves where the plate is struck, where it is bowed, and where the sound is picked up (Figure 1).
@@ -282,6 +295,7 @@ Select them with "Factory..." in the top row. They also appear in your DAW's pro
 - **Bow:** bowed sounds.
 - **Feedback:** feedback sounds.
 - **Morph:** sounds whose shape changes as they play, through Shape or Modulation.
+- **Drum:** Drumhead sounds, using Tension bend and Release mute. The round ones take about 15 seconds of computing after you select them before they sound with their outline.
 
 ### Saving and loading
 

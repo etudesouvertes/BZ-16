@@ -131,6 +131,10 @@ public:
         float lfoRate = 1.f;      // Hz
         float lfoDepth = 0.f;     // 0〜0.5
         int mallet = 0;           // kMallets の番号 (発音時に決まる)
+        // ドラムヘッドのマレット: 叩いた直後に張力が増えて上がる音程 (半音、強さ 1 のとき)。揺れのエネルギーに比例して戻る。0 で効かない
+        float tensionBend = 0.f;
+        // 鍵盤を離したら響きを止める量 0〜1 (全曲面・全励振)。0 で今まで通り鳴り続ける。releaseT60 を参照
+        float releaseMute = 0.f;
         int edge = 0;             // Edge (発音時に決まる。Custom では描いた形を計算したときの縁)
         bool drumCustom = false;  // 描いた輪郭が今のものと違う (Drumhead はその輪郭で計算した枠で鳴る。まだなければ埋め込んだ表)
         // 打点・弓・収音点の位置 (m、今の輪郭の上の座標。ほかの輪郭では輪郭に合わせて写す。縁から 5mm より外は内側へ寄せる)。
@@ -431,6 +435,10 @@ public:
         // 変形量の自動化を打鍵ごとに始め直す (鳴っているボイスの打ち直しでは、変形量はなめらかに追う)
         v->envTime = 0;
         v->lfoPhase = 0;
+        v->vel2 = velocity * velocity;
+        v->bendPeak = 0;
+        v->released = false;
+        v->muteMix = 0;
         if (fresh) {
             v->k = voiceK(*v);
             // 弓・フィードバックの音程は、落ち着いた後の形 (エンベロープが戻った後・LFO の中心) で鍵盤に合わせる
@@ -514,8 +522,10 @@ public:
     void noteOff(int note)
     {
         for (auto& v : voices)
-            if (v.active && v.note == note && v.exciter != int(Exciter::Mallet)) v.gateTarget = 0.f;
-        // マレットで叩いた板は離鍵後も鳴り続ける (ダンパーは後で検討)
+            if (v.active && v.note == note) {
+                if (v.exciter != int(Exciter::Mallet)) v.gateTarget = 0.f;
+                v.released = true;  // Release mute が 0 なら鳴り続ける (マレットで叩いた板も)
+            }
     }
 
     // ホストのレートで n サンプル (モノラル = 左の収音点) を書き込む
@@ -632,6 +642,10 @@ private:
         // 弓・フィードバックが狙ったモードで持続しているかの見張り (画面に知らせる)
         int heldBlocks = 0;
         bool sustainReported = false;
+        // 張力による音程の揺れ (ドラムヘッドのマレット)、離鍵で止める
+        float vel2 = 0, bendPeak = 0, bendMul = 1;
+        bool released = false;
+        float muteMix = 0;                     // 離鍵後 20ms で 0 → 1
     };
     // ---- 打点・弓・収音点の位置 ----
     struct PosKey {
@@ -979,6 +993,8 @@ private:
                 if (params.envAmount == 0.f && params.lfoDepth == 0.f) v.k = voiceK(v);
                 else v.k += kVoiceAlpha * (voiceK(v) - v.k);
             }
+            if (v.released && params.releaseMute > 0.f) v.muteMix = std::min(1.f, v.muteMix + float(kShapeBlock / (0.02 * sr)));
+            updateBend(v);
             if (v.exciter != int(Exciter::Mallet)) {
                 v.pm += aMul * (pressureMul(v) - v.pm);
                 v.sm += aMul * (speedMul(v) - v.sm);
@@ -989,6 +1005,25 @@ private:
         }
     }
 
+    // 張力による音程の揺れ: 膜は大きく揺れるほど伸びて張力が増え、音程が上がる (伸び ∝ 揺れの 2 乗 ≈ ボイスのエネルギー)。
+    // 打鍵後のエネルギーの最大を基準に、上がる量 = Tension bend × 強さ² × (今のエネルギー / 最大)。全モードを同じ倍率で動かす。
+    // 揺れが消えれば鍵盤の音程に戻る。ドラムヘッドのマレットだけ (弓・フィードバックは揺れが続くので音程がずれたままになる)
+    void updateBend(Voice& v)
+    {
+        const bool drum = v.surface == kDrumSurface || (v.surface == kCustomSurface && slots[size_t(v.slot)].drum);
+        if (params.tensionBend <= 0.f || v.exciter != int(Exciter::Mallet) || !drum) { v.bendMul = 1.f; return; }
+        float e = 0;
+        for (int m = 0; m < v.mv.nm; ++m) e += v.mv.modeEnergy(m);
+        v.bendPeak = std::max(v.bendPeak, e);
+        const float r = v.bendPeak > 0 ? e / v.bendPeak : 0.f;
+        v.bendMul = std::exp2(params.tensionBend * v.vel2 * r / 12.f);
+    }
+
+public:
+    // Release mute (0〜1) で、離鍵後に加える減衰の残響時間 (秒、−60dB まで)。1 で 0.1 秒、0.5 で約 1.7 秒
+    static float releaseT60(float mute) { return 0.1f * std::pow(300.f, 1.f - mute); }
+
+private:
     // 弓・フィードバックで鍵を押さえている間、打鍵から kSustainCheckSec 後から 50ms ごとに、狙ったモード
     // (と周波数が 1% 以内のモード。正方形に近い板の縮退した対) のエネルギーより大きいモードがほかにあれば、1 音につき 1 回知らせる。
     // 全体に対する割合では判定しない (Free の高音では狙ったモードが最大のまま、ほかの 2 つが計 5 割を持ち、音程は正しい)。
@@ -1071,7 +1106,8 @@ private:
         float w[kMaxModes], sig[kMaxModes], pb[kMaxModes], pp[kMaxModes], ps[kMaxModes], pr[kMaxModes];
         const float fmax = float(0.3 * sr);  // これより高いモードは鳴らさない (半陰的オイラーの安定条件 ωdt<2 に余裕を持たせる)
         for (int m = 0; m < nm; ++m) {
-            const float f = (u * c.f[o0 + m] + t * c.f[o1 + m]) * float(v.ratio);
+            float f = (u * c.f[o0 + m] + t * c.f[o1 + m]) * float(v.ratio);
+            if (v.bendMul != 1.f) f *= v.bendMul;
             if (f < fmax) {
                 w[m] = 6.2831853f * f;
                 float sm = mat.a + mat.b * f * f;
@@ -1087,6 +1123,7 @@ private:
                     sm = std::min(sm, alu);
                 }
                 sig[m] = sm / params.decay;
+                if (v.muteMix > 0.f && params.releaseMute > 0.f) sig[m] += v.muteMix * 6.9078f / releaseT60(params.releaseMute);  // 離鍵後に止める
                 pb[m] = u * cb[o0 + m] + t * cb[o1 + m];
                 pp[m] = u * cp[o0 + m] + t * cp[o1 + m];
                 ps[m] = u * c.ps[o0 + m] + t * c.ps[o1 + m];

@@ -77,6 +77,21 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         modKnobs[1].slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " s"; };
         modKnobs[3].slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " Hz"; };
         for (int i : {1, 2, 3}) modKnobs[size_t(i)].slider.updateText();
+        const char* sids[] = {"tensionbend", "releasemute"};
+        const char* snames[] = {"Tension bend", "Release mute"};
+        for (int i = 0; i < 2; ++i) {
+            auto& k = strikeKnobs[size_t(i)];
+            k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+            k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 70, 18);
+            k.slider.setWantsKeyboardFocus(false);
+            addAndMakeVisible(k.slider);
+            k.attachment = std::make_unique<SliderAttachment>(p.apvts, sids[i], k.slider);
+            k.label.setText(snames[i], juce::dontSendNotification);
+            k.label.setJustificationType(juce::Justification::centred);
+            addAndMakeVisible(k.label);
+        }
+        strikeTitle.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.6f));
+        addAndMakeVisible(strikeTitle);
         modTitle.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.6f));
         sustainLabel.setColour(juce::Label::textColourId, juce::Colour(0xffe0a040));
         sustainLabel.setJustificationType(juce::Justification::topLeft);
@@ -182,6 +197,11 @@ void BZ16Editor::applyLanguage()
     modTitle.setText(tr("Shape modulation（音ごと）: 打鍵ごとに、エンベロープと LFO で板が曲がります。Shape とモジュレーションホイールの分に足されます",
                         "Shape modulation (per note): the plate bends on each note by an envelope and an LFO, added to Shape and the mod wheel"),
                      juce::dontSendNotification);
+    strikeTitle.setText(tr("打鍵と離鍵", "Strike and release"), juce::dontSendNotification);
+    strikeKnobs[0].slider.setTooltip(tr("Drumhead のマレット: 叩いた直後に膜の張力が増えて上がる音程（強さ 1 のとき、半音）。揺れが減ると鍵盤の音程に戻ります。弱く叩くほど小さく（強さの 2 乗）",
+                                        "Drumhead with a mallet: how far the pitch rises right after a hit, as the membrane tension grows (semitones at velocity 1). It falls back to the key pitch as the vibration dies away; softer hits bend less (velocity squared)"));
+    strikeKnobs[1].slider.setTooltip(tr("鍵盤を離したら響きを止めます（手で押さえるように）。数値は止まるまでの時間。Off なら鳴り続けます。全部の Surface で効きます",
+                                        "Stops the ring when the key is released, like a hand on the plate. The value is the time to die away. Off: it keeps ringing. Works on every surface"));
     saveButton.setTooltip(tr("全部の設定と描いた形をファイルに保存します", "Save all settings and the custom shape to a file"));
     loadButton.setTooltip(tr("設定と描いた形をファイルから読み込みます", "Load settings and the custom shape from a file"));
     factoryBox.setTooltip(tr("工場出荷のプリセット", "Factory presets"));
@@ -249,7 +269,9 @@ void BZ16Editor::setPage(int p)
     proc.editorPage = page;
     const bool mod = page == 2;
     for (auto& k : modKnobs) { k.slider.setVisible(mod); k.label.setVisible(mod); }
+    for (auto& k : strikeKnobs) { k.slider.setVisible(mod); k.label.setVisible(mod); }
     modTitle.setVisible(mod);
+    strikeTitle.setVisible(mod);
     shapeView.setVisible(page == 1);
     positionView.setVisible(page == 3);
     scopeView.setVisible(page == 4);
@@ -291,6 +313,7 @@ void BZ16Editor::timerCallback()
         setActive(choices[3].box, choices[3].label, !mallet);    // Bow mode (弓・フィードバック)
         setActive(knobs[2].slider, knobs[2].label, !mallet);     // Pressure (弓圧・フィードバックの強さ)
         setActive(knobs[3].slider, knobs[3].label, bow);         // Speed (弓速。フィードバックでは使わない)
+        setActive(strikeKnobs[0].slider, strikeKnobs[0].label, mallet && drum);  // Tension bend (ドラムヘッドのマレット)
     }
     if (proc.miniKeyboardShown.load() != miniKeyboardButton.getToggleState())  // プロジェクトを読み込んだとき
         setMiniKeyboardShown(proc.miniKeyboardShown.load());
@@ -490,11 +513,18 @@ void BZ16Editor::resized()
     shapeView.setBounds(r);
     {
         auto m = r;
-        modTitle.setBounds(m.removeFromTop(22).reduced(6, 0));
+        const int w = r.getWidth() / int(knobs.size());  // 7 列: 左の 5 列が変形量の自動化、右の 2 列が打鍵と離鍵
+        auto titles = m.removeFromTop(22);
+        modTitle.setBounds(titles.removeFromLeft(5 * w).reduced(6, 0));
+        strikeTitle.setBounds(titles.reduced(6, 0));
         m.removeFromTop(6);
         auto row2 = m.removeFromTop(130);
-        const int w = r.getWidth() / int(knobs.size());
         for (auto& k : modKnobs) {
+            auto c = row2.removeFromLeft(w).reduced(6, 0);
+            k.label.setBounds(c.removeFromTop(20));
+            k.slider.setBounds(c);
+        }
+        for (auto& k : strikeKnobs) {
             auto c = row2.removeFromLeft(w).reduced(6, 0);
             k.label.setBounds(c.removeFromTop(20));
             k.slider.setBounds(c);
