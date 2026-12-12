@@ -77,6 +77,7 @@ The **Drumhead** surface is a flat plate with a clamped edge under tension. Like
   - With the rounded square outline, it plays at once.
   - With a different outline, the membrane for that outline is computed (about 15 seconds; until then it plays the rounded square membrane). The Shape page shows the progress.
   - Switching between Custom and Drumhead also recomputes.
+- With the rounded square outline, the Mid Bow mode of the bow and feedback plays a slightly higher mode than Mid on a clamped plate (the clamped plate's mode bows poorly around Shape 0.5). With other outlines the modes are chosen per outline, as on a clamped plate.
 - The air around the head can be approximated with Air, and the air inside a closed shell with Kettle (both on the Modulation page). The ring of the shell itself (a wooden or metal tube) can be added with Shell. With Air Off it sounds more metallic than a real drum.
 
 ### Excitation (Exciter)
@@ -269,7 +270,7 @@ The plate shows the current shape seen from above, coloured by height (blue is l
 - **Pickup:** Auto uses the default pickups (different points for the mallet and the bow). Manual uses the L and R points. Moving L or R while in Auto switches to Manual.
 - When Custom or Drumhead has a different outline, the points follow the outline.
 - With Edge set to Clamped, and with Drumhead, the edge hardly moves, so a strike point or a (Manual) pickup near the edge gives a quieter sound (on a free plate it is the opposite: the edge moves the most). A warning appears on the right when a point is close to the clamped edge: "quieter" below about −9 dB of the default point, "almost no sound" below about −18 dB.
-- With Edge set to Clamped, the edge is drawn as a thick frame. On a clamped plate no single bow position can play Low, Mid and High, so while B stays at its starting position, each Bow mode uses its own point that bows well (the picture shows that point). Once you move B, every Bow mode uses that point. The Auto pickups also switch to points chosen for the clamped plate. Drumhead works the same way.
+- With Edge set to Clamped, the edge is drawn as a thick frame. On a clamped plate no single bow position can play Low, Mid and High, so while B stays at its starting position, each Bow mode uses its own point that bows well (the picture shows that point). Once you move B, every Bow mode uses that point. The Auto pickups also switch to points chosen for the clamped plate. Drumhead works the same way, except that with the rounded square outline its Mid bow point and Auto pickups differ from Clamped (Mid plays a different mode; see chapter 3).
 
 **Warnings**
 

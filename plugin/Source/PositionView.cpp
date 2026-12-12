@@ -116,9 +116,13 @@ bool PositionView::clamped() const { return param("edge") > 0.5f || int(param("s
 
 bz16::Vec2 PositionView::paramPos(int pt) const
 {
-    const auto d = bz16::Engine::Spots::defaults(clamped());
+    // 標準の輪郭のドラムヘッドは弓の点が縁を固定した板と違う (Mid がモード 5)。描いた輪郭では縁を固定した板の点を写す
+    const auto d = bz16::Engine::Spots::defaults(clamped(), standard && int(param("surface")) == bz16::kDrumSurface);
     if (pt >= PickL && !manual()) {
         if (mallet()) return pt == PickL ? bz16::Vec2 {d.pickupX, d.pickupY} : bz16::Vec2 {d.pickupRX, d.pickupRY};
+        // 標準の輪郭のドラムヘッドの Mid は専用の収音点 (音源と同じ)
+        if (d.midPickup && juce::jlimit(0, 2, int(param("bowmode"))) == 1)
+            return pt == PickL ? bz16::Vec2 {d.midPickupX, d.midPickupY} : bz16::Vec2 {d.midPickupRX, d.midPickupRY};
         return pt == PickL ? bz16::Vec2 {d.bowPickupX, d.bowPickupY} : bz16::Vec2 {d.bowPickupRX, d.bowPickupRY};
     }
     const bz16::Vec2 q {param(kIds[2 * pt]) * 0.01, param(kIds[2 * pt + 1]) * 0.01};

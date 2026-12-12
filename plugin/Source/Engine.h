@@ -65,6 +65,17 @@ struct ClampedPositions {
     static constexpr double pickupRX = 0.020, pickupRY = 0.075;
 };
 inline const int* bowModesOf(bool clamped) { return clamped ? kBowModesClamped : kBowModes; }
+// 標準の輪郭のドラムヘッドで弓・フィードバックで鳴らすモードと弓の既定の位置 (2026-12-13)。Mid だけ縁を固定した板と違う:
+// モード 3 は Shape 0.5 で鳴る範囲が狭い (近傍 4/9) ので、モード 5 を Low と同じ点で (bowmap で全段 9/9)。
+// 描いた輪郭のドラムヘッドは、縁を固定した板と同じく輪郭ごとに選ぶ (CustomShape::chooseTargets)
+constexpr int kBowModesDrum[3] = {0, 5, 13};
+struct DrumPositions {
+    static constexpr double bowX[3] = {0.015, 0.015, 0.090}, bowY[3] = {0.0, 0.0, 0.0};
+    // Mid だけの弓・フィードバックの収音点 (Auto のとき)。縁を固定した板の収音点はモード 5 の節に近い (板の平均の最小 -15.6dB、
+    // Shape 1 で Mid が約 10dB 小さい)。pickupsearch (BZ_AXES=drum BZ_BOWMODES=0,5,13) でモード 0・5・13 とも全段で +3.6dB 以上、幅 2.2dB。
+    // Low・High は縁を固定した板の収音点のまま (以前と同じ音)
+    static constexpr double midPickupX = 0.030, midPickupY = 0.0, midPickupRX = -0.030, midPickupRY = 0.005;
+};
 
 // 材質: 減衰 σ = a + b·f² + c·f (f は Hz)。アルミは Python の実験と同じ値。ほかは耳で決める前提の仮の値
 // (T60 = 6.91/σ。アルミ 262Hz 約5秒・3kHz 約0.4秒)。c·f は損失係数 η が周波数によらない材料 (樹脂) の項 (σ = π·f·η)
@@ -182,6 +193,7 @@ public:
     static constexpr float kEnvHold = 10.f;
     static constexpr double kSustainCheckSec = 0.6;  // 弓・フィードバックが持続しているかを見始める時間 (立ち上がりは最大 0.4 秒)
     static constexpr float kBowSigmaKnee = 2093.f;  // 弓・フィードバックで鳴らすモードの減衰の抑え方を変える周波数 (C7)
+    static constexpr float kDrumMidGainBow = 0.62f, kDrumMidGainFb = 0.60f;  // -4.2dB・-4.4dB
     static constexpr float kMalletSpeed = 3.f;  // 物理モデルのマレットを強さ 1 で打つ速さ (m/s)
 
     // テーブルを読み込んだ後に1回呼ぶ。全段のモード値を軸ごとに前計算する。
@@ -194,13 +206,15 @@ public:
         for (int e = 0; e < 2; ++e) {
             auto& es = edges[size_t(e)];
             es.tab = e == 1 && clampedTable ? clampedTable : &table;
-            es.def = Spots::defaults(e == 1);
-            for (int i = 0; i < 3; ++i) es.targets[i] = bowModesOf(e == 1)[i];
             for (int s = 0; s < kNumAxes; ++s) {
+                // 縁を固定した側のドラムヘッドの軸だけ、ドラムヘッドのモード・弓の点
+                const bool drumAx = e == 1 && s == axisIndex(kDrumSurface);
+                es.def[size_t(s)] = Spots::defaults(e == 1, drumAx);
+                for (int i = 0; i < 3; ++i) es.targets[s][i] = drumAx ? kBowModesDrum[i] : bowModesOf(e == 1)[i];
                 auto& c = es.cache[size_t(s)];
                 c.resize(size_t(nSteps) * nm);
                 // ドラムヘッドは縁を固定した表だけにある (自由端の側は使わない。表がなければ平らなドームで埋めておく)
-                fillSpots(c, *es.tab, es.tab->hasAxis(surfaceKey(s)) ? surfaceKey(s) : surfaceKey(0), es.def);
+                fillSpots(c, *es.tab, es.tab->hasAxis(surfaceKey(s)) ? surfaceKey(s) : surfaceKey(0), es.def[size_t(s)]);
             }
         }
         // 今の輪郭 (位置を内側へ寄せる・写すのに使う)。候補は 4mm 格子の内側の点
@@ -259,6 +273,8 @@ public:
         std::vector<float> f, pp, ps, pq, ppR, pqR;
         std::vector<float> pb[3], pbRef[3];
         std::vector<float> psRef, ppRef;  // 既定の打点・マレットの左の収音点 (縁に近いかの目安に使う。動かさない)
+        // Mid だけの弓・フィードバックの収音点 (空なら pq・pqR。Spots::midPickup で Auto のときだけ)
+        std::vector<float> pqMid, pqRMid;
         // 空気の影響 (ドラムヘッドだけ。空なら効かない): Air = 1 での μ (空気の質量 / 膜の質量) と s (放射の減衰、C4 合わせ) [段][モード]
         std::vector<float> airMu, airS;
         // 胴の中の空気 (ドラムヘッドだけ。空なら効かない): Kettle = 1 での結合ベクトル p (ω² に p_m p_n が加わる、C4 合わせ) [段][モード]
@@ -289,13 +305,26 @@ public:
         double bowPickupX = Positions::bowPickupX, bowPickupY = Positions::bowPickupY;
         double pickupRX = Positions::pickupRX, pickupRY = Positions::pickupRY;
         double bowPickupRX = Positions::bowPickupRX, bowPickupRY = Positions::bowPickupRY;
+        // Mid だけの弓・フィードバックの収音点 (Auto のとき。標準の輪郭のドラムヘッドだけ)
+        bool midPickup = false;
+        double midPickupX = 0, midPickupY = 0, midPickupRX = 0, midPickupRY = 0;
         // 今の輪郭での既定の位置 (縁ごと)
-        static Spots defaults(bool clamped)
+        // drum: 標準の輪郭のドラムヘッド (縁を固定した板と同じで、弓の点だけ DrumPositions)
+        static Spots defaults(bool clamped, bool drum = false)
         {
             Spots s;
-            if (clamped) {
+            if (clamped || drum) {
                 using C = ClampedPositions;
-                for (int i = 0; i < 3; ++i) { s.bowX[i] = C::bowX[i]; s.bowY[i] = C::bowY[i]; }
+                for (int i = 0; i < 3; ++i) {
+                    s.bowX[i] = drum ? DrumPositions::bowX[i] : C::bowX[i];
+                    s.bowY[i] = drum ? DrumPositions::bowY[i] : C::bowY[i];
+                }
+                if (drum) {
+                    using D = DrumPositions;
+                    s.midPickup = true;
+                    s.midPickupX = D::midPickupX; s.midPickupY = D::midPickupY;
+                    s.midPickupRX = D::midPickupRX; s.midPickupRY = D::midPickupRY;
+                }
                 s.bowPickupX = C::bowPickupX; s.bowPickupY = C::bowPickupY;
                 s.bowPickupRX = C::bowPickupRX; s.bowPickupRY = C::bowPickupRY;
                 s.pickupRX = C::pickupRX; s.pickupRY = C::pickupRY;
@@ -318,8 +347,19 @@ public:
         t.stepValues(ax, sp.bowPickupX, sp.bowPickupY, c.pq.data());
         t.stepValues(ax, sp.pickupRX, sp.pickupRY, c.ppR.data());
         t.stepValues(ax, sp.bowPickupRX, sp.bowPickupRY, c.pqR.data());
+        midPickups(c, t, ax, sp, true);
         c.psRef = c.ps;
         c.ppRef = c.pp;
+    }
+
+    // Mid だけの収音点 (auto: 収音点が Auto か)
+    static void midPickups(AxisCache& c, const ShapeTable& t, const std::string& ax, const Spots& sp, bool autoPick)
+    {
+        if (!(sp.midPickup && autoPick)) { c.pqMid.clear(); c.pqRMid.clear(); return; }
+        c.pqMid.resize(c.pq.size());
+        c.pqRMid.resize(c.pqR.size());
+        t.stepValues(ax, sp.midPickupX, sp.midPickupY, c.pqMid.data());
+        t.stepValues(ax, sp.midPickupRX, sp.midPickupRY, c.pqRMid.data());
     }
 
     // 枠 i に、表 t の軸 axis と弓の動作点 bow[モード][k=0,0.25,..,1] を書く (作る側のスレッドで呼ぶ)
@@ -402,14 +442,15 @@ public:
 #else
             if (std::sscanf(line.c_str(), "%15s %lf %d %lf %d %d %lf %lf %lf", ax, &k, &T, &f, &cells, &rob, &fb, &vb, &amp) != 9) continue;
 #endif
-            int mi = -1;
-            for (int i = 0; i < 3; ++i) if (es.targets[i] == T) mi = i;
-            if (mi < 0 || fb <= 0) continue;
+            if (fb <= 0) continue;
             const int ki = int(std::lround(k * 4));
             for (int s = 0; s < kNumAxes; ++s) {
                 // k=0 (平板) は 4 曲面で共通。ドラムヘッドは自分の行だけ
                 const bool own = std::string(ax) == surfaceKey(s);
                 if (!own && (ki != 0 || s == 4 || std::string(ax) == surfaceKey(4))) continue;
+                int mi = -1;  // Bow mode (軸ごとに鳴らすモードが違う)
+                for (int i = 0; i < 3; ++i) if (es.targets[s][i] == T) mi = i;
+                if (mi < 0) continue;
                 es.bowMap[mi][s][ki] = {float(fb), float(vb)};
             }
         }
@@ -476,8 +517,12 @@ public:
             if (v->surface != kCustomSurface) refreshAxis(v->edge, axisIndex(v->surface));
             else refreshSlot(slots[size_t(curSlot)]);
             // 鳴らすモード: 描いた形は枠に書いてあるモード (輪郭を変えたときは輪郭ごとに選んだもの)
-            v->target = v->surface == kCustomSurface ? slots[size_t(curSlot)].targets[v->bowMode] : edges[size_t(v->edge)].targets[v->bowMode];
+            v->target = v->surface == kCustomSurface ? slots[size_t(curSlot)].targets[v->bowMode] : edges[size_t(v->edge)].targets[axisIndex(v->surface)][v->bowMode];
             v->gain = kGain[v->edge][v->exciter][std::clamp(params.bowMode, 0, 2)];
+            // 標準の輪郭のドラムヘッドの Mid (専用の収音点のとき) は Low・High より約 4.5dB 大きいのでそろえる (edgecheck drum)
+            if (v->surface == kDrumSurface && v->bowMode == 1 && v->exciter != int(Exciter::Mallet)
+                && !edges[1].cache[size_t(axisIndex(kDrumSurface))].pqMid.empty())
+                v->gain *= v->exciter == int(Exciter::Bow) ? kDrumMidGainBow : kDrumMidGainFb;
             v->gainR = v->gain * kRightGain[v->edge][std::clamp(v->exciter, 0, 2)];
             const double keyHz = kC4 * std::pow(2.0, (note - 60) / 12.0);
             if (v->exciter == int(Exciter::Mallet)) {
@@ -764,8 +809,8 @@ private:
         std::array<AxisCache, kNumAxes> cache;
         std::array<PosKey, kNumAxes> have;  // 軸ごとに、どの位置で計算したか
         BowPoint bowMap[3][kNumAxes][5];    // [モード][軸][k=0,0.25,...,1]
-        Spots def;                   // 既定の位置
-        int targets[3] = {kBowModes[0], kBowModes[1], kBowModes[2]};
+        std::array<Spots, kNumAxes> def;  // 軸ごとの既定の位置 (縁を固定した側のドラムヘッドだけ弓の点が違う)
+        int targets[kNumAxes][3] {};      // 軸ごとの Low・Mid・High で鳴らすモード
     };
     std::array<EdgeSet, 2> edges;
     std::vector<Vec2> stdPoly;
@@ -804,6 +849,7 @@ private:
                 t.stepValues(axis, def.bowPickupX, def.bowPickupY, c.pq.data());
                 t.stepValues(axis, def.pickupRX, def.pickupRY, c.ppR.data());
                 t.stepValues(axis, def.bowPickupRX, def.bowPickupRY, c.pqR.data());
+                midPickups(c, t, axis, def, true);
             } else {
                 const auto l = placePoint(k.v[4], k.v[5], Positions::pickupX, Positions::pickupY, def.pickupX, def.pickupY, poly, cands);
                 const auto r = placePoint(k.v[6], k.v[7], Positions::pickupRX, Positions::pickupRY, def.pickupRX, def.pickupRY, poly, cands);
@@ -811,6 +857,7 @@ private:
                 c.pq = c.pp;
                 t.stepValues(axis, r.x, r.y, c.ppR.data());
                 c.pqR = c.ppR;
+                midPickups(c, t, axis, def, false);
             }
         }
     }
@@ -827,7 +874,7 @@ private:
         const int which = diffOf(es.have[size_t(s)], wantPos);
         if (!which) return;
         es.have[size_t(s)] = wantPos;
-        computeSpots(es.cache[size_t(s)], *es.tab, es.tab->hasAxis(surfaceKey(s)) ? surfaceKey(s) : surfaceKey(0), es.def, nullptr, stdCands, which);
+        computeSpots(es.cache[size_t(s)], *es.tab, es.tab->hasAxis(surfaceKey(s)) ? surfaceKey(s) : surfaceKey(0), es.def[size_t(s)], nullptr, stdCands, which);
     }
 
     void refreshSlot(Slot& sl)
@@ -1031,7 +1078,7 @@ private:
             const int surf = playSurface(), bm = std::clamp(params.bowMode, 0, 2);
             const auto& es = edges[size_t(edgeOf(surf))];
             const auto& c = surf == kCustomSurface ? slots[size_t(curSlot)].cache : es.cache[size_t(axisIndex(surf))];
-            const size_t T = size_t(surf == kCustomSurface ? slots[size_t(curSlot)].targets[bm] : es.targets[bm]);
+            const size_t T = size_t(surf == kCustomSurface ? slots[size_t(curSlot)].targets[bm] : es.targets[axisIndex(surf)][bm]);
             int i; double tt;
             tab->stepOf(kCur, i, tt);
             const float t = float(tt), u = 1.f - t;
@@ -1256,8 +1303,10 @@ private:
         const float t = float(tt), u = 1.f - t;
         const size_t o0 = size_t(i) * nm, o1 = o0 + nm;
         const bool mallet = v.exciter == int(Exciter::Mallet);
-        const auto& cp = mallet ? c.pp : c.pq;
-        const auto& cr = mallet ? c.ppR : c.pqR;
+        // 標準の輪郭のドラムヘッドの Mid は専用の収音点 (Auto のとき)
+        const bool midPick = !mallet && v.bowMode == 1 && !c.pqMid.empty();
+        const auto& cp = mallet ? c.pp : midPick ? c.pqMid : c.pq;
+        const auto& cr = mallet ? c.ppR : midPick ? c.pqRMid : c.pqR;
         const auto& cb = c.pb[v.bowMode];
         const auto& cbRef = c.pbRef[v.bowMode];
         // 弓・フィードバックでは、右の極性を鳴らすモードで左に合わせる (足しても打ち消さない)
