@@ -196,6 +196,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"kettle", 1}, "Kettle", NormalisableRange<float>(0.f, 1.f), 0.f,
                                                 AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
                                                     return v <= 0.f ? String("Off") : String(v, 2); })));
+    // ドラムヘッドの胴そのものの鳴り (共鳴体 3 つ) と、その高さ (半音)
+    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"shell", 1}, "Shell", NormalisableRange<float>(0.f, 1.f), 0.f,
+                                                AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
+                                                    return v <= 0.f ? String("Off") : String(v, 2); })));
+    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"shelltune", 1}, "Shell tune", NormalisableRange<float>(-12.f, 12.f), 0.f,
+                                                AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
+                                                    return (v > 0.f ? "+" : "") + String(v, 1) + " st"; })));
     // 離鍵で響きを止める量 (全曲面・全励振)。0 で鳴り続ける
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"releasemute", 1}, "Release mute", NormalisableRange<float>(0.f, 1.f), 0.f,
                                                 AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
@@ -267,6 +274,8 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     p.releaseMute = apvts.getRawParameterValue("releasemute")->load();
     p.air = apvts.getRawParameterValue("air")->load();
     p.kettle = apvts.getRawParameterValue("kettle")->load();
+    p.shell = apvts.getRawParameterValue("shell")->load();
+    p.shellTune = apvts.getRawParameterValue("shelltune")->load();
     {
         auto cm = [&](const char* id) { return apvts.getRawParameterValue(id)->load() * 0.01f; };
         p.strikeX = cm("strikex"); p.strikeY = cm("strikey");
@@ -396,7 +405,7 @@ juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce:
         if (!params.hasProperty(rp->getParameterID())) {
             // ないものは今の値のまま。ただし後から足したマレットの種類・縁・位置は、ない古いファイルでは既定 (以前の音) にする
             static const juce::StringArray resetIfMissing {"mallet", "edge", "strikex", "strikey", "bowx", "bowy", "pickup",
-                                                           "pickuplx", "pickuply", "pickuprx", "pickupry", "tensionbend", "releasemute", "air", "kettle"};
+                                                           "pickuplx", "pickuply", "pickuprx", "pickupry", "tensionbend", "releasemute", "air", "kettle", "shell", "shelltune"};
             if (resetIfMissing.contains(rp->getParameterID())) {
                 rp->beginChangeGesture();
                 rp->setValueNotifyingHost(rp->getDefaultValue());

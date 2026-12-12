@@ -24,7 +24,9 @@
     "tensionbend": 0.8,
     "releasemute": 0.0,
     "air": 0.0,
-    "kettle": 0.0
+    "kettle": 0.0,
+    "shell": 0.0,
+    "shelltune": 0.0
   },
   "custom": [
     0.0,

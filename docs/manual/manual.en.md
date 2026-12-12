@@ -77,7 +77,7 @@ The **Drumhead** surface is a flat plate with a clamped edge under tension. Like
   - With the rounded square outline, it plays at once.
   - With a different outline, the membrane for that outline is computed (about 15 seconds; until then it plays the rounded square membrane). The Shape page shows the progress.
   - Switching between Custom and Drumhead also recomputes.
-- The air around the head can be approximated with Air, and the air inside a closed shell with Kettle (both on the Modulation page). The shell itself (a wooden or metal tube) does not ring. With Air Off it sounds more metallic than a real drum.
+- The air around the head can be approximated with Air, and the air inside a closed shell with Kettle (both on the Modulation page). The ring of the shell itself (a wooden or metal tube) can be added with Shell. With Air Off it sounds more metallic than a real drum.
 
 ### Excitation (Exciter)
 
@@ -208,6 +208,8 @@ Bends the plate on each note, separately for each note. This is added to the ben
 | Tension bend | How far the pitch rises right after a mallet hits the Drumhead (0 to 7 semitones at velocity 1). Off: no effect |
 | Air | How much the air around the Drumhead affects it (0 to 1). Off: no effect |
 | Kettle | Air inside a closed Drumhead shell (0 to 1; 1 is a 10 cm deep shell, higher is shallower). Off: no effect |
+| Shell | How much the Drumhead shell rings (0 to 1). Off: no effect |
+| Shell tune | Pitch of the shell resonances (−12 to +12 semitones) |
 | Release mute | Stops the ring when the key is released, like a hand on the plate. The value is the time it takes to die away (about 0.1 s at 1). Off: it keeps ringing as before |
 
 - **Tension bend:** a drumhead stretches more the harder it is hit, so its tension and pitch rise. As the vibration dies away the pitch falls back to the key, so each hit swoops down.
@@ -227,6 +229,13 @@ Bends the plate on each note, separately for each note. This is added to the ben
   - With the bow or feedback, the driven mode is tuned to the key after the coupling.
   - It can be used together with Air (air outside and inside the head).
   - Limits of the approximation: the pressure inside the shell is taken as the same everywhere (no resonances of the air inside). A shell stops sound from the back of the head, but Air still radiates from both sides.
+  - It works only on the Drumhead (otherwise it is greyed out).
+- **Shell and Shell tune:** add the ring of the shell itself (a wooden or metal tube).
+  - The head pumping the air inside (the part where the whole head moves the same way) drives three shell resonances (about 0.75, 1.6 and 2.7 times the key). They follow the key, and Shell tune moves all three together.
+  - At Shell 1 the shell is about −9 to +4 dB relative to the head with a mallet (depending on Shell tune, Shape and mallet).
+  - With the bow or feedback it is quieter (1/4): a sustained note is a single mode, so the shell adds no new partials and would only make it louder.
+  - It works even with Kettle Off.
+  - Limits of the approximation: the pitches and ring times of the shell resonances are fixed choices, not computed from a shell size or material. Nothing feeds back from the shell to the head.
   - It works only on the Drumhead (otherwise it is greyed out).
 - **Release mute:** works on every surface and exciter. Mallet notes can ring only while the key is held.
 

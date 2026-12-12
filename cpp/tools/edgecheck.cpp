@@ -18,6 +18,7 @@
 //                             (マレットはいちばん低い山、弓・フィードバックはいちばん強い山)・持続しなかった知らせ・NaN。
 //                             Air 0 との違い (C4 Classic の 40dB 下がるまでの時間)
 //   edgecheck <data> kettle : Kettle (閉じた胴の中の空気)。air と同じ試験を Air 0 で Kettle 0.5・1、Air 1 で Kettle 1
+//   edgecheck <data> shell  : Shell (胴の鳴り) の大きさ (膜に対する dB)・ピーク・NaN。Shell tune −12・0・12 × Shape 0・0.5・1
 //   edgecheck <data> mute   : Release mute。離鍵後に 40dB 下がるまでの時間 (秒) を、曲面・励振・Mute ごとに
 #include "../../plugin/Source/CustomShape.h"
 
@@ -374,6 +375,42 @@ int main(int argc, char** argv)
             std::printf("\n");
         }
         std::printf("NaN %d, not sustained %d, off by > 20 cents %d\n", nan, warns, bad);
+        return 0;
+    }
+    if (mode == "shell") {
+        // 胴の鳴りの大きさ: Shell 1 と 0 の差 (胴の分だけ) の RMS を、膜の RMS と比べる (0.02〜0.5 秒、左)
+        int nan = 0;
+        double worstPeak = 0;
+        const Case cs[] = {{"Classic", 0, 0, 0}, {"Felt", 0, 0, 1}, {"Metal", 0, 0, 4}, {"Bow Low", 1, 0, 0}, {"FB Low", 2, 0, 0}};
+        for (float tune : {-12.f, 0.f, 12.f})
+            for (float shape : {0.f, 0.5f, 1.f}) {
+                std::printf("Shell tune %+.0f, Drumhead Shape %.1f: shell / membrane dB (C2 C3 C4 C5 C6), peak dBFS\n", tune, shape);
+                for (const auto& c : cs) {
+                    std::printf("  %-8s", c.name);
+                    double pk = 0;
+                    for (int note = 36; note <= 84; note += 12) {
+                        Engine::Params p;
+                        p.surface = kDrumSurface;
+                        p.shape = shape;
+                        p.exciter = c.exciter;
+                        p.bowMode = c.mode;
+                        p.mallet = c.mallet;
+                        const auto a = play(eng, p, note, 0.8f, 2.0, 2.6);
+                        p.shell = 1.f;
+                        p.shellTune = tune;
+                        const auto b = play(eng, p, note, 0.8f, 2.0, 2.6);
+                        nan += a.nan + b.nan;
+                        pk = std::max(pk, b.peak);
+                        const double t0 = c.exciter == 0 ? 0.02 : 1.0, t1 = c.exciter == 0 ? 0.5 : 2.0;
+                        std::vector<float> d(b.l.size());
+                        for (size_t i = 0; i < d.size(); ++i) d[i] = b.l[i] - a.l[i];
+                        std::printf(" %+6.1f", rmsDb(d, t0, t1) - rmsDb(a.l, t0, t1));
+                    }
+                    worstPeak = std::max(worstPeak, pk);
+                    std::printf("   %+.1f\n", 20 * std::log10(pk + 1e-12));
+                }
+            }
+        std::printf("NaN %d, highest peak %+.1f dBFS\n", nan, 20 * std::log10(worstPeak + 1e-12));
         return 0;
     }
     if (mode == "mute") {

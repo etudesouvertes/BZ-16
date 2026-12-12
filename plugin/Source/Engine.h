@@ -141,6 +141,9 @@ public:
         float air = 0.f;
         // ドラムヘッドの閉じた胴の中の空気 0〜1 (AirLoad.h の axisKettle)。1 は深さ 10cm の胴、1/体積 に比例。0 で効かない
         float kettle = 0.f;
+        // ドラムヘッドの胴そのものの鳴り 0〜1 (kShellRatio の共鳴体 3 つ)。0 で効かない。shellTune: 共鳴の高さ (半音、−12〜12)
+        float shell = 0.f;
+        float shellTune = 0.f;
         int edge = 0;             // Edge (発音時に決まる。Custom では描いた形を計算したときの縁)
         bool drumCustom = false;  // 描いた輪郭が今のものと違う (Drumhead はその輪郭で計算した枠で鳴る。まだなければ埋め込んだ表)
         // 打点・弓・収音点の位置 (m、今の輪郭の上の座標。ほかの輪郭では輪郭に合わせて写す。縁から 5mm より外は内側へ寄せる)。
@@ -486,6 +489,8 @@ public:
             // ドラムヘッドは表の最低モードが全段で平板と同じなので、どの Shape でも同じ音程
             else if (v->edge == int(Edge::Clamped))
                 v->ratio = kC4 * std::pow(2.0, (note - 60) / 12.0) / lowestFreq(axisOf(*v), restK(), v);
+            v->note = note;  // 胴の共鳴の高さに使う
+            for (auto& b : v->shellBp) b = {};
             updateShape(*v);
         }
         v->active = true;
@@ -579,6 +584,11 @@ public:
                     if (!v.active) continue;
                     y += tickVoice(v) * v.gain;
                     y2 += v.mv.y2 * v.gainR;
+                    if (v.shellOn) {
+                        const float sh = tickShell(v);
+                        y += sh * v.gain;
+                        y2 += sh * v.gainR;
+                    }
                 }
                 s[j] = y;
                 s2[j] = y2;
@@ -682,6 +692,10 @@ private:
         float vel2 = 0, bendPeak = 0, bendMul = 1;
         bool released = false;
         float muteMix = 0;                     // 離鍵後 20ms で 0 → 1
+        // 胴の鳴り (ドラムヘッド): 膜の押しのける体積の速さ Σ shellQ_m v_m を共鳴体 3 つに通す
+        bool shellOn = false;
+        float shellQ[kMaxModes] {};
+        Biquad shellBp[3];
     };
     // ---- 打点・弓・収音点の位置 ----
     struct PosKey {
@@ -949,6 +963,19 @@ private:
         return y;
     }
 
+    // 胴の鳴り: 膜が押しのける体積の速さを共鳴体に通す (胴から膜へは戻さない)
+    float tickShell(Voice& v)
+    {
+        float u = 0;
+        for (int m = 0; m < nm; ++m) u += v.shellQ[m] * v.mv.v[m];
+        float o = 0;
+        for (int i = 0; i < 3; ++i) o += kShellWeight[i] * v.shellBp[i].process(u);
+        // 弓・フィードバックは 1 つのモードの持続音なので、胴を通しても新しい音は加わらず大きくなるだけ (Shell 1 で +5〜6dB)。1/4 にする
+        o *= params.shell * kShellGain * (v.exciter == int(Exciter::Mallet) ? 1.f : 0.25f);
+        v.level = std::max(v.level, std::abs(o));
+        return o;
+    }
+
     void startBlock()
     {
         const int p = pending.exchange(-1);
@@ -1057,6 +1084,11 @@ private:
 
 public:
     // Release mute (0〜1) で、離鍵後に加える減衰の残響時間 (秒、−60dB まで)。1 で 0.1 秒、0.5 で約 1.7 秒
+    // 胴の共鳴体: 鍵盤の音程に対する比・Q・重み (仮の値、試聴で詰める)。膜が押しのける空気の量の変化で駆動する
+    static constexpr float kShellRatio[3] = {0.75f, 1.6f, 2.7f};
+    static constexpr float kShellQ[3] = {15.f, 20.f, 25.f};
+    static constexpr float kShellWeight[3] = {1.f, 0.7f, 0.5f};
+    static constexpr float kShellGain = 0.03f;  // Shell 1 でマレットの胴の分が膜の約 −3dB (edgecheck shell)
     static float releaseT60(float mute) { return 0.1f * std::pow(300.f, 1.f - mute); }
 
 private:
@@ -1107,12 +1139,15 @@ private:
         return lo;
     }
 
+    bool drumVoice(const Voice& v) const
+    {
+        return v.surface == kDrumSurface || (v.surface == kCustomSurface && slots[size_t(v.slot)].drum);
+    }
     // 胴の中の空気を入れるか (Drumhead のボイスで、Kettle > 0、その形の値がある)
     bool kettleOn(const Voice& v) const
     {
         if (params.kettle <= 0.f) return false;
-        const bool drum = v.surface == kDrumSurface || (v.surface == kCustomSurface && slots[size_t(v.slot)].drum);
-        return drum && !axisOf(v).kettleP.empty();
+        return drumVoice(v) && !axisOf(v).kettleP.empty();
     }
     // C4 に合わせた板 (変形量 k、空気の質量込み) で、胴の空気で結ばれたモード m の周波数 (Hz)。m < 0 ならいちばん低いもの
     float coupledFreq(const Voice& v, int m, float k) const
@@ -1248,6 +1283,16 @@ private:
         }
         warpOmegas(w, sig, nm);
         v.mv.setShape(w, sig, pb, pp, ps, pr, kettle ? pk : nullptr);
+        // 胴の鳴り: 結合のベクトル (Kettle = 1 の値) を押しのける体積の重みに使う。高さは鍵盤の音程 × 比 × Shell tune
+        const bool shell = params.shell > 0.f && drumVoice(v) && !c.kettleP.empty();
+        if (shell) {
+            for (int m = 0; m < nm; ++m) v.shellQ[m] = w[m] > 0 ? u * c.kettleP[o0 + m] + t * c.kettleP[o1 + m] : 0.f;
+            const double key = kC4 * std::pow(2.0, (v.note - 60) / 12.0) * std::pow(2.0, double(params.shellTune) / 12.0);
+            for (int j = 0; j < 3; ++j) v.shellBp[j].set(key * kShellRatio[j], kShellQ[j], sr);
+        } else if (v.shellOn) {
+            for (auto& b : v.shellBp) b = {};
+        }
+        v.shellOn = shell;
         if (v.exciter == int(Exciter::Feedback)) {
             // フィードバックの強さの補正: 鳴らすモードの振幅が既定の位置と同じになるように (振幅 ∝ ψ·力/σ)。
             // 節の上で大きくなりすぎないよう kPosCompMax 倍まで
