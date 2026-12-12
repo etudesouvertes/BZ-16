@@ -113,7 +113,7 @@ Settings that have no effect with the current choices are greyed out and cannot 
 | Exciter | How the plate is played (Mallet / Bow / Feedback). Set when a note starts |
 | Bow mode | Mode played by the bow and feedback (Low / Mid / High). Set when a note starts |
 | Mallet | Kind of mallet (Classic / Felt / Rubber / Wood / Metal). Set when a note starts |
-| Material | Material (Aluminium / Steel / Brass / Glass / Wood). Changes how long the plate rings and how long the high partials last. The frequency ratios do not change |
+| Material | Material (Aluminium / Steel / Brass / Glass / Wood / Plastic). Changes how long the plate rings and how long the high partials last. The frequency ratios do not change |
 
 **Knobs**
 
@@ -141,6 +141,7 @@ Settings that have no effect with the current choices are greyed out and cannot 
 | Brass | Long in the low range; the high partials die away quickly |
 | Glass | The high partials last well |
 | Wood | Short and muffled |
+| Plastic | Like an acrylic sheet: the shortest and driest (about 0.3 s around C4). The high partials do not die away as abruptly as with Wood |
 
 With the bow and feedback, the bowed mode keeps sounding whatever the material. The material mainly shows in the ring after you release the key.
 

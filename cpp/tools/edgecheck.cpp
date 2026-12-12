@@ -12,6 +12,8 @@
 //                             全励振) と、Shape 0・0.5・1 × 励振 × ノート 36〜96 (12 ごと) の音程・知らせ・NaN
 //   edgecheck <data> bend   : Tension bend (ドラムヘッドのマレット)。打鍵後の時刻ごとのいちばん低い山の音程 (セント) を、
 //                             Tension bend 2・7、強さ 0.2・0.6・1、マレット 5 種、ノート 36〜84 で
+//   edgecheck <data> plastic: 材質 Plastic。曲面 × 励振 × ノート 48・60・72 で、マレットは 40dB 下がるまでの時間、
+//                             弓・フィードバックは持続 (知らせ)・音程。NaN
 //   edgecheck <data> mute   : Release mute。離鍵後に 40dB 下がるまでの時間 (秒) を、曲面・励振・Mute ごとに
 #include "../../plugin/Source/CustomShape.h"
 
@@ -218,6 +220,49 @@ int main(int argc, char** argv)
                 worstLong = std::max(worstLong, std::abs(1200 * std::log2(peakHz(tk.l, size_t(3.0 * SR), SR, true) / key)));
             }
         std::printf("\nNaN %d, |cents| at 3.5 s (short window) max %.1f, at 3.0-3.7 s (long window, bend 7, vel 1) max %.2f\n", nan, worstRest, worstLong);
+        return 0;
+    }
+    if (mode == "plastic") {
+        int nan = 0, warns = 0, bad = 0;
+        struct S { const char* name; int surface; float shape; int edge; };
+        const S ss[] = {{"Dome 0.5", 0, 0.5f, 0}, {"Free 1", 3, 1.f, 0}, {"Gutter 0.5 clamped", 2, 0.5f, 1}, {"Drumhead 1", kDrumSurface, 1.f, 1}};
+        const Case cs[] = {{"Classic", 0, 0, 0}, {"Wood", 0, 0, 3}, {"Bow Low", 1, 0, 0}, {"Bow Mid", 1, 1, 0}, {"Bow High", 1, 2, 0},
+                           {"FB Low", 2, 0, 0}, {"FB Mid", 2, 1, 0}, {"FB High", 2, 2, 0}};
+        for (int matI : {0, 5}) {
+            std::printf("%s%s: mallet = seconds to -40 dB after the strike; bow/FB = cents of the strongest peak (W = not sustained)%s",
+                        "\n", kMaterials[matI].name, "\n");
+            for (const auto& sf : ss)
+                for (const auto& c : cs) {
+                    std::printf("  %-19s %-9s", sf.name, c.name);
+                    for (int note : {48, 60, 72}) {
+                        Engine::Params p;
+                        p.surface = sf.surface;
+                        p.shape = sf.shape;
+                        p.edge = sf.edge;
+                        p.exciter = c.exciter;
+                        p.bowMode = c.mode;
+                        p.mallet = c.mallet;
+                        p.material = matI;
+                        const auto t = play(eng, p, note, 0.6f, 2.0, 3.1);
+                        nan += t.nan;
+                        if (c.exciter == 0) {
+                            const double ref = rmsDb(t.l, 0.1, 0.12);
+                            double fall = -1;
+                            for (double x = 0.12; x + 0.005 < 3.1; x += 0.005)
+                                if (rmsDb(t.l, x, x + 0.005) < ref - 40) { fall = x - 0.1; break; }
+                            std::printf("  n%d %5.2f s", note, fall);
+                        } else {
+                            const double key = 261.63 * std::pow(2.0, (note - 60) / 12.0);
+                            const double cents = 1200 * std::log2(peakHz(t.l, size_t(1.2 * SR), SR, false) / key);
+                            if (t.warned) ++warns;
+                            if (std::abs(cents) > 20) ++bad;
+                            std::printf("  n%d %+6.1f%s", note, cents, t.warned ? "W" : " ");
+                        }
+                    }
+                    std::printf("%s", "\n");
+                }
+        }
+        std::printf("NaN %d, not sustained %d, off by > 20 cents %d%s", nan, warns, bad, "\n");
         return 0;
     }
     if (mode == "mute") {

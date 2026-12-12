@@ -113,7 +113,7 @@ Surface の **Drumhead** は、縁を固定した平らな板に張力をかけ�
 | Exciter | 鳴らし方（Mallet / Bow / Feedback）。弾いたときに決まる |
 | Bow mode | 弓・フィードバックで鳴らすモード（Low / Mid / High）。弾いたときに決まる |
 | Mallet | マレットの種類（Classic / Felt / Rubber / Wood / Metal）。弾いたときに決まる |
-| Material | 材質（Aluminium / Steel / Brass / Glass / Wood）。余韻の長さと、高い倍音の残り方が変わる。音程の比は変わらない |
+| Material | 材質（Aluminium / Steel / Brass / Glass / Wood / Plastic）。余韻の長さと、高い倍音の残り方が変わる。音程の比は変わらない |
 
 **つまみ**
 
@@ -141,6 +141,7 @@ Surface の **Drumhead** は、縁を固定した平らな板に張力をかけ�
 | Brass | 低い音は長く、高い倍音は早く消える |
 | Glass | 高い倍音がよく残る |
 | Wood | 短く、こもった音 |
+| Plastic | アクリル板のような、いちばん短く乾いた音（C4 付近で約 0.3 秒）。高い倍音は Wood ほど急には消えない |
 
 弓とフィードバックでは、鳴らすモードは材質によらず持続します。材質の違いは、主に鍵盤を離した後の余韻に出ます。
 

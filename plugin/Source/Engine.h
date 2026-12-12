@@ -65,15 +65,16 @@ struct ClampedPositions {
 };
 inline const int* bowModesOf(bool clamped) { return clamped ? kBowModesClamped : kBowModes; }
 
-// 材質: 減衰 σ = a + b·f² (f は Hz)。アルミは Python の実験と同じ値。ほかは耳で決める前提の仮の値
-// (T60 = 6.91/σ。アルミ 262Hz 約5秒・3kHz 約0.4秒)
-struct Material { const char* name; float a, b; };
+// 材質: 減衰 σ = a + b·f² + c·f (f は Hz)。アルミは Python の実験と同じ値。ほかは耳で決める前提の仮の値
+// (T60 = 6.91/σ。アルミ 262Hz 約5秒・3kHz 約0.4秒)。c·f は損失係数 η が周波数によらない材料 (樹脂) の項 (σ = π·f·η)
+struct Material { const char* name; float a, b, c = 0.f; };
 constexpr Material kMaterials[] = {
     {"Aluminium", 1.2f, 1.75e-6f},
     {"Steel", 0.6f, 0.6e-6f},    // 長く、高域も残る (262Hz 約11秒・3kHz 約1.2秒)
     {"Brass", 0.8f, 2.5e-6f},    // 低域は長く、高域は早く消える (約7秒・約0.3秒)
     {"Glass", 1.5f, 0.25e-6f},   // 高域がよく残る (約4.5秒・約1.8秒)
     {"Wood", 6.0f, 1.2e-5f},     // 短く、こもる (約1秒・約0.06秒)
+    {"Plastic", 1.2f, 0.f, 0.0628f},  // アクリル板を想定、損失係数 η ≈ 0.02 (c = π·η)。短く乾いた音 (約0.4秒・約0.04秒)。2026-12-12 追加 (末尾＝番号を変えない)
 };
 constexpr int kNumMaterials = int(sizeof(kMaterials) / sizeof(kMaterials[0]));
 
@@ -1111,6 +1112,7 @@ private:
             if (f < fmax) {
                 w[m] = 6.2831853f * f;
                 float sm = mat.a + mat.b * f * f;
+                if (mat.c != 0.f) sm += mat.c * f;
                 // 弓・フィードバックで鳴らすモードは、減衰をアルミ以下に抑える (地図はアルミで作ったので、
                 // 減衰の大きい材質 (Wood) では弓が負けて持続しない。ほかのモードは材質どおり)
                 // さらに弓では C7 (kBowSigmaKnee) より上で、減衰を C7 の値で頭打ちにする (f² のままだと減衰が大きすぎて、

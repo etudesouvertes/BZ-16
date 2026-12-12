@@ -134,6 +134,10 @@ PRESETS = [
     preset("Drum - Damped Plate Drum", "A half-tensioned square drumhead, damped on release. Short and punchy.",
            surface="Drumhead", shape=0.5, mallet="Felt", hardness=0.6, decay=0.8, volume=3.5,
            tensionbend=1.0, releasemute=0.8),
+    # 材質 Plastic (2026-12-12)
+    preset("Drum - Plastic Toy Drum", "A plastic drumhead tapped with a wooden stick. Short, dry and a little bendy, like a toy drum.",
+           surface="Drumhead", shape=0.7, mallet="Wood", hardness=0.6, decay=1.0, volume=6.0, material="Plastic",
+           tensionbend=0.8),
 ]
 
 
