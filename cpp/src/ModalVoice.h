@@ -22,6 +22,26 @@ constexpr int kMaxSnare = 8;
 
 template <typename T>
 struct ModalVoice {
+#if defined(__AVX2__)
+    // float は全モードのループを AVX2 で 8 モードずつ (2026-12-13)。配列は kMaxModes (8 の倍数) まであり、
+    // nm より先の係数は 0 (setShape で埋める) なので、q・v も 0 のまま。和の順番が変わるので、以前の音とバイト単位では一致しない
+    static constexpr bool kVec = std::is_same_v<T, float>;
+    static float hsum(__m256 x)
+    {
+        const __m128 a = _mm_add_ps(_mm256_castps256_ps128(x), _mm256_extractf128_ps(x, 1));
+        const __m128 b = _mm_add_ps(a, _mm_movehl_ps(a, a));
+        return _mm_cvtss_f32(_mm_add_ss(b, _mm_shuffle_ps(b, b, 1)));
+    }
+    // Σ a_i b_i (8 個ずつ切り上げ)
+    float dot8(const float* a, const float* b) const
+    {
+        __m256 acc = _mm256_setzero_ps();
+        for (int i = 0; i < nm; i += 8) acc = _mm256_fmadd_ps(_mm256_load_ps(a + i), _mm256_load_ps(b + i), acc);
+        return hsum(acc);
+    }
+#else
+    static constexpr bool kVec = false;
+#endif
     struct PI {
         int target = -1;
         bool enabled = false;
@@ -114,6 +134,11 @@ struct ModalVoice {
         }
         g = gg;
         gs = ggs;
+        // 8 個ずつ切り上げて回すので、nm より先の係数を 0 にしておく
+        for (int i = nm; i < kMaxModes; ++i) {
+            w2[i] = dinv[i] = c1[i] = c2[i] = phb[i] = phbd[i] = phsd[i] = phs[i] = php[i] = php2[i] = pk[i] = pkd[i] = T(0);
+            q[i] = v[i] = vt[i] = T(0);
+        }
     }
 
     // 1サンプル進める。Fb: 弓圧 (0 なら弓なし)、vb: 弓速、Fm: マレットの力。戻り値は収音点の速度。
@@ -123,6 +148,32 @@ struct ModalVoice {
     {
         const T fmdt = Fm * dt, fddt = Fd * dt;
         T vfree = 0;
+#if defined(__AVX2__)
+        if constexpr (kVec) {
+            const __m256 fm = _mm256_set1_ps(fmdt), fd = _mm256_set1_ps(fddt);
+            __m256 acc = _mm256_setzero_ps();
+            if (kOn) {
+                const __m256 fk = _mm256_set1_ps(-kettleVolume() * dt);
+                for (int i = 0; i < nm; i += 8) {
+                    __m256 x = _mm256_fnmadd_ps(_mm256_load_ps(c2 + i), _mm256_load_ps(q + i), _mm256_mul_ps(_mm256_load_ps(v + i), _mm256_load_ps(c1 + i)));
+                    x = _mm256_fmadd_ps(_mm256_load_ps(phsd + i), fm, x);
+                    x = _mm256_fmadd_ps(_mm256_load_ps(phbd + i), fd, x);
+                    x = _mm256_fmadd_ps(_mm256_load_ps(pkd + i), fk, x);
+                    _mm256_store_ps(vt + i, x);
+                    acc = _mm256_fmadd_ps(_mm256_load_ps(phb + i), x, acc);
+                }
+            } else {
+                for (int i = 0; i < nm; i += 8) {
+                    __m256 x = _mm256_fnmadd_ps(_mm256_load_ps(c2 + i), _mm256_load_ps(q + i), _mm256_mul_ps(_mm256_load_ps(v + i), _mm256_load_ps(c1 + i)));
+                    x = _mm256_fmadd_ps(_mm256_load_ps(phsd + i), fm, x);
+                    x = _mm256_fmadd_ps(_mm256_load_ps(phbd + i), fd, x);
+                    _mm256_store_ps(vt + i, x);
+                    acc = _mm256_fmadd_ps(_mm256_load_ps(phb + i), x, acc);
+                }
+            }
+            vfree = hsum(acc);
+        } else
+#endif
         if (kOn) {
             const T fkdt = -kettleVolume() * dt;
             for (int i = 0; i < nm; ++i) {
@@ -153,6 +204,27 @@ struct ModalVoice {
         }
         const T fdt = F * dt;
         T y = 0, yy = 0;
+#if defined(__AVX2__)
+        if constexpr (kVec) {
+            if (snN > 0) {
+                const __m256 f = _mm256_set1_ps(fdt);
+                for (int i = 0; i < nm; i += 8)
+                    _mm256_store_ps(vt + i, _mm256_fmadd_ps(_mm256_load_ps(phbd + i), f, _mm256_load_ps(vt + i)));
+                snareContact();
+            }
+            const __m256 f = _mm256_set1_ps(snN > 0 ? 0.f : fdt), d = _mm256_set1_ps(dt);
+            __m256 ay = _mm256_setzero_ps(), ayy = _mm256_setzero_ps();
+            for (int i = 0; i < nm; i += 8) {
+                const __m256 vv = _mm256_fmadd_ps(_mm256_load_ps(phbd + i), f, _mm256_load_ps(vt + i));
+                _mm256_store_ps(v + i, vv);
+                _mm256_store_ps(q + i, _mm256_fmadd_ps(d, vv, _mm256_load_ps(q + i)));
+                ay = _mm256_fmadd_ps(_mm256_load_ps(php + i), vv, ay);
+                ayy = _mm256_fmadd_ps(_mm256_load_ps(php2 + i), vv, ayy);
+            }
+            y = hsum(ay);
+            yy = hsum(ayy);
+        } else
+#endif
         if (snN > 0) {
             for (int i = 0; i < nm; ++i) vt[i] += phbd[i] * fdt;
             snareContact();
@@ -184,6 +256,9 @@ struct ModalVoice {
     // 弓の位置での板の速度 (フィードバックの検出用)
     T bowPointVelocity() const
     {
+#if defined(__AVX2__)
+        if constexpr (kVec) return dot8(phb, v);
+#endif
         T s = 0;
         for (int i = 0; i < nm; ++i) s += phb[i] * v[i];
         return s;
@@ -192,6 +267,9 @@ struct ModalVoice {
     // 打点の変位・速度 (マレットの接触の計算用)
     T strikeDisp() const
     {
+#if defined(__AVX2__)
+        if constexpr (kVec) return dot8(phs, q);
+#endif
         T s = 0;
         for (int i = 0; i < nm; ++i) s += phs[i] * q[i];
         return s;
@@ -199,6 +277,19 @@ struct ModalVoice {
     // 力を加えなかったときの、1 サンプル後の打点の変位 (弓・外力もないとして)
     T strikeFreeDisp() const
     {
+#if defined(__AVX2__)
+        if constexpr (kVec) {
+            const __m256 d = _mm256_set1_ps(dt), fk = _mm256_set1_ps(kOn ? -kettleVolume() * dt : 0.f);
+            __m256 acc = _mm256_setzero_ps();
+            for (int i = 0; i < nm; i += 8) {
+                const __m256 qq = _mm256_load_ps(q + i);
+                __m256 x = _mm256_fnmadd_ps(_mm256_load_ps(c2 + i), qq, _mm256_mul_ps(_mm256_load_ps(v + i), _mm256_load_ps(c1 + i)));
+                x = _mm256_fmadd_ps(_mm256_load_ps(pkd + i), fk, x);
+                acc = _mm256_fmadd_ps(_mm256_load_ps(phs + i), _mm256_fmadd_ps(d, x, qq), acc);
+            }
+            return hsum(acc);
+        }
+#endif
         T s = 0;
         if (kOn) {
             const T fkdt = -kettleVolume() * dt;
@@ -211,12 +302,18 @@ struct ModalVoice {
     // 胴の中の空気を押す量 Σ pk_i q_i
     T kettleVolume() const
     {
+#if defined(__AVX2__)
+        if constexpr (kVec) return dot8(pk, q);
+#endif
         T s = 0;
         for (int i = 0; i < nm; ++i) s += pk[i] * q[i];
         return s;
     }
     T strikeVel() const
     {
+#if defined(__AVX2__)
+        if constexpr (kVec) return dot8(phs, v);
+#endif
         T s = 0;
         for (int i = 0; i < nm; ++i) s += phs[i] * v[i];
         return s;

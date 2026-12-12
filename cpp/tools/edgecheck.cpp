@@ -473,6 +473,29 @@ int main(int argc, char** argv)
         std::printf("\nNaN %d, not sustained %d, highest peak %+.1f dBFS\n", nan, warns, 20 * std::log10(worst + 1e-12));
         return 0;
     }
+    if (mode == "tickbench") {
+        // 音源の本体 (ModalVoice<float>::tick) だけの負荷: 16 音 × 10 秒 (内部 96kHz)、モード数は表と同じ。1 コアに対する割合
+        const int nmT = tab.nModes;
+        std::vector<float> tbw(static_cast<size_t>(nmT)), tbsg(static_cast<size_t>(nmT)), tbpb(static_cast<size_t>(nmT)), tbpp(static_cast<size_t>(nmT)), tbps(static_cast<size_t>(nmT)), tbpr(static_cast<size_t>(nmT)), tbpk(static_cast<size_t>(nmT));
+        for (int i = 0; i < nmT; ++i) {
+            tbw[size_t(i)] = float(2 * 3.14159265 * 262 * (1 + 0.3 * i)); tbsg[size_t(i)] = 1.2f + 1e-6f * tbw[size_t(i)];
+            tbpb[size_t(i)] = std::sin(1.3f * float(i) + 0.2f); tbpp[size_t(i)] = std::cos(0.7f * float(i));
+            tbps[size_t(i)] = std::sin(0.9f * float(i) + 1.f); tbpr[size_t(i)] = std::cos(1.1f * float(i) + 0.5f); tbpk[size_t(i)] = 0.01f * float(i % 3);
+        }
+        for (int c = 0; c < 3; ++c) {
+            ModalVoice<float> mv;
+            mv.prepare(nmT, 2.0 * SR);
+            mv.setShape(tbw.data(), tbsg.data(), tbpb.data(), tbpp.data(), tbps.data(), tbpr.data(), c == 2 ? tbpk.data() : nullptr);
+            float acc = 0;
+            const auto t0 = std::chrono::steady_clock::now();
+            const long long N = 16LL * 10 * 2 * SR;
+            for (long long n = 0; n < N; ++n) acc += mv.tick(c == 1 ? 0.3f : 0.f, 0.15f, n % 1000 == 0 ? 1.f : 0.f);
+            const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            std::printf("%-14s %d modes: %5.1f%%  (%.1f ns/tick, %g)\n", c == 0 ? "tick mallet" : c == 1 ? "tick bow" : "tick kettle", nmT,
+                        100 * sec / 10, 1e9 * sec / double(N), double(acc));
+        }
+        return 0;
+    }
     if (mode == "bench") {
         if (std::getenv("BZ_FTZ")) _mm_setcsr(_mm_getcsr() | 0x8040);  // FTZ・DAZ (プラグインは JUCE の ScopedNoDenormals で同じ)
         // 負荷 (1 コアに対する割合、10 秒分): ドラムヘッドで Air・Kettle・Shell・Snare を足したときの増え方。
