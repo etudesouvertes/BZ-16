@@ -153,6 +153,7 @@ int main(int argc, char** argv)
         if (has(s, "tensionbend")) p.tensionBend = float(num(s, "tensionbend"));
         if (has(s, "releasemute")) p.releaseMute = float(num(s, "releasemute"));
         if (has(s, "air")) p.air = float(num(s, "air"));
+        if (has(s, "kettle")) p.kettle = float(num(s, "kettle"));
 
         std::string warn;
         double secs = 0;
@@ -189,7 +190,7 @@ int main(int argc, char** argv)
             else notes = {{0.1, 6.5, 60, 0.6f}};
             dur = 8.0;
             shape = [](double t) { return t < 1 ? 0.0 : t < 3.5 ? (t - 1) / 2.5 : t < 6 ? 1 - (t - 3.5) / 2.5 : 0.0; };
-        } else if (mallet && (p.releaseMute > 0.f || p.tensionBend > 0.f || p.air > 0.f)) {
+        } else if (mallet && (p.releaseMute > 0.f || p.tensionBend > 0.f || p.air > 0.f || p.kettle > 0.f)) {
             // 太鼓の試し弾き: 強さを変えて叩き、少し押さえて離す (Release mute が効くように)。最後は長く押さえる
             notes = {{0.1, 0.4, 48, 1.0f}, {0.8, 0.4, 48, 0.4f}, {1.5, 0.4, 55, 0.8f}, {2.2, 0.4, 43, 1.0f},
                      {3.0, 0.12, 60, 0.9f}, {3.25, 0.12, 60, 0.5f}, {3.5, 0.12, 60, 0.7f}, {3.9, 2.5, 48, 1.0f}};

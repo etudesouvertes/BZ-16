@@ -77,9 +77,9 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         modKnobs[1].slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " s"; };
         modKnobs[3].slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " Hz"; };
         for (int i : {1, 2, 3}) modKnobs[size_t(i)].slider.updateText();
-        const char* sids[] = {"tensionbend", "air", "releasemute"};
-        const char* snames[] = {"Tension bend", "Air", "Release mute"};
-        for (int i = 0; i < 3; ++i) {
+        const char* sids[] = {"tensionbend", "air", "kettle", "releasemute"};
+        const char* snames[] = {"Tension bend", "Air", "Kettle", "Release mute"};
+        for (int i = 0; i < 4; ++i) {
             auto& k = strikeKnobs[size_t(i)];
             k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
             k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 64, 16);
@@ -204,7 +204,11 @@ void BZ16Editor::applyLanguage()
                                         "倍音の並びが整い、金属的な響きが減ります。いちばん低いモードを鍵盤の音程に合わせ直します",
                                         "Air around the Drumhead. 1 is the weight of a real drum skin. The skin pushes the air, so modes that move the whole skin "
                                         "the same way drop in pitch and die away fastest. The partials line up better and sound less metallic. The lowest mode is re-tuned to the key"));
-    strikeKnobs[2].slider.setTooltip(tr("鍵盤を離したら響きを止めます（手で押さえるように）。数値は止まるまでの時間。Off なら鳴り続けます。全部の Surface で効きます",
+    strikeKnobs[2].slider.setTooltip(tr("Drumhead の閉じた胴（ケトル）の中の空気。膜が胴の中の空気を押し縮めると押し返されるので、膜全体が同じ向きに動くモードほど音程が上がります。"
+                                        "左右が逆に動くモードは変わりません。1 は深さ 10 cm の胴（大きいほど浅い胴）。いちばん低いモードを鍵盤の音程に合わせ直します",
+                                        "Air inside a closed Drumhead shell (kettle). The skin squeezes the air inside and it pushes back, so modes that move the whole skin "
+                                        "the same way rise in pitch; modes whose halves move oppositely do not change. 1 is a 10 cm deep shell (higher = shallower). The lowest mode is re-tuned to the key"));
+    strikeKnobs[3].slider.setTooltip(tr("鍵盤を離したら響きを止めます（手で押さえるように）。数値は止まるまでの時間。Off なら鳴り続けます。全部の Surface で効きます",
                                         "Stops the ring when the key is released, like a hand on the plate. The value is the time to die away. Off: it keeps ringing. Works on every surface"));
     saveButton.setTooltip(tr("全部の設定と描いた形をファイルに保存します", "Save all settings and the custom shape to a file"));
     loadButton.setTooltip(tr("設定と描いた形をファイルから読み込みます", "Load settings and the custom shape from a file"));
@@ -319,6 +323,7 @@ void BZ16Editor::timerCallback()
         setActive(knobs[3].slider, knobs[3].label, bow);         // Speed (弓速。フィードバックでは使わない)
         setActive(strikeKnobs[0].slider, strikeKnobs[0].label, mallet && drum);  // Tension bend (ドラムヘッドのマレット)
         setActive(strikeKnobs[1].slider, strikeKnobs[1].label, drum);            // Air (ドラムヘッド)
+        setActive(strikeKnobs[2].slider, strikeKnobs[2].label, drum);            // Kettle (ドラムヘッド)
     }
     if (proc.miniKeyboardShown.load() != miniKeyboardButton.getToggleState())  // プロジェクトを読み込んだとき
         setMiniKeyboardShown(proc.miniKeyboardShown.load());

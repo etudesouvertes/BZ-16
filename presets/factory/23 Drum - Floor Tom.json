@@ -23,7 +23,8 @@
     "lfodepth": 0.0,
     "tensionbend": 1.5,
     "releasemute": 0.35,
-    "air": 1.0
+    "air": 1.0,
+    "kettle": 0.0
   },
   "custom": [
     0.0,

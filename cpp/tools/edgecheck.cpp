@@ -17,6 +17,7 @@
 //   edgecheck <data> air    : Air (ドラムヘッドのまわりの空気)。Shape 0・0.5・1 × Air 0.5・1 × 励振 × ノート 36〜96 の音程
 //                             (マレットはいちばん低い山、弓・フィードバックはいちばん強い山)・持続しなかった知らせ・NaN。
 //                             Air 0 との違い (C4 Classic の 40dB 下がるまでの時間)
+//   edgecheck <data> kettle : Kettle (閉じた胴の中の空気)。air と同じ試験を Air 0 で Kettle 0.5・1、Air 1 で Kettle 1
 //   edgecheck <data> mute   : Release mute。離鍵後に 40dB 下がるまでの時間 (秒) を、曲面・励振・Mute ごとに
 #include "../../plugin/Source/CustomShape.h"
 
@@ -311,6 +312,58 @@ int main(int argc, char** argv)
                 p.surface = kDrumSurface;
                 p.shape = shape;
                 p.air = airAmt;
+                const auto t = play(eng, p, 60, 0.6f, 2.0, 3.1);
+                const double ref = rmsDb(t.l, 0.1, 0.12);
+                double fall = -1;
+                for (double x = 0.12; x + 0.005 < 3.1; x += 0.005)
+                    if (rmsDb(t.l, x, x + 0.005) < ref - 40) { fall = x - 0.1; break; }
+                std::printf("  %.2f s", fall);
+            }
+            std::printf("\n");
+        }
+        std::printf("NaN %d, not sustained %d, off by > 20 cents %d\n", nan, warns, bad);
+        return 0;
+    }
+    if (mode == "kettle") {
+        int nan = 0, warns = 0, bad = 0;
+        const Case cs[] = {{"Classic", 0, 0, 0}, {"Felt", 0, 0, 1}, {"Metal", 0, 0, 4}, {"Bow Low", 1, 0, 0}, {"Bow Mid", 1, 1, 0},
+                           {"Bow High", 1, 2, 0}, {"FB Low", 2, 0, 0}, {"FB Mid", 2, 1, 0}, {"FB High", 2, 2, 0}};
+        for (const auto& ka : {std::pair<float, float>{0.f, 0.5f}, {0.f, 1.f}, {1.f, 1.f}})
+            for (float shape : {0.f, 0.5f, 1.f}) {
+                std::printf("Air %.1f Kettle %.1f, Drumhead Shape %.1f: cents (W = not sustained)\n", ka.first, ka.second, shape);
+                for (const auto& c : cs) {
+                    std::printf("  %-9s", c.name);
+                    for (int note = 36; note <= 96; note += 12) {
+                        Engine::Params p;
+                        p.surface = kDrumSurface;
+                        p.shape = shape;
+                        p.exciter = c.exciter;
+                        p.bowMode = c.mode;
+                        p.mallet = c.mallet;
+                        p.air = ka.first;
+                        p.kettle = ka.second;
+                        const auto t = play(eng, p, note, 0.6f, 2.0, 3.1);
+                        nan += t.nan;
+                        const double key = 261.63 * std::pow(2.0, (note - 60) / 12.0);
+                        const bool mal = c.exciter == 0;
+                        const double hz = peakHz(t.l, size_t((mal ? 0.1 : 1.2) * SR), SR, mal);
+                        const double cents = 1200 * std::log2(hz / key);
+                        if (!mal && t.warned) ++warns;
+                        if (std::abs(cents) > 20) ++bad;
+                        std::printf(" %+6.1f%s", cents, !mal && t.warned ? "W" : " ");
+                    }
+                    std::printf("\n");
+                }
+            }
+        // 余韻の長さ (C4 Classic、強さ 0.6): 40dB 下がるまで
+        std::printf("seconds to -40 dB after the strike (C4 Classic), Shape 0 / 0.5 / 1\n");
+        for (float ket : {0.f, 0.5f, 1.f}) {
+            std::printf("  Kettle %.1f:", ket);
+            for (float shape : {0.f, 0.5f, 1.f}) {
+                Engine::Params p;
+                p.surface = kDrumSurface;
+                p.shape = shape;
+                p.kettle = ket;
                 const auto t = play(eng, p, 60, 0.6f, 2.0, 3.1);
                 const double ref = rmsDb(t.l, 0.1, 0.12);
                 double fall = -1;

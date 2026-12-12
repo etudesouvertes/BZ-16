@@ -8,6 +8,7 @@
 #include "../src/OutlineMesh.h"
 #include "../src/ShellFem.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -98,6 +99,24 @@ int main(int argc, char** argv)
         air::modeImpedance(x, y, v, M, f.data(), outline::kSpacing, mu.data(), s.data());
         std::printf("\n2) circular membrane (beta 1e4), lowest mode at C4. Bessel ratios 1, 1.594, 2.136, 2.296, 2.653, 2.918 ...\n");
         show("", f.data(), mu.data(), s.data(), M, 12);
+        // 胴の中の空気 (Kettle): 押しのける体積 q = ∫φ dA。軸対称のモード (0,n) の理論値は q²·ρh/A = 4/j_0n²
+        // (0.6916, 0.1313, 0.0533)、それ以外は 0
+        std::printf("\nkettle: q^2 rho h / A per mode (theory (0,1) 0.6916, (0,2) 0.1313, (0,3) 0.0533, others 0)\n");
+        const double h = outline::kSpacing, rhoh = 2700.0 * 0.004;
+        std::vector<double> q(static_cast<size_t>(M), 0.0);
+        for (size_t g = 0; g < x.size(); ++g)
+            for (int m = 0; m < M; ++m) q[size_t(m)] += v[g * size_t(M) + size_t(m)] * h * h;
+        for (int m = 0; m < 12; ++m) std::printf("  %2d  ratio %6.3f  q2 %.4f\n", m, f[size_t(m)] / f[0], q[size_t(m)] * q[size_t(m)] * rhoh / 0.06);
+        const double pc = std::sqrt(air::kRho0 * air::kC * air::kC / (air::kArea * air::kKettleDepth) * air::kMassRatio);
+        for (double K : {0.25, 0.5, 1.0}) {
+            std::vector<double> d(static_cast<size_t>(M)), pp(static_cast<size_t>(M)), w(static_cast<size_t>(M));
+            for (int m = 0; m < M; ++m) { d[size_t(m)] = std::pow(2 * kPi * f[size_t(m)], 2); pp[size_t(m)] = std::sqrt(K) * pc * q[size_t(m)]; }
+            for (int m = 0; m < M; ++m) w[size_t(m)] = std::sqrt(air::coupledOmega2(d.data(), pp.data(), M, m)) / (2 * kPi);
+            const double lo = *std::min_element(w.begin(), w.end());
+            std::printf("  Kettle %.2f: lowest %.1f Hz (x%.3f), ratios to lowest:", K, lo, lo / f[0]);
+            for (int m = 0; m < 10; ++m) std::printf(" %.3f", w[size_t(m)] / lo);
+            std::printf("\n");
+        }
     }
 
     // 3) 標準の輪郭のドラムヘッド
@@ -122,6 +141,18 @@ int main(int argc, char** argv)
             char t[64];
             std::snprintf(t, sizeof t, "  Shape %.1f", double(st) / (S - 1));
             show(t, f.data(), mu.data(), s.data(), M, 12);
+            // 胴の中の空気: 結ばれた後の周波数 (空気の質量なし)、いちばん低いモードとの比
+            const auto kp = air::axisKettle(tab, "drum", poly);
+            for (double K : {0.0, 0.5, 1.0}) {
+                std::vector<double> d(static_cast<size_t>(M)), pp(static_cast<size_t>(M)), w(static_cast<size_t>(M));
+                for (int m = 0; m < M; ++m) { d[size_t(m)] = std::pow(2 * kPi * f[size_t(m)], 2); pp[size_t(m)] = std::sqrt(K) * kp[size_t(st) * M + size_t(m)]; }
+                for (int m = 0; m < M; ++m) w[size_t(m)] = std::sqrt(air::coupledOmega2(d.data(), pp.data(), M, m)) / (2 * kPi);
+                std::vector<double> ws = w;
+                std::sort(ws.begin(), ws.end());
+                std::printf("    Kettle %.1f: lowest x%.3f, sorted ratios:", K, ws[0] / f[0]);
+                for (int m = 0; m < 10; ++m) std::printf(" %.3f", ws[size_t(m)] / ws[0]);
+                std::printf("\n");
+            }
         }
         if (write) {
             std::ofstream o(dir + "/tables_clamped/drum_air.bin", std::ios::binary);

@@ -11,6 +11,7 @@
 #include "OutlineGeom.h"
 #include "ShapeTable.h"
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <thread>
@@ -106,6 +107,62 @@ inline std::vector<float> axisAir(const ShapeTable& t, const std::string& axis, 
     for (int i = 0; i < nThreads; ++i) th.emplace_back(work, i);
     for (auto& x_ : th) x_.join();
     return out;
+}
+
+// ---- 胴の中の空気 (ドラムヘッドの Kettle、2026-12-12) ----
+// 閉じた胴 (体積 V) の中の空気が、膜の押しのけた体積 ΔV = Σ q_m x_m に比例して押し返す (圧力 p = −ρ0 c² ΔV / V)。
+// モード m への力は p·q_m (q_m = ∫φ_m dA)。全モードを結ぶ階数 1 の剛性 K_mn = (ρ0 c²/V)·q_m·q_n になる。
+// 面全体が同じ向きに動くモード (q ≠ 0) だけが上がり、節で打ち消し合うモード (q = 0) は変わらない。
+// 近似: 胴の中の空気の圧力は一様 (胴の中の空気の共鳴は無視)。胴の側の放射 (片面だけ外に出る) は Air のまま両面。
+constexpr double kArea = 0.06;         // 板・膜の面積 (m²、輪郭によらず正規化してある)
+constexpr double kKettleDepth = 0.1;   // Kettle = 1 の胴の深さ (m)。Kettle は 1/V に比例 (0.25 で深さ 0.4m)
+
+// 表 t の軸 axis の全段の結合ベクトル p_m = √(ρ0c²/V1 · kMassRatio)·q_m [段][モード] (V1 = 面積 × kKettleDepth)。
+// Kettle = K のとき、C4 に合わせた板のモードの ω² (rad²/s²) に K·p_m·p_n が加わる。poly は内側の点を選ぶ輪郭
+inline std::vector<float> axisKettle(const ShapeTable& t, const std::string& axis, const std::vector<Vec2>& poly)
+{
+    const int S = t.nSteps, M = t.nModes;
+    const double c = std::sqrt(kRho0 * kC * kC / (kArea * kKettleDepth) * kMassRatio) * t.dx * t.dx;
+    std::vector<double> acc(size_t(S) * M, 0.0);
+    for (int iy = 0; iy < t.ny; ++iy)
+        for (int ix = 0; ix < t.nx; ++ix) {
+            if (!outline::inside(poly, {t.x0 + ix * t.dx, t.y0 + iy * t.dx})) continue;
+            for (int s = 0; s < S; ++s) {
+                const float* gv = t.gridValues(axis, s, ix, iy);
+                for (int m = 0; m < M; ++m) acc[size_t(s) * M + size_t(m)] += gv[m];
+            }
+        }
+    std::vector<float> out(acc.size());
+    for (size_t i = 0; i < acc.size(); ++i) out[i] = float(c * acc[i]);
+    return out;
+}
+
+// 対角 d (ω²) に階数 1 の p pᵀ を足した行列の固有値のうち、モード m に対応するもの (ω²)。
+// 固有値は d の間に 1 つずつ入る (d_1 ≤ λ_1 ≤ d_2 ≤ …)。p_m がほぼ 0 のモードは結合しないので d_m のまま。
+// それ以外は、結合するモードだけを小さい順に並べ、m の番号 j の区間 (d_j, d_{j+1}) で永年方程式 1 + Σ p²/(d − λ) = 0 を二分法で解く
+inline double coupledOmega2(const double* d, const double* p, int M, int m)
+{
+    double pmax = 0;
+    for (int i = 0; i < M; ++i) pmax = std::max(pmax, p[i] * p[i]);
+    const double tiny = 1e-9 * pmax;
+    if (p[m] * p[m] <= tiny) return d[m];
+    double lo = d[m], hi = d[m], sumP = 0;
+    bool haveNext = false;
+    for (int i = 0; i < M; ++i) {
+        if (p[i] * p[i] <= tiny) continue;
+        sumP += p[i] * p[i];
+        if (i != m && (d[i] > d[m] || (d[i] == d[m] && i > m)) && (!haveNext || d[i] < hi)) { hi = d[i]; haveNext = true; }
+    }
+    if (!haveNext) hi = d[m] + sumP;
+    if (hi <= lo) return lo;
+    for (int it = 0; it < 80; ++it) {
+        const double x = 0.5 * (lo + hi);
+        double f = 1;
+        for (int i = 0; i < M; ++i)
+            if (p[i] * p[i] > tiny) f += p[i] * p[i] / (d[i] - x);
+        if (f < 0) lo = x; else hi = x;  // (d_j, d_{j+1}) の中で f は −∞ から +∞ へ増える
+    }
+    return 0.5 * (lo + hi);
 }
 
 }  // namespace air

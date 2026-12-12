@@ -50,7 +50,7 @@ private:
     std::array<Choice, 6> choices;
     std::array<Knob, 7> knobs;
     std::array<Knob, 5> modKnobs;  // 変形量の自動化 (エンベロープと LFO)
-    std::array<Knob, 3> strikeKnobs;  // Modulation ページの下の段: Tension bend (ドラムヘッドのマレット)・Air (ドラムヘッド)・Release mute
+    std::array<Knob, 4> strikeKnobs;  // Modulation ページの下の段: Tension bend (ドラムヘッドのマレット)・Air・Kettle (ドラムヘッド)・Release mute
     juce::Label modTitle, strikeTitle;
     juce::Label sustainLabel;     // 共通の帯の右端: 弓・フィードバックが持続しなかったときの知らせ
     std::array<int, 2> groupLines {};  // 共通の帯の区切り線 (板｜励振｜出力) の x

@@ -139,6 +139,8 @@ public:
         float releaseMute = 0.f;
         // ドラムヘッドのまわりの空気 0〜1 (AirLoad.h)。1 は太鼓の膜の重さ。0 で効かない (以前と同じ音)
         float air = 0.f;
+        // ドラムヘッドの閉じた胴の中の空気 0〜1 (AirLoad.h の axisKettle)。1 は深さ 10cm の胴、1/体積 に比例。0 で効かない
+        float kettle = 0.f;
         int edge = 0;             // Edge (発音時に決まる。Custom では描いた形を計算したときの縁)
         bool drumCustom = false;  // 描いた輪郭が今のものと違う (Drumhead はその輪郭で計算した枠で鳴る。まだなければ埋め込んだ表)
         // 打点・弓・収音点の位置 (m、今の輪郭の上の座標。ほかの輪郭では輪郭に合わせて写す。縁から 5mm より外は内側へ寄せる)。
@@ -198,6 +200,9 @@ public:
         }
         // 今の輪郭 (位置を内側へ寄せる・写すのに使う)。候補は 4mm 格子の内側の点
         stdPoly = outline::polygon(outline::standard());
+        // 標準の輪郭のドラムヘッドの胴の中の空気 (表から直接求める。1ms 程度)
+        if (edges[1].tab->hasAxis("drum"))
+            edges[1].cache[size_t(axisIndex(kDrumSurface))].kettleP = air::axisKettle(*edges[1].tab, "drum", stdPoly);
         {
             std::vector<double> pts;
             for (double y = -0.2; y <= 0.2; y += 0.004)
@@ -244,6 +249,8 @@ public:
         std::vector<float> psRef, ppRef;  // 既定の打点・マレットの左の収音点 (縁に近いかの目安に使う。動かさない)
         // 空気の影響 (ドラムヘッドだけ。空なら効かない): Air = 1 での μ (空気の質量 / 膜の質量) と s (放射の減衰、C4 合わせ) [段][モード]
         std::vector<float> airMu, airS;
+        // 胴の中の空気 (ドラムヘッドだけ。空なら効かない): Kettle = 1 での結合ベクトル p (ω² に p_m p_n が加わる、C4 合わせ) [段][モード]
+        std::vector<float> kettleP;
         void resize(size_t n)
         {
             for (auto* v : {&f, &pp, &ps, &pq, &ppR, &pqR, &psRef, &ppRef}) v->resize(n);
@@ -320,9 +327,11 @@ public:
             const size_t n = size_t(t.nSteps) * size_t(t.nModes);
             sl.cache.airMu.assign(a.begin(), a.begin() + std::ptrdiff_t(n));
             sl.cache.airS.assign(a.begin() + std::ptrdiff_t(n), a.end());
+            sl.cache.kettleP = air::axisKettle(t, axis, poly ? *poly : stdPoly);
         } else {
             sl.cache.airMu.clear();
             sl.cache.airS.clear();
+            sl.cache.kettleP.clear();
         }
         for (int m = 0; m < 3; ++m)
             for (int k = 0; k < 5; ++k) sl.bow[m][k] = bow[m][k];
@@ -470,7 +479,8 @@ public:
             // 弓・フィードバックの音程は、落ち着いた後の形 (エンベロープが戻った後・LFO の中心) で鍵盤に合わせる
             // (打鍵の瞬間の形で合わせると、エンベロープが戻った持続部分の音程がずれる)
             if (v->exciter != int(Exciter::Mallet))
-                v->ratio = kC4 * std::pow(2.0, (note - 60) / 12.0) / (targetFreq(axisOf(*v), v->target, restK()) * airFactor(*v, v->target, restK()));
+                v->ratio = kC4 * std::pow(2.0, (note - 60) / 12.0) / (kettleOn(*v) ? coupledFreq(*v, v->target, restK())
+                                                                                   : targetFreq(axisOf(*v), v->target, restK()) * airFactor(*v, v->target, restK()));
             // 縁を固定した板のマレット: 曲げると最低モードが大きく上がる (Dome で約 +21 半音) ので、落ち着いた後の形の
             // 最低モードを鍵盤の音程に合わせる (2026-12-11 ユーザー決定。自由端は以前どおり平板の最低モード)。
             // ドラムヘッドは表の最低モードが全段で平板と同じなので、どの Shape でも同じ音程
@@ -1090,10 +1100,43 @@ private:
     {
         int i; double t;
         tab->stepOf(k, i, t);
+        if (v && kettleOn(*v)) return coupledFreq(*v, -1, k);
         float lo = 1e30f;
         for (int m = 0; m < nm; ++m)
             lo = std::min(lo, float((1 - t) * c.f[size_t(i) * nm + m] + t * c.f[size_t(i + 1) * nm + m]) * (v ? airFactor(*v, m, k) : 1.f));
         return lo;
+    }
+
+    // 胴の中の空気を入れるか (Drumhead のボイスで、Kettle > 0、その形の値がある)
+    bool kettleOn(const Voice& v) const
+    {
+        if (params.kettle <= 0.f) return false;
+        const bool drum = v.surface == kDrumSurface || (v.surface == kCustomSurface && slots[size_t(v.slot)].drum);
+        return drum && !axisOf(v).kettleP.empty();
+    }
+    // C4 に合わせた板 (変形量 k、空気の質量込み) で、胴の空気で結ばれたモード m の周波数 (Hz)。m < 0 ならいちばん低いもの
+    float coupledFreq(const Voice& v, int m, float k) const
+    {
+        const auto& c = axisOf(v);
+        int i; double t;
+        tab->stepOf(k, i, t);
+        double d[kMaxModes], p[kMaxModes];
+        const double K = params.kettle;
+        for (int j = 0; j < nm; ++j) {
+            const size_t a = size_t(i) * nm + size_t(j), b = a + size_t(nm);
+            const double f = ((1 - t) * c.f[a] + t * c.f[b]) * 6.283185307179586;
+            const double af = airFactor(v, j, k);  // 空気の質量 (重さが 1/af² 倍): 周波数は af 倍、結合も af 倍 (質量で割った座標)
+            d[j] = f * f * af * af;
+            p[j] = std::sqrt(K) * ((1 - t) * c.kettleP[a] + t * c.kettleP[b]) * af;
+        }
+        double w2;
+        if (m >= 0) {
+            w2 = air::coupledOmega2(d, p, nm, m);
+        } else {
+            w2 = 1e300;
+            for (int j = 0; j < nm; ++j) w2 = std::min(w2, air::coupledOmega2(d, p, nm, j));
+        }
+        return float(std::sqrt(w2) / 6.283185307179586);
     }
 
     // 空気の影響を入れるか (Drumhead のボイスで、Air > 0、その形の値がある)
@@ -1155,17 +1198,22 @@ private:
         // 空気の影響 (ドラムヘッド): 空気の質量で周波数が 1/√(1 + Air·μ) 倍、放射で減衰が Air·s/(1 + Air·μ) 増える。
         // s は C4 に合わせた板の値なので、音程の倍率 (ratio・bend) をかける (時間を縮めたのと同じ)
         const bool air = airOn(v);
+        const bool kettle = kettleOn(v);
         const float A = params.air;
         float airTargetF = 1.f;
+        float pk[kMaxModes];
+        const float kScale = kettle ? std::sqrt(params.kettle) * float(v.ratio) : 0.f;  // 結合は ω と同じく音程の倍率に比例
         for (int m = 0; m < nm; ++m) {
             float f = (u * c.f[o0 + m] + t * c.f[o1 + m]) * float(v.ratio);
             if (v.bendMul != 1.f) f *= v.bendMul;
+            if (kettle) pk[m] = kScale * (u * c.kettleP[o0 + m] + t * c.kettleP[o1 + m]);
             float airSig = 0.f;
             if (air) {
                 const float mu = u * c.airMu[o0 + m] + t * c.airMu[o1 + m];
                 const float s1 = u * c.airS[o0 + m] + t * c.airS[o1 + m];
                 const float g = 1.f + A * mu;
                 f /= std::sqrt(g);
+                if (kettle) pk[m] = kScale * (u * c.kettleP[o0 + m] + t * c.kettleP[o1 + m]) / std::sqrt(g);
                 airSig = A * s1 / g * float(v.ratio) * v.bendMul * kAirDamp;
                 if (m == v.target) airTargetF = 1.f / std::sqrt(g);
                 if (!mallet && m == v.target) airSig = 0.f;  // 弓・フィードバックで鳴らすモードには足さない (持続しにくくなるため)
@@ -1195,10 +1243,11 @@ private:
             } else {
                 // 消す: σdt=1 で (1-σdt)/(1+σdt)=0、ω=0 で状態は次のサンプルで 0 になる
                 w[m] = 0; sig[m] = float(sr); pb[m] = pp[m] = ps[m] = pr[m] = 0;
+                if (kettle) pk[m] = 0;
             }
         }
         warpOmegas(w, sig, nm);
-        v.mv.setShape(w, sig, pb, pp, ps, pr);
+        v.mv.setShape(w, sig, pb, pp, ps, pr, kettle ? pk : nullptr);
         if (v.exciter == int(Exciter::Feedback)) {
             // フィードバックの強さの補正: 鳴らすモードの振幅が既定の位置と同じになるように (振幅 ∝ ψ·力/σ)。
             // 節の上で大きくなりすぎないよう kPosCompMax 倍まで
@@ -1206,8 +1255,12 @@ private:
             const float ref = std::abs(u * cbRef[o0 + T] + t * cbRef[o1 + T]), now = std::abs(u * cb[o0 + T] + t * cb[o1 + T]);
             v.posComp = now >= ref ? (now > 0 ? std::max(kPosCompMin, ref / now) : 1.f) : std::min(kPosCompMax, ref / std::max(now, 1e-12f));
         }
-        if (v.exciter == int(Exciter::Feedback))
-            v.bp.set((u * c.f[o0 + v.target] + t * c.f[o1 + v.target]) * v.ratio * airTargetF, 30.0, sr);
+        if (v.exciter == int(Exciter::Feedback)) {
+            // 胴の空気があれば、結ばれた後の鳴らすモードの周波数 (曲げの倍率は近似で全体にかける)
+            const double fc = kettle ? coupledFreq(v, v.target, v.k) * v.ratio * v.bendMul
+                                     : (u * c.f[o0 + v.target] + t * c.f[o1 + v.target]) * v.ratio * airTargetF;
+            v.bp.set(fc, 30.0, sr);
+        }
     }
 };
 

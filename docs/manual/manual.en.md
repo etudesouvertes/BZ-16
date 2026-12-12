@@ -77,7 +77,7 @@ The **Drumhead** surface is a flat plate with a clamped edge under tension. Like
   - With the rounded square outline, it plays at once.
   - With a different outline, the membrane for that outline is computed (about 15 seconds; until then it plays the rounded square membrane). The Shape page shows the progress.
   - Switching between Custom and Drumhead also recomputes.
-- The air around the head can be approximated with Air (Modulation page). The drum shell (kettle) is not simulated. With Air Off it sounds more metallic than a real drum.
+- The air around the head can be approximated with Air, and the air inside a closed shell with Kettle (both on the Modulation page). The shell itself (a wooden or metal tube) does not ring. With Air Off it sounds more metallic than a real drum.
 
 ### Excitation (Exciter)
 
@@ -207,6 +207,7 @@ Bends the plate on each note, separately for each note. This is added to the ben
 |---|---|
 | Tension bend | How far the pitch rises right after a mallet hits the Drumhead (0 to 7 semitones at velocity 1). Off: no effect |
 | Air | How much the air around the Drumhead affects it (0 to 1). Off: no effect |
+| Kettle | Air inside a closed Drumhead shell (0 to 1; 1 is a 10 cm deep shell, higher is shallower). Off: no effect |
 | Release mute | Stops the ring when the key is released, like a hand on the plate. The value is the time it takes to die away (about 0.1 s at 1). Off: it keeps ringing as before |
 
 - **Tension bend:** a drumhead stretches more the harder it is hit, so its tension and pitch rise. As the vibration dies away the pitch falls back to the key, so each hit swoops down.
@@ -219,6 +220,13 @@ Bends the plate on each note, separately for each note. This is added to the ben
   - With a mallet the lowest mode stays tuned to the key. The energy lost by sending sound out is set to 1/10 of the computed value. At the full value this mode died almost at once and you mainly heard the second mode (9 to 11 semitones up), so the pitch did not match the key.
   - With the bow or feedback the driven mode is tuned to the key (it gets no air damping, which would make it hard to sustain). The other modes ring shorter.
   - Limits of the approximation: the head is treated as set in a large wall, radiating from both sides (no shell). The 1/10 above was chosen by ear and has no physical basis. The way modes affect each other through the air is left out.
+  - It works only on the Drumhead (otherwise it is greyed out).
+- **Kettle:** treats the back of the head as closed by a shell (like a timpani kettle) and adds the spring of the air inside.
+  - When the head squeezes the air inside, the air pushes back, so modes that move the whole head the same way (the centre going up and down) rise in pitch. Modes whose halves move in opposite directions do not change the volume, so they stay put.
+  - At Kettle 1 the lowest mode rises about 1.3 to 1.4 times (5 to 6 semitones). It is then re-tuned to the key, so the other modes move closer to it and the overtones change (ratio of the second mode at Shape 1: 1.58 with Off, 1.14 at Kettle 1).
+  - With the bow or feedback, the driven mode is tuned to the key after the coupling.
+  - It can be used together with Air (air outside and inside the head).
+  - Limits of the approximation: the pressure inside the shell is taken as the same everywhere (no resonances of the air inside). A shell stops sound from the back of the head, but Air still radiates from both sides.
   - It works only on the Drumhead (otherwise it is greyed out).
 - **Release mute:** works on every surface and exciter. Mallet notes can ring only while the key is held.
 

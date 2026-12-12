@@ -42,6 +42,10 @@ struct ModalVoice {
     alignas(32) T php[kMaxModes] {};
     alignas(32) T php2[kMaxModes] {};  // 2つ目の収音点 (ステレオの右)
     T y2 = 0;                          // 直前の tick での2つ目の収音点の速度
+    // 全モードを結ぶ階数 1 の剛性 (ドラムヘッドの胴の中の空気): モード i に −pk_i Σ pk_j q_j の力。kOn = false なら使わない
+    alignas(32) T pk[kMaxModes] {};
+    alignas(32) T pkd[kMaxModes] {};   // pk / (1 + σdt)
+    bool kOn = false;
     T g = 0;  // Σ φ_b² dt / (1 + σdt)
     T gs = 0; // Σ φ_s² dt² / (1 + σdt): 打点に力 F を加えたときの、1 サンプル後の打点の変位の増え方 (変位 = 自由な変位 + gs·F)
 
@@ -68,8 +72,9 @@ struct ModalVoice {
     }
 
     template <typename S>
-    void setShape(const S* w, const S* sig, const S* phB, const S* phP, const S* phS, const S* phP2 = nullptr)
+    void setShape(const S* w, const S* sig, const S* phB, const S* phP, const S* phS, const S* phP2 = nullptr, const S* phK = nullptr)
     {
+        kOn = phK != nullptr;
         T gg = 0, ggs = 0;
         for (int i = 0; i < nm; ++i) {
             const T s = T(sig[i]), ww = T(w[i]);
@@ -84,6 +89,8 @@ struct ModalVoice {
             phs[i] = T(phS[i]);
             php[i] = T(phP[i]);
             php2[i] = phP2 ? T(phP2[i]) : T(0);
+            pk[i] = phK ? T(phK[i]) : T(0);
+            pkd[i] = pk[i] * di;
             gg += T(phB[i]) * T(phB[i]) * dt * di;
             ggs += T(phS[i]) * T(phS[i]) * dt * dt * di;
         }
@@ -98,9 +105,17 @@ struct ModalVoice {
     {
         const T fmdt = Fm * dt, fddt = Fd * dt;
         T vfree = 0;
-        for (int i = 0; i < nm; ++i) {
-            vt[i] = v[i] * c1[i] - c2[i] * q[i] + phsd[i] * fmdt + phbd[i] * fddt;
-            vfree += phb[i] * vt[i];
+        if (kOn) {
+            const T fkdt = -kettleVolume() * dt;
+            for (int i = 0; i < nm; ++i) {
+                vt[i] = v[i] * c1[i] - c2[i] * q[i] + phsd[i] * fmdt + phbd[i] * fddt + pkd[i] * fkdt;
+                vfree += phb[i] * vt[i];
+            }
+        } else {
+            for (int i = 0; i < nm; ++i) {
+                vt[i] = v[i] * c1[i] - c2[i] * q[i] + phsd[i] * fmdt + phbd[i] * fddt;
+                vfree += phb[i] * vt[i];
+            }
         }
         T F = 0;
         if (Fb > 0) {
@@ -156,7 +171,19 @@ struct ModalVoice {
     T strikeFreeDisp() const
     {
         T s = 0;
+        if (kOn) {
+            const T fkdt = -kettleVolume() * dt;
+            for (int i = 0; i < nm; ++i) s += phs[i] * (q[i] + dt * (v[i] * c1[i] - c2[i] * q[i] + pkd[i] * fkdt));
+            return s;
+        }
         for (int i = 0; i < nm; ++i) s += phs[i] * (q[i] + dt * (v[i] * c1[i] - c2[i] * q[i]));
+        return s;
+    }
+    // 胴の中の空気を押す量 Σ pk_i q_i
+    T kettleVolume() const
+    {
+        T s = 0;
+        for (int i = 0; i < nm; ++i) s += pk[i] * q[i];
         return s;
     }
     T strikeVel() const
