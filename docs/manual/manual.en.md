@@ -188,7 +188,9 @@ The view on the right shows the drawn shape in 3D. It is for viewing only.
 
 ## 6. Modulation page
 
-Bends the plate on each note, separately for each note. This is added to the bending set by Shape and the mod wheel.
+![Figure 4 Modulation page (factory preset "29 Drum - Snare")](images/en/modulation.png)
+
+The upper row (Shape modulation) bends the plate on each note, separately for each note. This is added to the bending set by Shape and the mod wheel. The lower row (Drumhead and release) is described in the "Drumhead and release" section below.
 
 | Name | What it does |
 |---|---|
@@ -278,7 +280,7 @@ If the bow point is close to a node (a line that does not move) of the bowed mod
 
 ## 8. Scope page
 
-![Figure 4 Scope page](images/en/scope.png)
+![Figure 5 Scope page](images/en/scope.png)
 
 Shows the output waveform (top) and spectrum (bottom), averaged over the left and right channels.
 

@@ -509,6 +509,7 @@ public:
                 v->ratio = kC4 * std::pow(2.0, (note - 60) / 12.0) / lowestFreq(axisOf(*v), restK(), v);
             v->note = note;  // 胴の共鳴の高さに使う
             for (auto& b : v->shellBp) b = {};
+            v->fbKettleK = -1;
             v->snareAmt = params.snare > 0.f && drumVoice(*v) && !axisOf(*v).snare[0].empty() ? params.snare : 0.f;
             updateShape(*v);
             if (v->snareAmt > 0.f) v->mv.snareRest();  // 線を押し付けたつり合いから始める (打鍵の前に線が鳴らないように)
@@ -720,6 +721,7 @@ private:
         // 胴の鳴り (ドラムヘッド): 膜の押しのける体積の速さ Σ shellQ_m v_m を共鳴体 3 つに通す
         bool shellOn = false;
         float snareAmt = 0;                    // 響き線 (打鍵で決まる。0 なら使わない)
+        float fbKettleK = -1, fbKettleF = 0;   // フィードバックのバンドパスの中心 (胴の空気で結ばれた後) を求めた変形量と周波数
         float shellQ[kMaxModes] {};
         Biquad shellBp[3];
     };
@@ -1357,7 +1359,12 @@ private:
         }
         if (v.exciter == int(Exciter::Feedback)) {
             // 胴の空気があれば、結ばれた後の鳴らすモードの周波数 (曲げの倍率は近似で全体にかける)
-            const double fc = kettle ? coupledFreq(v, v.target, v.k) * v.ratio * v.bendMul
+            // (変形量が 0.001 以上変わったときだけ求め直す。二分法を毎回解くとボイスあたり約 1% 重い)
+            if (kettle && std::abs(v.k - v.fbKettleK) > 1e-3f) {
+                v.fbKettleK = v.k;
+                v.fbKettleF = coupledFreq(v, v.target, v.k);
+            }
+            const double fc = kettle ? v.fbKettleF * v.ratio * v.bendMul
                                      : (u * c.f[o0 + v.target] + t * c.f[o1 + v.target]) * v.ratio * airTargetF;
             v.bp.set(fc, 30.0, sr);
         }

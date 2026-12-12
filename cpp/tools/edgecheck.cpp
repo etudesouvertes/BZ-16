@@ -20,10 +20,12 @@
 //   edgecheck <data> kettle : Kettle (閉じた胴の中の空気)。air と同じ試験を Air 0 で Kettle 0.5・1、Air 1 で Kettle 1
 //   edgecheck <data> shell  : Shell (胴の鳴り) の大きさ (膜に対する dB)・ピーク・NaN。Shell tune −12・0・12 × Shape 0・0.5・1
 //   edgecheck <data> snare  : 響き線。Snare 1 と 0 の高い帯域・全体の RMS の差を、強さ・励振・Shape・音域ごとに。NaN・ピーク
+//   edgecheck <data> bench  : ドラムヘッドの負荷 (Air・Kettle・Shell・Snare それぞれと全部、マレット 16 音・弓・フィードバック 16 音)
 //   edgecheck <data> mute   : Release mute。離鍵後に 40dB 下がるまでの時間 (秒) を、曲面・励振・Mute ごとに
 #include "../../plugin/Source/CustomShape.h"
 
 #include <chrono>
+#include <xmmintrin.h>
 #include <cmath>
 #include <complex>
 #include <cstdio>
@@ -469,6 +471,45 @@ int main(int argc, char** argv)
             std::printf("  %d: %+5.1f/%+5.1f", note, rmsDb(hp(b.l), 0.02, 0.3) - rmsDb(hp(a.l), 0.02, 0.3), rmsDb(b.l, 0.02, 0.3) - rmsDb(a.l, 0.02, 0.3));
         }
         std::printf("\nNaN %d, not sustained %d, highest peak %+.1f dBFS\n", nan, warns, 20 * std::log10(worst + 1e-12));
+        return 0;
+    }
+    if (mode == "bench") {
+        if (std::getenv("BZ_FTZ")) _mm_setcsr(_mm_getcsr() | 0x8040);  // FTZ・DAZ (プラグインは JUCE の ScopedNoDenormals で同じ)
+        // 負荷 (1 コアに対する割合、10 秒分): ドラムヘッドで Air・Kettle・Shell・Snare を足したときの増え方。
+        // マレット: 16 音を 0.1 秒ごとに 1 音ずつ (Shape を 0〜1 で動かしながら)。弓・フィードバック: 16 音を押さえたまま
+        struct Cfg { const char* name; float air, kettle, shell, snare; };
+        const Cfg cfgs[] = {{"plain", 0, 0, 0, 0}, {"Air", 1, 0, 0, 0}, {"Kettle", 0, 1, 0, 0}, {"Shell", 0, 0, 1, 0},
+                            {"Snare", 0, 0, 0, 1}, {"all four", 1, 1, 1, 1}};
+        for (int ex = 0; ex < 3; ++ex) {
+            std::printf("%s\n", ex == 0 ? "Mallet (Classic), 16 notes, one every 0.1 s" : ex == 1 ? "Bow Low, 16 notes held" : "Feedback Low, 16 notes held");
+            for (const auto& cf : cfgs) {
+                Engine::Params p;
+                p.surface = kDrumSurface;
+                p.exciter = ex;
+                p.shape = 0.5f;
+                p.air = cf.air; p.kettle = cf.kettle; p.shell = cf.shell; p.snare = cf.snare;
+                double best = 1e9;
+                for (int rep = 0; rep < 2; ++rep) {
+                    eng.setParams(p);
+                    eng.prepare(SR);
+                    std::vector<float> l(BLOCK), r(BLOCK);
+                    const auto t0 = std::chrono::steady_clock::now();
+                    int next = 0, k = 0;
+                    if (ex != 0)
+                        for (int n = 0; n < 16; ++n) eng.noteOn(40 + n * 3, 0.7f);
+                    for (int i = 0; i < 10 * SR; i += BLOCK) {
+                        if (ex == 0 && i >= next) { eng.noteOn(48 + (k * 7) % 36, 0.5f + 0.5f * float(k % 3) / 2); ++k; next += SR / 10; }
+                        p.shape = 0.5f + 0.5f * std::sin(float(i) / SR);
+                        eng.setParams(p);
+                        eng.render(l.data(), r.data(), BLOCK);
+                    }
+                    if (ex != 0)
+                        for (int n = 0; n < 16; ++n) eng.noteOff(40 + n * 3);
+                    best = std::min(best, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+                }
+                std::printf("  %-9s %5.1f%%\n", cf.name, 100 * best / 10);
+            }
+        }
         return 0;
     }
     if (mode == "mute") {

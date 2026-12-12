@@ -10,6 +10,10 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <type_traits>
+#if defined(__AVX2__)
+#include <immintrin.h>
+#endif
 
 namespace bz16 {
 
@@ -49,10 +53,12 @@ struct ModalVoice {
     bool kOn = false;
     // 響き線 (ドラムヘッド): 膜の下の snN 点に、質量 snM・ばね snK (静止位置 snRest)・減衰 snC の線。
     // 線が膜より上に出た分 δ だけ接触の力 snKc·δ (δ > 0 のときだけ) が膜を押し上げ、線を押し下げる。
-    // 1 点ずつ陰的に解く (その点の自分の項だけ。点どうしの結び付きはそのサンプルの中では陽的)。snN = 0 なら使わない
+    // 1 点ずつ陰的に解く (その点の自分の項だけ。点どうしの結び付きはそのサンプルの中では陽的: 全点の変位を先に求めてから力を足す)。
+    // 変位はモードごとに 8 点まとめて足す (snPhiT、AVX で 8 点を同時に)。snN = 0 なら使わない
     int snN = 0;
     alignas(32) T snPhi[kMaxSnare][kMaxModes] {};
     alignas(32) T snPhiD[kMaxSnare][kMaxModes] {};  // φ / (1 + σdt)
+    alignas(32) T snPhiT[kMaxModes][kMaxSnare] {};  // snPhi の転置 (モードごとに 8 点。使わない点は 0)
     T snG[kMaxSnare] {};                             // Σ φ² dt² / (1 + σdt)
     T snY[kMaxSnare] {}, snV[kMaxSnare] {};          // 線の変位・速度
     T snM = 1, snK = 0, snC = 0, snKc = 0, snRest = 0;
@@ -222,6 +228,8 @@ struct ModalVoice {
     {
         snN = n;
         snM = mass; snK = k; snC = c; snKc = kc; snRest = rest;
+        for (int i = 0; i < nm; ++i)
+            for (int j = 0; j < kMaxSnare; ++j) snPhiT[i][j] = j < n ? T(phi[j][i]) : T(0);
         for (int j = 0; j < n; ++j) {
             T g2 = 0;
             for (int i = 0; i < nm; ++i) {
@@ -285,12 +293,31 @@ private:
         const T dtm = dt / snM;
         const T C0 = dt * dt / snM;
         T out = 0;
-        for (int j = 0; j < snN; ++j) {
-            T d = 0, hv = 0;
+        alignas(32) T dd[kMaxSnare] {}, hh[kMaxSnare] {};
+#if defined(__AVX2__)
+        if constexpr (std::is_same_v<T, float> && kMaxSnare == 8) {
+            // 8 点を 1 本の AVX のレジスタで同時に足す (コンパイラはこのループをベクトル化しなかった)
+            __m256 ad = _mm256_setzero_ps(), ah = _mm256_setzero_ps();
             for (int i = 0; i < nm; ++i) {
-                d += snPhi[j][i] * (q[i] + dt * vt[i]);
-                hv += snPhi[j][i] * vt[i];
+                const __m256 ph = _mm256_load_ps(snPhiT[i]);
+                ad = _mm256_fmadd_ps(ph, _mm256_set1_ps(q[i] + dt * vt[i]), ad);
+                ah = _mm256_fmadd_ps(ph, _mm256_set1_ps(vt[i]), ah);
             }
+            _mm256_store_ps(dd, ad);
+            _mm256_store_ps(hh, ah);
+        } else
+#endif
+        {
+            for (int i = 0; i < nm; ++i) {
+                const T qi = q[i] + dt * vt[i], vi = vt[i];
+                for (int j = 0; j < kMaxSnare; ++j) {
+                    dd[j] += snPhiT[i][j] * qi;
+                    hh[j] += snPhiT[i][j] * vi;
+                }
+            }
+        }
+        for (int j = 0; j < snN; ++j) {
+            const T d = dd[j], hv = hh[j];
             // 線: ばねと減衰 (半陰的)
             const T vf = snV[j] + dtm * (-snK * (snY[j] - snRest) - snC * snV[j]);
             const T yf = snY[j] + dt * vf;
@@ -302,6 +329,14 @@ private:
             out += snV[j] - (hv + snG[j] * Fc / dt);
             if (Fc > 0) {
                 const T fdt2 = Fc * dt;
+#if defined(__AVX2__)
+                if constexpr (std::is_same_v<T, float>) {
+                    // 配列は kMaxModes (8 の倍数) まであり、nm より先の snPhiD は 0 なので、8 個ずつ切り上げて足してよい
+                    const __m256 f = _mm256_set1_ps(fdt2);
+                    for (int i = 0; i < nm; i += 8)
+                        _mm256_store_ps(vt + i, _mm256_fmadd_ps(_mm256_load_ps(snPhiD[j] + i), f, _mm256_load_ps(vt + i)));
+                } else
+#endif
                 for (int i = 0; i < nm; ++i) vt[i] += snPhiD[j][i] * fdt2;
                 if (Fc > snPen) snPen = Fc;
             }
