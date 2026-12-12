@@ -50,6 +50,7 @@ juce_add_binary_data(BZ16TablesClamped
         data/tables_clamped/gutter.bin
         data/tables_clamped/free.bin
         data/tables_clamped/drum.bin
+        data/tables_clamped/drum_air.bin
         data/bowmap/bowmap_clamped.txt
         data/bowmap/bowmap_drum.txt)
 target_link_libraries(BZ16 PUBLIC BZ16TablesClamped)

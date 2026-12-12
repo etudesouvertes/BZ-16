@@ -37,6 +37,10 @@ BZ16Processor::BZ16Processor()
         tableC.addAxis(bz16::surfaceKey(4), bin, size_t(size));
     }
     engine.init(table, &tableC);
+    {  // ドラムヘッドのまわりの空気 (標準の輪郭。描いた輪郭は計算したときに求める)
+        const char* bin = TablesClampedData::getNamedResource("drum_air_bin", size);
+        engine.setDrumAir(reinterpret_cast<const float*>(bin), size_t(size) / sizeof(float));
+    }
     const char* map = TablesData::getNamedResource("bowmap_txt", size);
     engine.loadBowMap(std::string(map, size_t(size)));
     const char* mapC = TablesClampedData::getNamedResource("bowmap_clamped_txt", size);
@@ -184,6 +188,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"tensionbend", 1}, "Tension bend", NormalisableRange<float>(0.f, 7.f, 0.f, 0.5f), 0.f,
                                                 AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
                                                     return v <= 0.f ? String("Off") : "+" + String(v, 2) + " st"; })));
+    // ドラムヘッドのまわりの空気 (1 で太鼓の膜の重さ)。0 で効かない
+    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"air", 1}, "Air", NormalisableRange<float>(0.f, 1.f), 0.f,
+                                                AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
+                                                    return v <= 0.f ? String("Off") : String(v, 2); })));
     // 離鍵で響きを止める量 (全曲面・全励振)。0 で鳴り続ける
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"releasemute", 1}, "Release mute", NormalisableRange<float>(0.f, 1.f), 0.f,
                                                 AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
@@ -253,6 +261,7 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     p.lfoDepth = apvts.getRawParameterValue("lfodepth")->load();
     p.tensionBend = apvts.getRawParameterValue("tensionbend")->load();
     p.releaseMute = apvts.getRawParameterValue("releasemute")->load();
+    p.air = apvts.getRawParameterValue("air")->load();
     {
         auto cm = [&](const char* id) { return apvts.getRawParameterValue(id)->load() * 0.01f; };
         p.strikeX = cm("strikex"); p.strikeY = cm("strikey");
@@ -382,7 +391,7 @@ juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce:
         if (!params.hasProperty(rp->getParameterID())) {
             // ないものは今の値のまま。ただし後から足したマレットの種類・縁・位置は、ない古いファイルでは既定 (以前の音) にする
             static const juce::StringArray resetIfMissing {"mallet", "edge", "strikex", "strikey", "bowx", "bowy", "pickup",
-                                                           "pickuplx", "pickuply", "pickuprx", "pickupry", "tensionbend", "releasemute"};
+                                                           "pickuplx", "pickuply", "pickuprx", "pickupry", "tensionbend", "releasemute", "air"};
             if (resetIfMissing.contains(rp->getParameterID())) {
                 rp->beginChangeGesture();
                 rp->setValueNotifyingHost(rp->getDefaultValue());

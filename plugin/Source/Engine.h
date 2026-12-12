@@ -1,6 +1,7 @@
 // BZ-16 の音源部 (JUCE に依存しない)。16 ボイス、内部はホストの2倍のレート。
 // 励振: マレット (叩く)、弓 (Bilbao の摩擦曲線)、フィードバック (E-bow 式)。発音中の変形に対応。
 #pragma once
+#include "../../cpp/src/AirLoad.h"
 #include "../../cpp/src/ModalVoice.h"
 #include "../../cpp/src/OutlineGeom.h"
 #include "../../cpp/src/ShapeTable.h"
@@ -136,6 +137,8 @@ public:
         float tensionBend = 0.f;
         // 鍵盤を離したら響きを止める量 0〜1 (全曲面・全励振)。0 で今まで通り鳴り続ける。releaseT60 を参照
         float releaseMute = 0.f;
+        // ドラムヘッドのまわりの空気 0〜1 (AirLoad.h)。1 は太鼓の膜の重さ。0 で効かない (以前と同じ音)
+        float air = 0.f;
         int edge = 0;             // Edge (発音時に決まる。Custom では描いた形を計算したときの縁)
         bool drumCustom = false;  // 描いた輪郭が今のものと違う (Drumhead はその輪郭で計算した枠で鳴る。まだなければ埋め込んだ表)
         // 打点・弓・収音点の位置 (m、今の輪郭の上の座標。ほかの輪郭では輪郭に合わせて写す。縁から 5mm より外は内側へ寄せる)。
@@ -239,6 +242,8 @@ public:
         std::vector<float> f, pp, ps, pq, ppR, pqR;
         std::vector<float> pb[3], pbRef[3];
         std::vector<float> psRef, ppRef;  // 既定の打点・マレットの左の収音点 (縁に近いかの目安に使う。動かさない)
+        // 空気の影響 (ドラムヘッドだけ。空なら効かない): Air = 1 での μ (空気の質量 / 膜の質量) と s (放射の減衰、C4 合わせ) [段][モード]
+        std::vector<float> airMu, airS;
         void resize(size_t n)
         {
             for (auto* v : {&f, &pp, &ps, &pq, &ppR, &pqR, &psRef, &ppRef}) v->resize(n);
@@ -309,6 +314,16 @@ public:
         fillSpots(sl.cache, t, axis, sp);
         sl.clamped = clamped;
         sl.drum = drum;
+        // ドラムヘッドなら空気の影響をこの輪郭で求める (約 0.2 秒)
+        if (drum) {
+            const auto a = air::axisAir(t, axis, poly ? *poly : stdPoly, 4);
+            const size_t n = size_t(t.nSteps) * size_t(t.nModes);
+            sl.cache.airMu.assign(a.begin(), a.begin() + std::ptrdiff_t(n));
+            sl.cache.airS.assign(a.begin() + std::ptrdiff_t(n), a.end());
+        } else {
+            sl.cache.airMu.clear();
+            sl.cache.airS.clear();
+        }
         for (int m = 0; m < 3; ++m)
             for (int k = 0; k < 5; ++k) sl.bow[m][k] = bow[m][k];
         // 位置を後から動かせるよう、格子ごと写しておく (音を作る側が、使うときに今の位置で計算し直す)
@@ -320,6 +335,16 @@ public:
         if (poly) sl.poly = *poly; else sl.poly.clear();
         if (cands) sl.cands = *cands; else sl.cands.clear();
         sl.have = PosKey::of(Params {});  // 上で既定の位置で計算した
+    }
+
+    // 標準の輪郭のドラムヘッドの空気の影響 (cpp/tools/aircheck が作る data/tables_clamped/drum_air.bin)
+    void setDrumAir(const float* d, size_t n)
+    {
+        const size_t sm = size_t(nSteps) * size_t(nm);
+        if (n != 2 * sm) return;
+        auto& c = edges[1].cache[size_t(axisIndex(kDrumSurface))];
+        c.airMu.assign(d, d + sm);
+        c.airS.assign(d + sm, d + 2 * sm);
     }
 
     void publish(int i)
@@ -445,12 +470,12 @@ public:
             // 弓・フィードバックの音程は、落ち着いた後の形 (エンベロープが戻った後・LFO の中心) で鍵盤に合わせる
             // (打鍵の瞬間の形で合わせると、エンベロープが戻った持続部分の音程がずれる)
             if (v->exciter != int(Exciter::Mallet))
-                v->ratio = kC4 * std::pow(2.0, (note - 60) / 12.0) / targetFreq(axisOf(*v), v->target, restK());
+                v->ratio = kC4 * std::pow(2.0, (note - 60) / 12.0) / (targetFreq(axisOf(*v), v->target, restK()) * airFactor(*v, v->target, restK()));
             // 縁を固定した板のマレット: 曲げると最低モードが大きく上がる (Dome で約 +21 半音) ので、落ち着いた後の形の
             // 最低モードを鍵盤の音程に合わせる (2026-12-11 ユーザー決定。自由端は以前どおり平板の最低モード)。
             // ドラムヘッドは表の最低モードが全段で平板と同じなので、どの Shape でも同じ音程
             else if (v->edge == int(Edge::Clamped))
-                v->ratio = kC4 * std::pow(2.0, (note - 60) / 12.0) / lowestFreq(axisOf(*v), restK());
+                v->ratio = kC4 * std::pow(2.0, (note - 60) / 12.0) / lowestFreq(axisOf(*v), restK(), v);
             updateShape(*v);
         }
         v->active = true;
@@ -1060,15 +1085,33 @@ private:
         return float((1 - t) * f[size_t(i) * nm + T] + t * f[size_t(i + 1) * nm + T]);
     }
 
-    // C4 に合わせた板での、いちばん低いモードの周波数 (変形量 k)
-    float lowestFreq(const AxisCache& c, float k) const
+    // C4 に合わせた板での、いちばん低いモードの周波数 (変形量 k)。v を渡すと空気の影響を入れる
+    float lowestFreq(const AxisCache& c, float k, const Voice* v = nullptr) const
     {
         int i; double t;
         tab->stepOf(k, i, t);
         float lo = 1e30f;
         for (int m = 0; m < nm; ++m)
-            lo = std::min(lo, float((1 - t) * c.f[size_t(i) * nm + m] + t * c.f[size_t(i + 1) * nm + m]));
+            lo = std::min(lo, float((1 - t) * c.f[size_t(i) * nm + m] + t * c.f[size_t(i + 1) * nm + m]) * (v ? airFactor(*v, m, k) : 1.f));
         return lo;
+    }
+
+    // 空気の影響を入れるか (Drumhead のボイスで、Air > 0、その形の値がある)
+    bool airOn(const Voice& v) const
+    {
+        if (params.air <= 0.f) return false;
+        const bool drum = v.surface == kDrumSurface || (v.surface == kCustomSurface && slots[size_t(v.slot)].drum);
+        return drum && !axisOf(v).airMu.empty();
+    }
+    // 空気の質量で下がる周波数の倍率 1/√(1 + Air·μ) (変形量 k)
+    float airFactor(const Voice& v, int m, float k) const
+    {
+        if (!airOn(v)) return 1.f;
+        const auto& c = axisOf(v);
+        int i; double t;
+        tab->stepOf(k, i, t);
+        const float mu = float((1 - t) * c.airMu[size_t(i) * nm + m] + t * c.airMu[size_t(i + 1) * nm + m]);
+        return 1.f / std::sqrt(1.f + params.air * mu);
     }
 
     BowPoint bowPoint(const Voice& v, float k) const
@@ -1106,9 +1149,24 @@ private:
         const auto& mat = kMaterials[std::clamp(params.material, 0, kNumMaterials - 1)];
         float w[kMaxModes], sig[kMaxModes], pb[kMaxModes], pp[kMaxModes], ps[kMaxModes], pr[kMaxModes];
         const float fmax = float(0.3 * sr);  // これより高いモードは鳴らさない (半陰的オイラーの安定条件 ωdt<2 に余裕を持たせる)
+        // 空気の影響 (ドラムヘッド): 空気の質量で周波数が 1/√(1 + Air·μ) 倍、放射で減衰が Air·s/(1 + Air·μ) 増える。
+        // s は C4 に合わせた板の値なので、音程の倍率 (ratio・bend) をかける (時間を縮めたのと同じ)
+        const bool air = airOn(v);
+        const float A = params.air;
+        float airTargetF = 1.f;
         for (int m = 0; m < nm; ++m) {
             float f = (u * c.f[o0 + m] + t * c.f[o1 + m]) * float(v.ratio);
             if (v.bendMul != 1.f) f *= v.bendMul;
+            float airSig = 0.f;
+            if (air) {
+                const float mu = u * c.airMu[o0 + m] + t * c.airMu[o1 + m];
+                const float s1 = u * c.airS[o0 + m] + t * c.airS[o1 + m];
+                const float g = 1.f + A * mu;
+                f /= std::sqrt(g);
+                airSig = A * s1 / g * float(v.ratio) * v.bendMul;
+                if (m == v.target) airTargetF = 1.f / std::sqrt(g);
+                if (!mallet && m == v.target) airSig = 0.f;  // 弓・フィードバックで鳴らすモードには足さない (持続しにくくなるため)
+            }
             if (f < fmax) {
                 w[m] = 6.2831853f * f;
                 float sm = mat.a + mat.b * f * f;
@@ -1125,6 +1183,7 @@ private:
                     sm = std::min(sm, alu);
                 }
                 sig[m] = sm / params.decay;
+                if (airSig > 0.f) sig[m] += airSig;
                 if (v.muteMix > 0.f && params.releaseMute > 0.f) sig[m] += v.muteMix * 6.9078f / releaseT60(params.releaseMute);  // 離鍵後に止める
                 pb[m] = u * cb[o0 + m] + t * cb[o1 + m];
                 pp[m] = u * cp[o0 + m] + t * cp[o1 + m];
@@ -1145,7 +1204,7 @@ private:
             v.posComp = now >= ref ? (now > 0 ? std::max(kPosCompMin, ref / now) : 1.f) : std::min(kPosCompMax, ref / std::max(now, 1e-12f));
         }
         if (v.exciter == int(Exciter::Feedback))
-            v.bp.set((u * c.f[o0 + v.target] + t * c.f[o1 + v.target]) * v.ratio, 30.0, sr);
+            v.bp.set((u * c.f[o0 + v.target] + t * c.f[o1 + v.target]) * v.ratio * airTargetF, 30.0, sr);
     }
 };
 

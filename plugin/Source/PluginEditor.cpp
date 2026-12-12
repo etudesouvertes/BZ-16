@@ -63,7 +63,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         for (int i = 0; i < 5; ++i) {
             auto& k = modKnobs[size_t(i)];
             k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-            k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 70, 18);
+            k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 64, 16);
             k.slider.setWantsKeyboardFocus(false);
             addAndMakeVisible(k.slider);
             k.attachment = std::make_unique<SliderAttachment>(p.apvts, mids[i], k.slider);
@@ -77,12 +77,12 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         modKnobs[1].slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " s"; };
         modKnobs[3].slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " Hz"; };
         for (int i : {1, 2, 3}) modKnobs[size_t(i)].slider.updateText();
-        const char* sids[] = {"tensionbend", "releasemute"};
-        const char* snames[] = {"Tension bend", "Release mute"};
-        for (int i = 0; i < 2; ++i) {
+        const char* sids[] = {"tensionbend", "air", "releasemute"};
+        const char* snames[] = {"Tension bend", "Air", "Release mute"};
+        for (int i = 0; i < 3; ++i) {
             auto& k = strikeKnobs[size_t(i)];
             k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-            k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 70, 18);
+            k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 64, 16);
             k.slider.setWantsKeyboardFocus(false);
             addAndMakeVisible(k.slider);
             k.attachment = std::make_unique<SliderAttachment>(p.apvts, sids[i], k.slider);
@@ -197,10 +197,14 @@ void BZ16Editor::applyLanguage()
     modTitle.setText(tr("Shape modulation（音ごと）: 打鍵ごとに、エンベロープと LFO で板が曲がります。Shape とモジュレーションホイールの分に足されます",
                         "Shape modulation (per note): the plate bends on each note by an envelope and an LFO, added to Shape and the mod wheel"),
                      juce::dontSendNotification);
-    strikeTitle.setText(tr("打鍵と離鍵", "Strike and release"), juce::dontSendNotification);
+    strikeTitle.setText(tr("ドラムヘッドと離鍵", "Drumhead and release"), juce::dontSendNotification);
     strikeKnobs[0].slider.setTooltip(tr("Drumhead のマレット: 叩いた直後に膜の張力が増えて上がる音程（強さ 1 のとき、半音）。揺れが減ると鍵盤の音程に戻ります。弱く叩くほど小さく（強さの 2 乗）",
                                         "Drumhead with a mallet: how far the pitch rises right after a hit, as the membrane tension grows (semitones at velocity 1). It falls back to the key pitch as the vibration dies away; softer hits bend less (velocity squared)"));
-    strikeKnobs[1].slider.setTooltip(tr("鍵盤を離したら響きを止めます（手で押さえるように）。数値は止まるまでの時間。Off なら鳴り続けます。全部の Surface で効きます",
+    strikeKnobs[1].slider.setTooltip(tr("Drumhead のまわりの空気。1 で本物の太鼓の膜の重さ。膜が空気を押すので、膜全体が同じ向きに動くモードほど音程が下がり、早く消えます。"
+                                        "倍音の並びが整い、金属的な響きが減ります。いちばん低いモードを鍵盤の音程に合わせ直します",
+                                        "Air around the Drumhead. 1 is the weight of a real drum skin. The skin pushes the air, so modes that move the whole skin "
+                                        "the same way drop in pitch and die away fastest. The partials line up better and sound less metallic. The lowest mode is re-tuned to the key"));
+    strikeKnobs[2].slider.setTooltip(tr("鍵盤を離したら響きを止めます（手で押さえるように）。数値は止まるまでの時間。Off なら鳴り続けます。全部の Surface で効きます",
                                         "Stops the ring when the key is released, like a hand on the plate. The value is the time to die away. Off: it keeps ringing. Works on every surface"));
     saveButton.setTooltip(tr("全部の設定と描いた形をファイルに保存します", "Save all settings and the custom shape to a file"));
     loadButton.setTooltip(tr("設定と描いた形をファイルから読み込みます", "Load settings and the custom shape from a file"));
@@ -314,6 +318,7 @@ void BZ16Editor::timerCallback()
         setActive(knobs[2].slider, knobs[2].label, !mallet);     // Pressure (弓圧・フィードバックの強さ)
         setActive(knobs[3].slider, knobs[3].label, bow);         // Speed (弓速。フィードバックでは使わない)
         setActive(strikeKnobs[0].slider, strikeKnobs[0].label, mallet && drum);  // Tension bend (ドラムヘッドのマレット)
+        setActive(strikeKnobs[1].slider, strikeKnobs[1].label, drum);            // Air (ドラムヘッド)
     }
     if (proc.miniKeyboardShown.load() != miniKeyboardButton.getToggleState())  // プロジェクトを読み込んだとき
         setMiniKeyboardShown(proc.miniKeyboardShown.load());
@@ -512,21 +517,24 @@ void BZ16Editor::resized()
     scopeView.setBounds(r);
     shapeView.setBounds(r);
     {
+        // 上の段: 変形量の自動化 (5 つ)、下の段: ドラムヘッドと離鍵 (3 つ)。つまみは共通の帯と同じ大きさ
         auto m = r;
-        const int w = r.getWidth() / int(knobs.size());  // 7 列: 左の 5 列が変形量の自動化、右の 2 列が打鍵と離鍵
-        auto titles = m.removeFromTop(22);
-        modTitle.setBounds(titles.removeFromLeft(5 * w).reduced(6, 0));
-        strikeTitle.setBounds(titles.reduced(6, 0));
-        m.removeFromTop(6);
-        auto row2 = m.removeFromTop(130);
+        const int w = 104;
+        modTitle.setBounds(m.removeFromTop(20).reduced(6, 0));
+        m.removeFromTop(4);
+        auto row1 = m.removeFromTop(kStripH);
         for (auto& k : modKnobs) {
-            auto c = row2.removeFromLeft(w).reduced(6, 0);
-            k.label.setBounds(c.removeFromTop(20));
+            auto c = row1.removeFromLeft(w).reduced(6, 0);
+            k.label.setBounds(c.removeFromTop(16));
             k.slider.setBounds(c);
         }
+        m.removeFromTop(12);
+        strikeTitle.setBounds(m.removeFromTop(20).reduced(6, 0));
+        m.removeFromTop(4);
+        auto row2 = m.removeFromTop(kStripH);
         for (auto& k : strikeKnobs) {
             auto c = row2.removeFromLeft(w).reduced(6, 0);
-            k.label.setBounds(c.removeFromTop(20));
+            k.label.setBounds(c.removeFromTop(16));
             k.slider.setBounds(c);
         }
     }

@@ -118,6 +118,14 @@ if (MSVC)
     target_compile_options(tensioncheck PRIVATE /bigobj)
 endif()
 
+# 空気の影響 (ドラムヘッドの Air) の確認と drum_air.bin
+add_executable(aircheck tools/aircheck.cpp)
+target_include_directories(aircheck PRIVATE ${BZ16_EXTERNAL}/eigen ${BZ16_EXTERNAL}/spectra/include ${BZ16_EXTERNAL}/CDT/CDT/include)
+target_compile_definitions(aircheck PRIVATE EIGEN_MPL2_ONLY)
+if (MSVC)
+    target_compile_options(aircheck PRIVATE /bigobj)
+endif()
+
 # ドラムヘッドの表 (張力の軸 drum.bin)
 add_executable(drumtables tools/drumtables.cpp)
 target_include_directories(drumtables PRIVATE ${BZ16_EXTERNAL}/eigen ${BZ16_EXTERNAL}/spectra/include ${BZ16_EXTERNAL}/CDT/CDT/include)

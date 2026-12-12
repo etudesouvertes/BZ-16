@@ -112,6 +112,12 @@ public:
         for (size_t j = 0; j < size_t(nSteps) * nModes; ++j) out[j] = T(ax.freqs[j] * scale);
     }
 
+    // 格子点 (ix, iy) の段 s のモード値 (補間なし)
+    const float* gridValues(const std::string& axis, int s, int ix, int iy) const
+    {
+        return &data.at(axis).values[(size_t(s) * nx * ny + size_t(iy) * nx + size_t(ix)) * nModes];
+    }
+
     // k から段番号と端数
     void stepOf(double k, int& i, double& t) const { step(k, i, t); }
 
