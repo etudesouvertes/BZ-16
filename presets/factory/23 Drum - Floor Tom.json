@@ -12,7 +12,7 @@
     "mallet": "Rubber",
     "hardness": 0.4,
     "decay": 1.0,
-    "volume": 5.0,
+    "volume": 6.0,
     "material": "Aluminium",
     "width": 0.7,
     "edge": "Free",
@@ -22,7 +22,8 @@
     "lforate": 1.0,
     "lfodepth": 0.0,
     "tensionbend": 1.5,
-    "releasemute": 0.35
+    "releasemute": 0.35,
+    "air": 1.0
   },
   "custom": [
     0.0,

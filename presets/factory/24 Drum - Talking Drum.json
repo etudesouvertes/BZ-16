@@ -12,7 +12,7 @@
     "mallet": "Wood",
     "hardness": 0.45,
     "decay": 1.3,
-    "volume": 4.5,
+    "volume": 5.5,
     "material": "Aluminium",
     "width": 0.7,
     "edge": "Free",
@@ -22,7 +22,8 @@
     "lforate": 1.0,
     "lfodepth": 0.0,
     "tensionbend": 5.0,
-    "releasemute": 0.45
+    "releasemute": 0.45,
+    "air": 0.6
   },
   "custom": [
     0.0,

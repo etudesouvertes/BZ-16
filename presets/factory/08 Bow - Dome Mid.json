@@ -22,7 +22,8 @@
     "lforate": 1.0,
     "lfodepth": 0.0,
     "tensionbend": 0.0,
-    "releasemute": 0.0
+    "releasemute": 0.0,
+    "air": 0.0
   },
   "custom": [
     0.0,

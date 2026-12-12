@@ -215,10 +215,10 @@ Bends the plate on each note, separately for each note. This is added to the ben
   - It works only with a mallet on the Drumhead (otherwise it is greyed out). With the bow or feedback the vibration keeps going, so the pitch would stay off.
 - **Air:** a drumhead is so light that it carries the air around it along, and it also loses energy by sending sound out. Air approximates this.
   - The weight of the air lowers each mode a little (by a different amount per mode, so the overtones shift) and shortens the ring. At 1 the head is about as light as a thin plastic head.
-  - Ring length (C4, mallet, time to fall 40 dB): about 2.8 s with Air Off, 0.25 to 0.9 s at 0.5, 0.15 to 0.6 s at 1 (shorter at lower Shape).
-  - With a mallet the lowest mode stays tuned to the key. But that mode is also the one the air affects most: from Shape 0.5 upward it dies almost at once, and after that you mainly hear the second mode (about 1.7 to 1.9 times the key, 9 to 11 semitones up). That is also the mode heard as the pitch of a real timpani.
+  - Ring length (C4, mallet, time to fall 40 dB): about 2.8 s with Air Off, 1.1 to 1.8 s at 0.5, 0.8 to 1.6 s at 1 (shorter at lower Shape).
+  - With a mallet the lowest mode stays tuned to the key. The energy lost by sending sound out is set to 1/10 of the computed value. At the full value this mode died almost at once and you mainly heard the second mode (9 to 11 semitones up), so the pitch did not match the key.
   - With the bow or feedback the driven mode is tuned to the key (it gets no air damping, which would make it hard to sustain). The other modes ring shorter.
-  - Limits of the approximation: the head is treated as set in a large wall, radiating from both sides (no shell). The way modes affect each other through the air is left out.
+  - Limits of the approximation: the head is treated as set in a large wall, radiating from both sides (no shell). The 1/10 above was chosen by ear and has no physical basis. The way modes affect each other through the air is left out.
   - It works only on the Drumhead (otherwise it is greyed out).
 - **Release mute:** works on every surface and exciter. Mallet notes can ring only while the key is held.
 

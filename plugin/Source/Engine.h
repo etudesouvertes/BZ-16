@@ -1097,6 +1097,9 @@ private:
     }
 
     // 空気の影響を入れるか (Drumhead のボイスで、Air > 0、その形の値がある)
+    // 放射の減衰にかける倍率。バッフルの近似のままでは、いちばん低いモード (マレットの音程の基準) が
+    // Shape 0.5 以上で 0.1 秒以内に消えた。0.1 なら全条件でこのモードが鍵盤の音程として残る (edgecheck air)
+    static constexpr float kAirDamp = 0.1f;
     bool airOn(const Voice& v) const
     {
         if (params.air <= 0.f) return false;
@@ -1163,7 +1166,7 @@ private:
                 const float s1 = u * c.airS[o0 + m] + t * c.airS[o1 + m];
                 const float g = 1.f + A * mu;
                 f /= std::sqrt(g);
-                airSig = A * s1 / g * float(v.ratio) * v.bendMul;
+                airSig = A * s1 / g * float(v.ratio) * v.bendMul * kAirDamp;
                 if (m == v.target) airTargetF = 1.f / std::sqrt(g);
                 if (!mallet && m == v.target) airSig = 0.f;  // 弓・フィードバックで鳴らすモードには足さない (持続しにくくなるため)
             }
