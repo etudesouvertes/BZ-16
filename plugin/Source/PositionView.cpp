@@ -110,8 +110,8 @@ void PositionView::applyLanguage()
                             "Auto: the default pickups (different for mallet and bow). Manual: the L and R points"));
     pickupLabel.setText(tr("収音点", "Pickup"), juce::dontSendNotification);
     if (rodMode)
-        hint.setText(tr("Bar・Rod では打点（S）・弓（B）・収音点（L・R）の位置は決まっていて、動かせません。収音点は両端、弓はふつう端の近くです（Triangle の Mid・High は長さの 1/5）。",
-                        "With Bar and Rod the strike (S), bow (B) and pickup (L, R) points are fixed and cannot be moved. The pickups are at both ends; the bow is usually near one end (Triangle Mid and High: 1/5 of the length)."),
+        hint.setText(tr("Bar・Rod では打点（S）・弓（B）・収音点（L・R）の位置は決まっていて、動かせません。収音点はふつう両端（Wire の L は長さの 0.175）、弓はふつう端の近くです（Triangle の Mid・High は長さの 1/5）。",
+                        "With Bar and Rod the strike (S), bow (B) and pickup (L, R) points are fixed and cannot be moved. The pickups are usually at both ends (Wire L: 0.175 of the length); the bow is usually near one end (Triangle Mid and High: 1/5 of the length)."),
                      juce::dontSendNotification);
     else
     hint.setText(tr("板の上の S（打点）・B（弓・フィードバック）・L と R（収音点）をドラッグします。ダブルクリックで初期位置に戻ります。"

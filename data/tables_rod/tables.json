@@ -12,7 +12,7 @@
   "wire"
  ],
  "flat_f0": 261.63,
- "note": "rows along the rod (x: rod length mapped to -0.12..0.12 m, y unused). See python/rod/export_rod_tables.py",
+ "note": "rows along the rod (x: rod length mapped to -0.12..0.12 m; y row 0 = strike/bow direction, 1 = pickup L, 2 = pickup R). See python/rod/export_rod_tables.py",
  "direction": {
   "bar": [
    0,
@@ -30,6 +30,6 @@
   "y0": 0.0,
   "dx": 0.002,
   "nx": 121,
-  "ny": 1
+  "ny": 3
  }
 }

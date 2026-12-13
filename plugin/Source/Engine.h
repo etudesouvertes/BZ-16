@@ -47,7 +47,7 @@ inline const char* rodKey(int a)
 // Helix はいちばん低いモードが弓の位置で鳴らない (近傍 0) ので Low は 1 番。Triangle の Mid (2 番) は近傍 4 で弱い
 constexpr int kBowModesRod[kNumAxes][3] = {{0, 1, 2}, {0, 2, 5}, {0, 1, 4}, {0, 3, 5}, {1, 10, 14}, {0, 4, 6}};
 // 棒の上の位置 (表の仮の座標 x: 棒の長さを −0.12〜0.12 m に写したもの、y は使わない)。位置は固定 (2026-12-14 ユーザー決定)。
-// 棒の端はどの曲げのモードも腹なので、弓は端の近く、収音点は両端 (左は終わりの端、右は始まりの端)。
+// 棒の端はどの曲げのモードも腹なので、弓は端の近く、収音点は両端 (左は終わりの端、右は始まりの端。Wire の左だけ 0.175)。
 // 収音点を端から離すと弓で鳴らすモードの節にかかり、形によって音量が 20dB 以上変わった (edgecheck rodgain)。
 // 三角形は端の近く (0.03) では High (モード 5) が鳴りにくいので、Bow mode ごとの点 (Low 0.01、Mid・High 0.20。bowmap で近傍 9・9・9)
 constexpr double rodX(double s) { return -0.12 + 0.24 * s; }  // s: 棒の長さに対する割合 → 表の仮の座標
@@ -56,6 +56,10 @@ struct RodPositions {
     static constexpr double barStrike = x(0.42), barBow = x(0.01), barPickL = x(0.995), barPickR = x(0.005);
     static constexpr double rodStrike = x(0.15), rodBow = x(0.03), rodPickL = x(0.995), rodPickR = x(0.005);
     static constexpr double triBow[3] = {x(0.01), x(0.20), x(0.20)};
+    // 収音点の向き: 表の y が行 (0 = 打点・弓の向き、1 = 収音点 L の向き、2 = 収音点 R の向き。間隔は表の dx = 0.002)。
+    // 向きは export_rod_tables.py が形ごとに選ぶ (Helix・Wire は行 0 の向きでは拾いの弱いモードが残った)。
+    // Wire の L は端では弱いモードが残るので長さの 0.175 (export_rod_tables.py の PICKUPS と同じ値)
+    static constexpr double pickRowL = 0.002, pickRowR = 0.004, wirePickL = x(0.175);
 };
 
 enum class Exciter { Mallet = 0, Bow, Feedback };
@@ -159,19 +163,19 @@ public:
     // 棒の音量合わせ [軸 (bar, straight, fork, triangle, helix, wire)][励振][鳴らすモード]。kGain の棒の行 (自由端と同じ値) にかける。
     // edgecheck rodgain (C4・強さ 0.6、Bar は Shape 0.5、マレットは Classic) で左の RMS を平板の自由端に、右を左にそろえた値
     static constexpr float kRodTrim[kNumAxes][3][3] = {
-        {{0.661f, 0.661f, 0.661f}, {1.023f, 1.841f, 1.148f}, {1.365f, 2.113f, 2.455f}},
-        {{0.343f, 0.343f, 0.343f}, {0.842f, 1.396f, 0.767f}, {1.445f, 2.238f, 1.035f}},
+        {{0.661f, 0.661f, 0.661f}, {1.023f, 1.841f, 1.148f}, {1.365f, 2.113f, 2.483f}},
+        {{0.343f, 0.343f, 0.343f}, {0.842f, 1.396f, 0.767f}, {1.412f, 2.264f, 1.047f}},
         {{0.389f, 0.389f, 0.389f}, {0.891f, 1.396f, 0.776f}, {0.822f, 0.708f, 0.955f}},
-        {{0.254f, 0.254f, 0.254f}, {0.785f, 1.660f, 0.631f}, {0.364f, 1.303f, 0.902f}},
-        {{0.180f, 0.180f, 0.180f}, {0.543f, 1.758f, 4.266f}, {0.484f, 0.646f, 5.309f}},
-        {{1.397f, 1.397f, 1.397f}, {13.032f, 2.951f, 3.055f}, {15.488f, 1.718f, 3.162f}}};
+        {{0.248f, 0.248f, 0.248f}, {0.684f, 1.072f, 0.550f}, {0.267f, 1.135f, 0.708f}},
+        {{0.313f, 0.313f, 0.313f}, {0.933f, 1.334f, 0.902f}, {0.851f, 0.484f, 1.122f}},
+        {{0.871f, 0.871f, 0.871f}, {1.738f, 1.698f, 1.072f}, {1.928f, 0.977f, 1.096f}}};
     static constexpr float kRodRight[kNumAxes][3][3] = {
         {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
         {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
         {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
-        {{1.036f, 1.036f, 1.036f}, {0.988f, 1.000f, 1.000f}, {0.989f, 1.000f, 1.000f}},
-        {{1.718f, 1.718f, 1.718f}, {1.799f, 0.708f, 0.138f}, {1.820f, 0.708f, 0.138f}},
-        {{0.309f, 0.309f, 0.309f}, {0.067f, 0.302f, 0.197f}, {0.064f, 0.302f, 0.197f}}};
+        {{1.001f, 1.001f, 1.001f}, {0.999f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
+        {{1.109f, 1.109f, 1.109f}, {0.912f, 0.989f, 1.023f}, {0.912f, 0.977f, 1.023f}},
+        {{0.495f, 0.495f, 0.495f}, {0.508f, 0.525f, 0.568f}, {0.508f, 0.525f, 0.568f}}};
     template <class V> static void applyRodTrim(V& v, int exciter, int mode)
     {
         if (v.edge != kRodEdge) return;
@@ -438,9 +442,10 @@ public:
         const bool bar = axis == 0;
         for (int i = 0; i < 3; ++i) { s.bowX[i] = bar ? P::barBow : axis == 3 ? P::triBow[i] : P::rodBow; s.bowY[i] = 0; }
         s.strikeX = bar ? P::barStrike : P::rodStrike; s.strikeY = 0;
-        s.pickupX = s.bowPickupX = bar ? P::barPickL : P::rodPickL;
+        s.pickupX = s.bowPickupX = bar ? P::barPickL : axis == 5 ? P::wirePickL : P::rodPickL;
         s.pickupRX = s.bowPickupRX = bar ? P::barPickR : P::rodPickR;
-        s.pickupY = s.bowPickupY = s.pickupRY = s.bowPickupRY = 0;
+        s.pickupY = s.bowPickupY = P::pickRowL;
+        s.pickupRY = s.bowPickupRY = P::pickRowR;
         return s;
     }
 

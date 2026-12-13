@@ -300,7 +300,7 @@ The plate shows the current shape seen from above, coloured by height (blue is l
 When Surface is Bar or Rod, the page draws the bar or rod instead of the plate (Figure 5). Bar is seen from the side (thickness exaggerated three times), and its undercut follows Shape. Rod is seen from above at an angle.
 
 - The strike, bow and pickup points are fixed and cannot be moved (dragging, the knobs and Pickup have no effect).
-- The pickups L and R are at the two ends of the rod. The bow (B) is near one end, except that Triangle Mid and High bow at 1/5 of the length (High barely bows near the end).
+- The pickups L and R are at the two ends of the rod (except Wire L, at 0.175 of the length). Each pickup senses the vibration in a direction chosen per shape so that every mode is picked up well. The bow (B) is near one end, except that Triangle Mid and High bow at 1/5 of the length (High barely bows near the end).
 
 ![Figure 5 Position page (Surface Rod, Rod shape Triangle)](images/en/rod.png)
 
