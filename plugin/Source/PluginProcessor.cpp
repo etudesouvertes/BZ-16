@@ -228,7 +228,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
         pos("pickupry", "Pickup R Y", P::pickupRY);
     }
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"volume", 1}, "Volume",
-                                                NormalisableRange<float>(-36.f, 6.f), -6.f, db));
+                                                NormalisableRange<float>(-36.f, 12.f), -6.f, db));
 
     // エフェクト (Effects ページ、AD-6 と同じ形に Flanger を加えた)。fxenable は全体のスイッチで、プリセットには保存しない
     {

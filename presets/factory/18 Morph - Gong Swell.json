@@ -12,7 +12,7 @@
     "mallet": "Classic",
     "hardness": 0.55,
     "decay": 3.0,
-    "volume": 0.0,
+    "volume": 0.5,
     "material": "Aluminium",
     "width": 0.7,
     "edge": "Free",

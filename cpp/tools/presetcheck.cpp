@@ -5,6 +5,9 @@
 // 使い方: presetcheck <data ディレクトリ> <出力ディレクトリ> <preset.json>...
 // エフェクト: プリセットの設定 (chorus・flanger・delay・reverb が "On") でかける。確認用に環境変数 BZ_FX=chorus,flanger,delay,reverb で
 // 既定の値のまま On にでき、BZ_FXP='"flangerfeedback": -90, "delaypingpong": "On"' のように値を上書きできる (テンポは 120)
+// 音量合わせ: 環境変数 BZ_LOUD=1 で、どのプリセットも同じ試し弾き (C3・C4・C5 を強さ 0.7 で 2 秒ずつ、最後に強さ 1.0 の C4-E4-G4)
+// にし、音ごとの最大の瞬時ラウドネス (BS.1770 の K 特性、400 ms) と、その平均 (LUFS)、和音のピークを表示する。
+// エフェクトはかけず、Morph は Shape を 0.5 に止める
 #include "../../plugin/Source/CustomShape.h"
 #include "../../plugin/Source/Effects.h"
 
@@ -121,6 +124,7 @@ int main(int argc, char** argv)
         const std::string name = path.stem().string();
         // "Morph" で始まり、変形量の自動化を使わないものは Shape を手で動かす代わりに 0→1→0 に動かす
         bool morph = name.find("Morph") != std::string::npos;
+        const bool loud = std::getenv("BZ_LOUD") != nullptr;
 
         Engine::Params p;
         p.surface = indexOf(surfaces, str(s, "surface"));
@@ -199,7 +203,7 @@ int main(int argc, char** argv)
         fx::Chain chain;
         chain.prepare(SR);
         chain.set(fp);
-        const bool useFx = !chain.idle();
+        const bool useFx = !loud && !chain.idle();
 
         std::string warn;
         double secs = 0;
@@ -247,6 +251,13 @@ int main(int argc, char** argv)
         } else {
             notes = {{0.1, 2.5, 48, 0.6f}, {3.1, 2.5, 60, 0.6f}, {6.1, 2.5, 72, 0.6f}};
             dur = 9.5;
+        }
+        if (loud) {
+            if (morph) { const float mid = 0.5f; shape = [mid](double) { return double(mid); }; }
+            morph = false;
+            notes = {{0.1, 2.0, 48, 0.7f}, {2.6, 2.0, 60, 0.7f}, {5.1, 2.0, 72, 0.7f},
+                     {7.6, 2.0, 60, 1.0f}, {7.6, 2.0, 64, 1.0f}, {7.6, 2.0, 67, 1.0f}};
+            dur = 10.1;
         }
 
         eng.prepare(SR);
@@ -306,6 +317,41 @@ int main(int argc, char** argv)
                 std::snprintf(buf, sizeof buf, " %.1f", 10 * std::log10(e / (b1 - b0) + 1e-20));
                 rms += buf;
             }
+        }
+        if (loud) {
+            // K 特性 (48 kHz の係数、BS.1770-4)
+            auto kw = [](const std::vector<float>& x) {
+                std::vector<double> y(x.size());
+                double a1 = 0, a2 = 0, b1 = 0, b2 = 0, c1 = 0, c2 = 0, d1 = 0, d2 = 0;
+                for (size_t i = 0; i < x.size(); ++i) {
+                    const double in = x[i];
+                    const double s = 1.53512485958697 * in - 2.69169618940638 * a1 + 1.19839281085285 * a2 + 1.69065929318241 * b1 - 0.73248077421585 * b2;
+                    a2 = a1; a1 = in; b2 = b1; b1 = s;
+                    const double h = s - 2 * c1 + c2 + 1.99004745483398 * d1 - 0.99007225036621 * d2;
+                    c2 = c1; c1 = s; d2 = d1; d1 = h;
+                    y[i] = h;
+                }
+                return y;
+            };
+            const auto kl = kw(out), kr = kw(outR);
+            const int win = SR * 4 / 10, hop = SR / 10;
+            auto maxMom = [&](double t0, double t1) {
+                double best = -1e9;
+                for (int b = int(t0 * SR); b + win <= int(t1 * SR); b += hop) {
+                    double e = 0;
+                    for (int i = b; i < b + win; ++i) e += kl[size_t(i)] * kl[size_t(i)] + kr[size_t(i)] * kr[size_t(i)];
+                    best = std::max(best, -0.691 + 10 * std::log10(e / win + 1e-30));
+                }
+                return best;
+            };
+            const double l3 = maxMom(0.1, 2.6), l4 = maxMom(2.6, 5.1), l5 = maxMom(5.1, 7.6);
+            const double avg = 10 * std::log10((std::pow(10, l3 / 10) + std::pow(10, l4 / 10) + std::pow(10, l5 / 10)) / 3);
+            float cpk = 0;
+            for (size_t i = size_t(7.6 * SR); i < out.size(); ++i) cpk = std::max(cpk, std::max(std::abs(out[i]), std::abs(outR[i])));
+            std::printf("%-34s LUFS %6.1f  (C3 %6.1f C4 %6.1f C5 %6.1f)  chord peak %6.1f dBFS  volume %+.1f%s\n", name.c_str(), avg, l3, l4, l5,
+                        20 * std::log10(std::max(cpk, 1e-9f)), num(s, "volume"), nan ? "  NaN!" : "");
+            if (nan) ++bad;
+            continue;
         }
         std::printf("%-34s peak %6.1f dBFS  RMS%s%s%s%s%s\n", name.c_str(), 20 * std::log10(std::max(peak, 1e-9f)), rms.c_str(), lr,
                     nan ? "  NaN!" : "", warn.c_str(), useFx ? "  fx" : "");

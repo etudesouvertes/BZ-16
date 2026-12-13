@@ -126,7 +126,7 @@ Settings that have no effect with the current choices are greyed out and cannot 
 | Speed | Bow speed (×0.7 to ×1.4) |
 | Decay | Length of the ring (×0.25 to ×4) |
 | Width | Stereo width. 0 gives the same sound in both channels; 1 uses the left and right pickups as they are |
-| Volume | Overall volume (−36 to +6 dB) |
+| Volume | Overall volume (−36 to +12 dB). The factory presets are matched in loudness (about −30 LUFS) |
 
 **Mallets**
 
