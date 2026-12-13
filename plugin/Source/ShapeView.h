@@ -54,7 +54,7 @@ private:
     std::vector<juce::Point<double>> poly;  // 輪郭 (m、正規化済み)
     double bx0 = 0, by0 = 0, bx1 = 1, by1 = 1;  // 輪郭の外接矩形 (高さのベジェ曲面の範囲)
     juce::Rectangle<float> area;            // 図を描く範囲
-    juce::Rectangle<int> titleArea, statusArea;
+    juce::Rectangle<int> titleArea, statusArea, editBox;  // editBox: 板の図の背景
     juce::Image picture;                    // 高さで色分けした図 (外接矩形の範囲)
     int drag = -1;
     double dragStart = 0;
@@ -67,9 +67,10 @@ private:
     juce::ComboBox heightPreset, outlinePreset;  // 形の初期値 (選ぶとその形になり、計算する)
     void syncPresetBoxes();                      // 今の形がどれかの初期値と同じなら、その名前を出す
     juce::Label hint;
+    juce::Label desc;  // 右の説明 (描いた形とは何か)
     juce::Label surfaceNote;  // Surface が Custom 以外のとき、ここで描く形は Custom で鳴ることを知らせる
     void updateSurfaceNote();
-    Shape3DView view3d;  // 右の立体の図 (見るだけ)
+    Shape3DView view3d;  // 左の立体の図 (見るだけ)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ShapeView)
 };

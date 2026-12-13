@@ -102,7 +102,11 @@ ShapeView::ShapeView(BZ16Processor& p) : proc(p)
         selectCustomSurface(true);
         setShape(h, outlinePatterns()[size_t(i)].o, true);
     };
-    hint.setFont(juce::FontOptions(11.f));
+    desc.setFont(juce::FontOptions(13.f));
+    desc.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.6f));
+    desc.setJustificationType(juce::Justification::topLeft);
+    addAndMakeVisible(desc);
+    hint.setFont(juce::FontOptions(12.f));
     hint.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.5f));
     hint.setJustificationType(juce::Justification::topLeft);
     surfaceNote.setFont(juce::FontOptions(12.f));
@@ -127,6 +131,13 @@ ShapeView::~ShapeView() { stopTimer(); }
 void ShapeView::applyLanguage()
 {
     for (auto* b : {&heightPreset, &outlinePreset}) b->setTextWhenNothingSelected(Lang::tr("形の初期値...", "Preset..."));
+    desc.setText(Lang::tr("Surface の Custom で鳴る、描いた板の形です。Height で 4×4 の点の高さを、Outline で輪郭（8 点）を描きます。"
+                          "Morph は平らな板から描いた形への曲げの量です。描き終えると形を計算し（数秒）、終わるまでは前の形で鳴ります。"
+                          "Surface が Drumhead のときは、描いた輪郭の膜で鳴ります。",
+                          "The plate shape played by the Custom surface. Height draws the heights of the 4x4 points; Outline draws the outline (8 points). "
+                          "Morph bends a flat plate into the drawn shape. When you finish drawing, the shape is calculated (a few seconds); until then the previous shape plays. "
+                          "With Surface Drumhead, it plays a membrane with the drawn outline."),
+                 juce::dontSendNotification);
     setMode(mode);
 }
 
@@ -139,8 +150,8 @@ void ShapeView::setMode(Mode m)
     heightPreset.setVisible(m == Mode::Height);
     outlinePreset.setVisible(m == Mode::Outline);
     hint.setText(m == Mode::Height
-                     ? Lang::tr("点を上下にドラッグ（Shift で細かく）、ダブルクリックで 0。高さは相対的で、高低差はいつも 15 mm です。図は点が正方形に並ぶよう縦横を伸ばしています（本当の縦横比は右の立体の図）。",
-                                "Drag a point up/down (Shift: fine), double-click: 0. Heights are relative: the total rise is always 15 mm. The picture is stretched so the points form a square; the 3D view shows the true proportions.")
+                     ? Lang::tr("点を上下にドラッグ（Shift で細かく）、ダブルクリックで 0。高さは相対的で、高低差はいつも 15 mm です。図は点が正方形に並ぶよう縦横を伸ばしています（本当の縦横比は左の立体の図）。",
+                                "Drag a point up/down (Shift: fine), double-click: 0. Heights are relative: the total rise is always 15 mm. The picture is stretched so the points form a square; the 3D view on the left shows the true proportions.")
                      : Lang::tr("点をドラッグして輪郭を変えます。板の面積はいつも同じ（0.06 m²）で、弓で鳴らすモードは輪郭ごとに選びます。",
                                 "Drag a point to change the outline. The plate area is always the same (0.06 m2); bow modes are chosen per outline."),
                  juce::dontSendNotification);
@@ -276,9 +287,11 @@ bool ShapeView::built() const { return status.ready && status.heights == h && st
 
 void ShapeView::paint(juce::Graphics& g)
 {
-    g.setColour(juce::Colours::white.withAlpha(0.85f));
-    g.setFont(juce::FontOptions(14.f, juce::Font::bold));
-    g.drawText(Lang::tr("描いた形（Custom）", "Custom shape"), titleArea, juce::Justification::centredLeft);
+    g.setColour(juce::Colour(0xff1b1e23));
+    g.fillRoundedRectangle(editBox.toFloat(), 6.f);
+    g.setColour(juce::Colours::white.withAlpha(0.9f));
+    g.setFont(juce::FontOptions(17.f, juce::Font::bold));
+    g.drawText(Lang::tr("Custom  -  描いた形", "Custom  -  drawn shape"), titleArea, juce::Justification::centredLeft);
 
     const auto tl = toScreen(bx0, by1), br = toScreen(bx1, by0);
     const juce::Rectangle<float> plate(tl, br);
@@ -375,32 +388,33 @@ void ShapeView::paint(juce::Graphics& g)
 
 void ShapeView::resized()
 {
-    // 左に板の図 (高さいっぱいの正方形)、右に切り替え・初期値・状態・説明
+    // Bar・Rod のページ (RodView) と同じ並び: 左に立体の図、真ん中に編集 (切り替え・初期値・板の図・計算の状態)、右に説明
     auto r = getLocalBounds();
-    auto left = r.removeFromLeft(juce::jmin(r.getHeight() + 40, r.getWidth() / 2));
-    area = left.toFloat().reduced(kPointR + 2, kPointR + 14);
-    r.removeFromLeft(24);
-    // 真ん中の列 (幅 340) の右に立体の図
-    {
-        auto right = r;
-        right.removeFromLeft(340 + 16);
-        view3d.setBounds(right);
-        r = r.removeFromLeft(340);
-    }
-    auto top = r.removeFromTop(26);
-    titleArea = top.removeFromLeft(130);
+    view3d.setBounds(r.removeFromLeft(juce::jmin(340, r.getWidth() / 3)).reduced(4));
+    r.removeFromLeft(16);
+    auto mid = r.removeFromLeft(juce::jmin(400, r.getWidth() / 2)).reduced(0, 6);
+    r.removeFromLeft(20);
+    auto info = r.reduced(0, 6);
+
+    auto top = mid.removeFromTop(26);
     heightTab.setBounds(top.removeFromLeft(72).reduced(0, 1));
     top.removeFromLeft(4);
     outlineTab.setBounds(top.removeFromLeft(72).reduced(0, 1));
-    r.removeFromTop(10);
-    auto buttons = r.removeFromTop(26).removeFromLeft(260);
-    heightPreset.setBounds(buttons);
-    outlinePreset.setBounds(buttons);
-    r.removeFromTop(8);
-    surfaceNote.setBounds(r.removeFromTop(34));
-    statusArea = r.removeFromTop(40);
-    r.removeFromTop(8);
-    hint.setBounds(r.removeFromTop(80));
+    const auto presets = top.removeFromRight(juce::jmin(210, top.getWidth() - 8));
+    heightPreset.setBounds(presets);
+    outlinePreset.setBounds(presets);
+    mid.removeFromTop(6);
+    statusArea = mid.removeFromBottom(38);
+    mid.removeFromBottom(4);
+    editBox = mid;
+    area = mid.toFloat().reduced(kPointR + 6, kPointR + 14);
+
+    titleArea = info.removeFromTop(26);
+    desc.setBounds(info.removeFromTop(92));
+    info.removeFromTop(4);
+    hint.setBounds(info.removeFromTop(64));
+    info.removeFromTop(4);
+    surfaceNote.setBounds(info.removeFromTop(50));
     rebuildGeometry(false);
 }
 

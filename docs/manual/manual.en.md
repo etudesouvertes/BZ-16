@@ -180,7 +180,7 @@ If a bowed or fed-back note did not sustain the selected mode, an orange message
 
 ![Figure 3 Custom page](images/en/shape.png)
 
-Here you draw the shape played by the **Custom** surface. On the left is the picture you edit, in the middle the controls and calculation status, and on the right a 3D view. When you change the shape, Surface switches to Custom automatically. While Surface is Drumhead, moving the outline keeps Drumhead (it plays a membrane with the drawn outline); moving a height point switches to Custom. While Surface is not Custom, an orange line below "Preset..." names the selected surface (the pictures on this page still show the drawn shape).
+Here you draw the shape played by the **Custom** surface. As with Bar and Rod, the 3D view is on the left, the editing in the middle (Height / Outline switch, presets, the plate picture and the calculation status), and the description on the right. When you change the shape, Surface switches to Custom automatically. While Surface is Drumhead, moving the outline keeps Drumhead (it plays a membrane with the drawn outline); moving a height point switches to Custom. While Surface is not Custom, an orange line below the description on the right names the selected surface (the pictures on this page still show the drawn shape).
 
 When Surface is Bar or Rod, the page shows the bar or rod instead of the drawing tools.
 
@@ -218,7 +218,7 @@ When Surface is Rod, a bend and twist editor appears in the middle. Draw the **b
 
 - Drag one of the 4 × 4 control points up or down to change the height. Hold Shift to move it finely. Double-click to set it to 0.
 - Heights are relative. However you draw, the difference between the highest and lowest points is always 15 mm.
-- The control points span the rectangle around the outline. The Height picture is stretched so the points form a square, so a long, narrow outline looks wider. The Outline picture and the 3D view on the right show the true proportions.
+- The control points span the rectangle around the outline. The Height picture is stretched so the points form a square, so a long, narrow outline looks wider. The Outline picture and the 3D view on the left show the true proportions.
 - "Preset..." copies the Flat, Dome, Saddle, Gutter or Free shape.
 
 ### Outline
@@ -240,7 +240,7 @@ The calculation starts shortly after you release the mouse. It takes from a few 
 
 ### 3D view
 
-The view on the right shows the drawn shape in 3D. It is for viewing only.
+The view on the left shows the drawn shape in 3D. It is for viewing only.
 
 - Drag to rotate freely. Use the wheel to zoom, and double-click to return to the starting view.
 - The height is exaggerated 5 times ("Height x5" at the top right). The lower left shows the directions of the X, Y and Z axes.
