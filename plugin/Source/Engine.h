@@ -553,7 +553,7 @@ public:
             else if (v->edge == int(Edge::Clamped))
                 v->ratio = kC4 * std::pow(2.0, (note - 60) / 12.0) / lowestFreq(axisOf(*v), restK(), v);
             v->note = note;  // 胴の共鳴の高さに使う
-            for (auto& b : v->shellBp) b = {};
+            v->shellBp = {};
             v->fbKettleK = -1;
             v->snareAmt = params.snare > 0.f && drumVoice(*v) && !axisOf(*v).snare[0].empty() ? params.snare : 0.f;
             updateShape(*v);
@@ -732,6 +732,39 @@ private:
         }
     };
 
+    // 胴の共鳴体 3 つ (Biquad と同じ式)。入力が共通なので x の履歴は 1 組、y は 3 つを SSE で同時に (2026-12-13)
+    struct ShellRes {
+        alignas(16) float b0[4] {}, a1[4] {}, a2[4] {}, a0inv[4] {}, y1[4] {}, y2[4] {};
+        float x1 = 0, x2 = 0;
+        void set(int j, double fc, double Q, double sr)
+        {
+            Biquad t;
+            t.set(fc, Q, sr);
+            b0[j] = t.b0; a1[j] = t.a1; a2[j] = t.a2; a0inv[j] = t.a0inv;
+        }
+        // 3 つの出力を y に入れる (4 つ目は 0)
+        void process(float x, float* y)
+        {
+#if defined(__AVX2__)
+            const __m128 b = _mm_load_ps(b0);
+            const __m128 p1 = _mm_load_ps(y1), p2 = _mm_load_ps(y2);
+            __m128 r = _mm_sub_ps(_mm_mul_ps(b, _mm_set1_ps(x)), _mm_mul_ps(b, _mm_set1_ps(x2)));
+            r = _mm_sub_ps(r, _mm_mul_ps(_mm_load_ps(a1), p1));
+            r = _mm_sub_ps(r, _mm_mul_ps(_mm_load_ps(a2), p2));
+            r = _mm_mul_ps(r, _mm_load_ps(a0inv));
+            _mm_store_ps(y2, p1);
+            _mm_store_ps(y1, r);
+            _mm_storeu_ps(y, r);
+#else
+            for (int j = 0; j < 3; ++j) {
+                y[j] = (b0[j] * x - b0[j] * x2 - a1[j] * y1[j] - a2[j] * y2[j]) * a0inv[j];
+                y2[j] = y1[j]; y1[j] = y[j];
+            }
+#endif
+            x2 = x1; x1 = x;
+        }
+    };
+
     struct Voice {
         ModalVoice<float> mv;
         bool active = false;
@@ -767,8 +800,8 @@ private:
         bool shellOn = false;
         float snareAmt = 0;                    // 響き線 (打鍵で決まる。0 なら使わない)
         float fbKettleK = -1, fbKettleF = 0;   // フィードバックのバンドパスの中心 (胴の空気で結ばれた後) を求めた変形量と周波数
-        float shellQ[kMaxModes] {};
-        Biquad shellBp[3];
+        alignas(32) float shellQ[kMaxModes] {};  // nm より先は使わない (v が 0 なので AVX2 の和で読んでも 0)
+        ShellRes shellBp;
     };
     // ---- 打点・弓・収音点の位置 ----
     struct PosKey {
@@ -1041,10 +1074,16 @@ private:
     // 胴の鳴り: 膜が押しのける体積の速さを共鳴体に通す (胴から膜へは戻さない)
     float tickShell(Voice& v)
     {
+#if defined(__AVX2__)
+        const float u = v.mv.dot8(v.shellQ, v.mv.v);  // 8 モードずつ (2026-12-13)
+#else
         float u = 0;
         for (int m = 0; m < nm; ++m) u += v.shellQ[m] * v.mv.v[m];
+#endif
+        float y[4];
+        v.shellBp.process(u, y);
         float o = 0;
-        for (int i = 0; i < 3; ++i) o += kShellWeight[i] * v.shellBp[i].process(u);
+        for (int i = 0; i < 3; ++i) o += kShellWeight[i] * y[i];
         // 弓・フィードバックは 1 つのモードの持続音なので、胴を通しても新しい音は加わらず大きくなるだけ (Shell 1 で +5〜6dB)。1/4 にする
         o *= params.shell * kShellGain * (v.exciter == int(Exciter::Mallet) ? 1.f : 0.25f);
         v.level = std::max(v.level, std::abs(o));
@@ -1377,9 +1416,9 @@ private:
         if (shell) {
             for (int m = 0; m < nm; ++m) v.shellQ[m] = w[m] > 0 ? u * c.kettleP[o0 + m] + t * c.kettleP[o1 + m] : 0.f;
             const double key = kC4 * std::pow(2.0, (v.note - 60) / 12.0) * std::pow(2.0, double(params.shellTune) / 12.0);
-            for (int j = 0; j < 3; ++j) v.shellBp[j].set(key * kShellRatio[j], kShellQ[j], sr);
+            for (int j = 0; j < 3; ++j) v.shellBp.set(j, key * kShellRatio[j], kShellQ[j], sr);
         } else if (v.shellOn) {
-            for (auto& b : v.shellBp) b = {};
+            v.shellBp = {};
         }
         v.shellOn = shell;
         if (v.snareAmt > 0.f) {
