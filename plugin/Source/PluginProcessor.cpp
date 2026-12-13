@@ -229,6 +229,51 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
     }
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"volume", 1}, "Volume",
                                                 NormalisableRange<float>(-36.f, 6.f), -6.f, db));
+
+    // エフェクト (Effects ページ、AD-6 と同じ形に Flanger を加えた)。fxenable は全体のスイッチで、プリセットには保存しない
+    {
+        const bz16::fx::Params d;
+        auto unit = [&](const char* u, int decimals) {
+            return AudioParameterFloatAttributes().withStringFromValueFunction([u, decimals](float v, int) { return String(v, decimals) + " " + u; })
+                                                  .withValueFromStringFunction(parse);
+        };
+        auto sw = [&](const char* id, const char* name, bool def) {
+            l.add(std::make_unique<AudioParameterChoice>(ParameterID {id, 1}, name, StringArray {"Off", "On"}, def ? 1 : 0));
+        };
+        auto fl = [&](const char* id, const char* name, NormalisableRange<float> r, float def, AudioParameterFloatAttributes a) {
+            l.add(std::make_unique<AudioParameterFloat>(ParameterID {id, 1}, name, r, def, a));
+        };
+        sw("fxenable", "FX", true);
+        sw("chorus", "Chorus", false);
+        fl("chorusrate", "Chorus rate", {0.05f, 5.f, 0.f, 0.5f}, d.chorusRate, unit("Hz", 2));
+        fl("chorusdepth", "Chorus depth", {0.f, 100.f}, d.chorusDepth * 100, unit("%", 0));
+        fl("chorusmix", "Chorus mix", {0.f, 100.f}, d.chorusMix * 100, unit("%", 0));
+        sw("flanger", "Flanger", false);
+        fl("flangerrate", "Flanger rate", {0.02f, 5.f, 0.f, 0.4f}, d.flangerRate, unit("Hz", 2));
+        fl("flangerdepth", "Flanger depth", {0.f, 100.f}, d.flangerDepth * 100, unit("%", 0));
+        fl("flangermanual", "Flanger manual", {0.5f, 10.f, 0.f, 0.5f}, d.flangerManual, unit("ms", 2));
+        fl("flangerfeedback", "Flanger feedback", {-95.f, 95.f}, d.flangerFeedback * 100, unit("%", 0));
+        fl("flangermix", "Flanger mix", {0.f, 100.f}, d.flangerMix * 100, unit("%", 0));
+        sw("delay", "Delay", false);
+        fl("delaytime", "Delay time", {1.f, 2000.f, 0.f, 0.4f}, float(d.delaySeconds * 1000), unit("ms", 0));
+        {
+            StringArray names;
+            for (const char* n : bz16::fx::kDelaySyncNames) names.add(n);
+            l.add(std::make_unique<AudioParameterChoice>(ParameterID {"delaysync", 1}, "Delay sync", names, 0));
+        }
+        fl("delayfeedback", "Delay feedback", {0.f, 95.f}, d.delayFeedback * 100, unit("%", 0));
+        fl("delaytone", "Delay tone", {500.f, 20000.f, 0.f, 0.3f}, d.delayTone, unit("Hz", 0));
+        sw("delaypingpong", "Delay ping-pong", false);
+        fl("delaymix", "Delay mix", {0.f, 100.f}, d.delayMix * 100, unit("%", 0));
+        sw("reverb", "Reverb", false);
+        fl("reverbpredelay", "Reverb pre-delay", {0.f, 200.f}, d.reverbPreDelay * 1000, unit("ms", 0));
+        fl("reverbsize", "Reverb size", {0.f, 100.f}, d.reverbSize * 100, unit("%", 0));
+        fl("reverbdecay", "Reverb decay", {0.2f, 20.f, 0.f, 0.4f}, d.reverbDecay, unit("s", 2));
+        fl("reverbdamping", "Reverb damping", {1000.f, 20000.f, 0.f, 0.3f}, d.reverbDamping, unit("Hz", 0));
+        fl("reverblowcut", "Reverb low cut", {20.f, 1000.f, 0.f, 0.4f}, d.reverbLowCut, unit("Hz", 0));
+        fl("reverbwidth", "Reverb width", {0.f, 100.f}, d.reverbWidth * 100, unit("%", 0));
+        fl("reverbmix", "Reverb mix", {0.f, 100.f}, d.reverbMix * 100, unit("%", 0));
+    }
     return l;
 }
 
@@ -240,7 +285,45 @@ void BZ16Processor::prepareToPlay(double sampleRate, int samplesPerBlock)
     right.assign(size_t(samplesPerBlock), 0.f);
     volume.reset(sampleRate, 0.02);
     volume.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(apvts.getRawParameterValue("volume")->load()));
+    fxChain.prepare(sampleRate);
+    fxChain.set(fxParams());
 }
+
+bz16::fx::Params BZ16Processor::fxParams() const
+{
+    auto v = [&](const char* id) { return apvts.getRawParameterValue(id)->load(); };
+    auto on = [&](const char* id) { return v(id) > 0.5f; };
+    bz16::fx::Params p;
+    p.enabled = on("fxenable");
+    p.chorusOn = on("chorus");
+    p.chorusRate = v("chorusrate");
+    p.chorusDepth = v("chorusdepth") * 0.01f;
+    p.chorusMix = v("chorusmix") * 0.01f;
+    p.flangerOn = on("flanger");
+    p.flangerRate = v("flangerrate");
+    p.flangerDepth = v("flangerdepth") * 0.01f;
+    p.flangerManual = v("flangermanual");
+    p.flangerFeedback = v("flangerfeedback") * 0.01f;
+    p.flangerMix = v("flangermix") * 0.01f;
+    p.delayOn = on("delay");
+    const int sync = int(std::lround(v("delaysync")));
+    p.delaySeconds = sync > 0 ? bz16::fx::delaySyncBeats(sync) * 60.0 / hostBpm : v("delaytime") * 0.001;
+    p.delayFeedback = v("delayfeedback") * 0.01f;
+    p.delayTone = v("delaytone");
+    p.delayPingPong = on("delaypingpong");
+    p.delayMix = v("delaymix") * 0.01f;
+    p.reverbOn = on("reverb");
+    p.reverbPreDelay = v("reverbpredelay") * 0.001f;
+    p.reverbSize = v("reverbsize") * 0.01f;
+    p.reverbDecay = v("reverbdecay");
+    p.reverbDamping = v("reverbdamping");
+    p.reverbLowCut = v("reverblowcut");
+    p.reverbWidth = v("reverbwidth") * 0.01f;
+    p.reverbMix = v("reverbmix") * 0.01f;
+    return p;
+}
+
+double BZ16Processor::getTailLengthSeconds() const { return juce::jmin(40.0, 10.0 + bz16::fx::tailSeconds(fxParams())); }
 
 bool BZ16Processor::isBusesLayoutSupported(const BusesLayout& layouts) const
 {
@@ -298,6 +381,10 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     volume.setTargetValue(juce::Decibels::decibelsToGain(apvts.getRawParameterValue("volume")->load()));
 
     keyboardState.processNextMidiBuffer(midi, 0, n, true);  // 画面の鍵盤の操作を MIDI に混ぜる
+    // DAW のテンポ (ディレイの Sync)
+    if (auto* ph = getPlayHead())
+        if (const auto pos = ph->getPosition())
+            if (const auto bpm = pos->getBpm(); bpm.hasValue() && *bpm > 0.0) hostBpm = *bpm;
 
     int pos = 0;
     for (const auto meta : midi) {
@@ -328,6 +415,15 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
         mono[size_t(i)] = l * g;
         right[size_t(i)] = ((1 - w) * l + w * r) * g;
     }
+    // エフェクト (Volume の後)。全部 Off でフェードが終わっていれば通さない (今までと同じ音)
+    fxChain.set(fxParams());
+    if (!fxChain.idle())
+        for (size_t i = 0; i < size_t(n); ++i) {
+            float l = mono[i], r = right[i];
+            fxChain.process(l, r);
+            mono[i] = stereo ? l : 0.5f * (l + r);  // モノラル出力のときは左右を混ぜる
+            right[i] = r;
+        }
     buffer.copyFrom(0, 0, mono.data(), n);
     if (stereo) {
         buffer.copyFrom(1, 0, right.data(), n);
@@ -380,7 +476,7 @@ juce::String BZ16Processor::savePreset(const juce::File& f) const
     auto* params = new juce::DynamicObject();
     for (auto* p : getParameters()) {
         auto* rp = dynamic_cast<juce::RangedAudioParameter*>(p);
-        if (!rp) continue;
+        if (!rp || rp->getParameterID() == "fxenable") continue;  // FX の全体のスイッチは保存しない (AD-6 と同じ)
         // 選択は名前、数値はそのままの値で書く (人が読めて、選択肢が増えても崩れない)
         if (auto* c = dynamic_cast<juce::AudioParameterChoice*>(rp)) params->setProperty(rp->getParameterID(), c->getCurrentChoiceName());
         else params->setProperty(rp->getParameterID(), rp->convertFrom0to1(rp->getValue()));
@@ -406,12 +502,15 @@ juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce:
     const auto params = v.getProperty("params", {});
     for (auto* p : getParameters()) {
         auto* rp = dynamic_cast<juce::RangedAudioParameter*>(p);
-        if (!rp) continue;
+        if (!rp || rp->getParameterID() == "fxenable") continue;
         if (!params.hasProperty(rp->getParameterID())) {
             // ないものは今の値のまま。ただし後から足したマレットの種類・縁・位置は、ない古いファイルでは既定 (以前の音) にする
             static const juce::StringArray resetIfMissing {"mallet", "edge", "strikex", "strikey", "bowx", "bowy", "pickup",
                                                            "pickuplx", "pickuply", "pickuprx", "pickupry", "tensionbend", "releasemute", "air", "kettle", "shell", "shelltune", "snare"};
-            if (resetIfMissing.contains(rp->getParameterID())) {
+            // エフェクトがない古いファイルは、エフェクトを全部既定 (Off) にする
+            const bool fx = rp->getParameterID().startsWith("chorus") || rp->getParameterID().startsWith("flanger")
+                            || rp->getParameterID().startsWith("delay") || rp->getParameterID().startsWith("reverb");
+            if (fx || resetIfMissing.contains(rp->getParameterID())) {
                 rp->beginChangeGesture();
                 rp->setValueNotifyingHost(rp->getDefaultValue());
                 rp->endChangeGesture();

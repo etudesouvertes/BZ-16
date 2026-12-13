@@ -3,7 +3,10 @@
 // 名前が "Morph" で始まるものは、鳴らしたまま Shape を 0→1→0 に動かす。
 // NaN・ピーク・音ごとの RMS・鳴りにくいモードの警告を表示する。
 // 使い方: presetcheck <data ディレクトリ> <出力ディレクトリ> <preset.json>...
+// エフェクト: プリセットの設定 (chorus・flanger・delay・reverb が "On") でかける。確認用に環境変数 BZ_FX=chorus,flanger,delay,reverb で
+// 既定の値のまま On にでき、BZ_FXP='"flangerfeedback": -90, "delaypingpong": "On"' のように値を上書きできる (テンポは 120)
 #include "../../plugin/Source/CustomShape.h"
+#include "../../plugin/Source/Effects.h"
 
 #include <chrono>
 #include <cmath>
@@ -112,7 +115,9 @@ int main(int argc, char** argv)
     for (int a = 3; a < argc; ++a) {
         const fs::path path = fs::path(argv[a]);
         const auto raw = readAll(path.string());
-        const std::string s(raw.begin(), raw.end());
+        // BZ_FXP の値を先頭に置くと、同じ名前の値より先に見つかる
+        const char* fxp = std::getenv("BZ_FXP");
+        const std::string s = (fxp ? std::string("{") + fxp + ", " : std::string()) + std::string(raw.begin(), raw.end());
         const std::string name = path.stem().string();
         // "Morph" で始まり、変形量の自動化を使わないものは Shape を手で動かす代わりに 0→1→0 に動かす
         bool morph = name.find("Morph") != std::string::npos;
@@ -157,6 +162,44 @@ int main(int argc, char** argv)
         if (has(s, "shell")) p.shell = float(num(s, "shell"));
         if (has(s, "shelltune")) p.shellTune = float(num(s, "shelltune"));
         if (has(s, "snare")) p.snare = float(num(s, "snare"));
+        // エフェクト (プラグインの fxParams と同じ換算)
+        fx::Params fp;
+        {
+            const char* force = std::getenv("BZ_FX");
+            auto on = [&](const char* k) { return (has(s, k) && str(s, k) == "On") || (force && std::string(force).find(k) != std::string::npos); };
+            auto v = [&](const char* k, float def) { return has(s, k) ? float(num(s, k)) : def; };
+            fp.chorusOn = on("chorus");
+            fp.chorusRate = v("chorusrate", fp.chorusRate);
+            fp.chorusDepth = v("chorusdepth", fp.chorusDepth * 100) * 0.01f;
+            fp.chorusMix = v("chorusmix", fp.chorusMix * 100) * 0.01f;
+            fp.flangerOn = on("flanger");
+            fp.flangerRate = v("flangerrate", fp.flangerRate);
+            fp.flangerDepth = v("flangerdepth", fp.flangerDepth * 100) * 0.01f;
+            fp.flangerManual = v("flangermanual", fp.flangerManual);
+            fp.flangerFeedback = v("flangerfeedback", fp.flangerFeedback * 100) * 0.01f;
+            fp.flangerMix = v("flangermix", fp.flangerMix * 100) * 0.01f;
+            fp.delayOn = on("delay");
+            fp.delaySeconds = v("delaytime", float(fp.delaySeconds * 1000)) * 0.001;
+            if (has(s, "delaysync"))
+                for (int i = 1; i < fx::kNumDelaySync; ++i)
+                    if (str(s, "delaysync") == fx::kDelaySyncNames[i]) fp.delaySeconds = fx::delaySyncBeats(i) * 60.0 / 120.0;
+            fp.delayFeedback = v("delayfeedback", fp.delayFeedback * 100) * 0.01f;
+            fp.delayTone = v("delaytone", fp.delayTone);
+            fp.delayPingPong = has(s, "delaypingpong") && str(s, "delaypingpong") == "On";
+            fp.delayMix = v("delaymix", fp.delayMix * 100) * 0.01f;
+            fp.reverbOn = on("reverb");
+            fp.reverbPreDelay = v("reverbpredelay", fp.reverbPreDelay * 1000) * 0.001f;
+            fp.reverbSize = v("reverbsize", fp.reverbSize * 100) * 0.01f;
+            fp.reverbDecay = v("reverbdecay", fp.reverbDecay);
+            fp.reverbDamping = v("reverbdamping", fp.reverbDamping);
+            fp.reverbLowCut = v("reverblowcut", fp.reverbLowCut);
+            fp.reverbWidth = v("reverbwidth", fp.reverbWidth * 100) * 0.01f;
+            fp.reverbMix = v("reverbmix", fp.reverbMix * 100) * 0.01f;
+        }
+        fx::Chain chain;
+        chain.prepare(SR);
+        chain.set(fp);
+        const bool useFx = !chain.idle();
 
         std::string warn;
         double secs = 0;
@@ -242,6 +285,8 @@ int main(int argc, char** argv)
             eL += double(x) * x; eR += double(r) * r; eS += double(x + r) * (x + r);
             r = (1 - width) * x + width * r;
             x *= gain; r *= gain;
+            if (useFx) chain.process(x, r);
+            if (!std::isfinite(x) || !std::isfinite(r)) { ++nan; x = r = 0; }
             outR[i] = r;
             peak = std::max(peak, std::max(std::abs(x), std::abs(r)));
         }
@@ -262,8 +307,8 @@ int main(int argc, char** argv)
                 rms += buf;
             }
         }
-        std::printf("%-34s peak %6.1f dBFS  RMS%s%s%s%s\n", name.c_str(), 20 * std::log10(std::max(peak, 1e-9f)), rms.c_str(), lr,
-                    nan ? "  NaN!" : "", warn.c_str());
+        std::printf("%-34s peak %6.1f dBFS  RMS%s%s%s%s%s\n", name.c_str(), 20 * std::log10(std::max(peak, 1e-9f)), rms.c_str(), lr,
+                    nan ? "  NaN!" : "", warn.c_str(), useFx ? "  fx" : "");
         if (secs > 0) std::printf("%34s (shape %.1f s)\n", "", secs);
         if (nan || peak > 1.f) ++bad;
         writeWav((fs::path(outDir) / (name + ".wav")).string(), out, outR, SR);

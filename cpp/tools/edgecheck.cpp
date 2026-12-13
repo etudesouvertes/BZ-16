@@ -23,6 +23,7 @@
 //   edgecheck <data> bench  : ドラムヘッドの負荷 (Air・Kettle・Shell・Snare それぞれと全部、マレット 16 音・弓・フィードバック 16 音)
 //   edgecheck <data> mute   : Release mute。離鍵後に 40dB 下がるまでの時間 (秒) を、曲面・励振・Mute ごとに
 #include "../../plugin/Source/CustomShape.h"
+#include "../../plugin/Source/Effects.h"
 
 #include <chrono>
 #include <xmmintrin.h>
@@ -471,6 +472,30 @@ int main(int argc, char** argv)
             std::printf("  %d: %+5.1f/%+5.1f", note, rmsDb(hp(b.l), 0.02, 0.3) - rmsDb(hp(a.l), 0.02, 0.3), rmsDb(b.l, 0.02, 0.3) - rmsDb(a.l, 0.02, 0.3));
         }
         std::printf("\nNaN %d, not sustained %d, highest peak %+.1f dBFS\n", nan, warns, 20 * std::log10(worst + 1e-12));
+        return 0;
+    }
+    if (mode == "fxbench") {
+        // エフェクトだけの負荷 (48kHz、10 秒、1 コアに対する割合)。音源の出力の代わりに雑音を通す
+        constexpr int SR = 48000, N = SR * 10;
+        std::vector<float> noise(static_cast<size_t>(N));
+        uint32_t seed = 1;
+        for (auto& x : noise) { seed = seed * 1664525u + 1013904223u; x = float(int32_t(seed)) * 2.3e-10f; }
+        const char* names[] = {"chorus", "flanger", "delay", "reverb", "all four"};
+        for (int e = 0; e < 5; ++e) {
+            bz16::fx::Params fp;
+            fp.chorusOn = e == 0 || e == 4; fp.flangerOn = e == 1 || e == 4; fp.delayOn = e == 2 || e == 4; fp.reverbOn = e == 3 || e == 4;
+            double best = 1e9;
+            float sink = 0;
+            for (int rep = 0; rep < 2; ++rep) {
+                bz16::fx::Chain c;
+                c.prepare(SR);
+                c.set(fp);
+                const auto t0 = std::chrono::steady_clock::now();
+                for (int i = 0; i < N; ++i) { float l = noise[size_t(i)], r = -l; c.process(l, r); sink += l + r; }
+                best = std::min(best, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+            }
+            std::printf("  %-9s %5.2f%%%s\n", names[e], 100 * best / 10, sink == 12345.f ? " " : "");
+        }
         return 0;
     }
     if (mode == "tickbench") {

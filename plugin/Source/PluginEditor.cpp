@@ -19,7 +19,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     addChildComponent(positionView);
     addChildComponent(scopeView);
     addChildComponent(miniScope);
-    for (auto* b : {&shapeTab, &modTab, &positionTab, &scopeTab}) {
+    for (auto* b : {&shapeTab, &modTab, &positionTab, &scopeTab, &fxTab}) {
         b->setClickingTogglesState(false);
         b->setWantsKeyboardFocus(false);
         b->setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff4f6f9a));
@@ -29,6 +29,54 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     modTab.onClick = [this] { setPage(2); };
     positionTab.onClick = [this] { setPage(3); };
     scopeTab.onClick = [this] { setPage(4); };
+    fxTab.onClick = [this] { setPage(5); };
+    {
+        // Effects ページ。区画の順は音の流れ (Chorus → Flanger → Delay → Reverb)
+        struct Def { const char* on; const char* name; int cols; std::vector<std::pair<const char*, const char*>> knobs; };
+        const Def defs[] = {
+            {"chorus", "Chorus", 3, {{"chorusrate", "Rate"}, {"chorusdepth", "Depth"}, {"chorusmix", "Mix"}}},
+            {"flanger", "Flanger", 3, {{"flangerrate", "Rate"}, {"flangerdepth", "Depth"}, {"flangermanual", "Manual"}, {"flangerfeedback", "Feedback"}, {"flangermix", "Mix"}}},
+            {"delay", "Delay", 3, {{"delaytime", "Time"}, {"delayfeedback", "Feedback"}, {"delaytone", "Tone"}, {"delaymix", "Mix"}}},
+            {"reverb", "Reverb", 4, {{"reverbpredelay", "Pre-Delay"}, {"reverbsize", "Size"}, {"reverbdecay", "Decay"}, {"reverbdamping", "Damping"},
+                                     {"reverblowcut", "Low Cut"}, {"reverbwidth", "Width"}, {"reverbmix", "Mix"}}},
+        };
+        for (size_t s = 0; s < fx.size(); ++s) {
+            auto& sec = fx[s];
+            sec.cols = defs[s].cols;
+            sec.on.setButtonText(defs[s].name);
+            sec.on.setWantsKeyboardFocus(false);
+            addChildComponent(sec.on);
+            sec.onAttachment = std::make_unique<ButtonAttachment>(p.apvts, defs[s].on, sec.on);
+            for (const auto& [id, name] : defs[s].knobs) {
+                auto k = std::make_unique<Knob>();
+                k->slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+                k->slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 64, 16);
+                k->slider.setWantsKeyboardFocus(false);
+                addChildComponent(k->slider);
+                k->attachment = std::make_unique<SliderAttachment>(p.apvts, id, k->slider);
+                k->label.setText(name, juce::dontSendNotification);
+                k->label.setJustificationType(juce::Justification::centred);
+                addChildComponent(k->label);
+                sec.knobs.push_back(std::move(k));
+            }
+        }
+        fxEnable.setWantsKeyboardFocus(false);
+        addChildComponent(fxEnable);
+        fxEnableAttachment = std::make_unique<ButtonAttachment>(p.apvts, "fxenable", fxEnable);
+        fxTitle.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.6f));
+        addChildComponent(fxTitle);
+        auto* syncParam = dynamic_cast<juce::AudioParameterChoice*>(p.apvts.getParameter("delaysync"));
+        delaySync.addItemList(syncParam->choices, 1);
+        delaySync.setWantsKeyboardFocus(false);
+        addChildComponent(delaySync);
+        delaySyncAttachment = std::make_unique<ComboAttachment>(p.apvts, "delaysync", delaySync);
+        delaySyncLabel.setText("Sync", juce::dontSendNotification);
+        delaySyncLabel.setJustificationType(juce::Justification::centredRight);
+        addChildComponent(delaySyncLabel);
+        delayPingPong.setWantsKeyboardFocus(false);
+        addChildComponent(delayPingPong);
+        delayPingPongAttachment = std::make_unique<ButtonAttachment>(p.apvts, "delaypingpong", delayPingPong);
+    }
     const char* choiceIds[] = {"surface", "edge", "exciter", "bowmode", "mallet", "material"};
     const char* choiceNames[] = {"Surface", "Edge", "Exciter", "Bow mode", "Mallet", "Material"};
     for (int i = 0; i < int(choices.size()); ++i) {
@@ -190,6 +238,45 @@ void BZ16Editor::applyLanguage()
     shapeTab.setTooltip(tr("描いた形（高さと輪郭）の編集", "Draw the custom shape (height and outline)"));
     modTab.setTooltip(tr("音ごとの形の変化（エンベロープと LFO）", "Shape modulation per note (envelope and LFO)"));
     positionTab.setTooltip(tr("打点・弓・収音点の位置", "Strike, bow and pickup positions"));
+    fxTab.setTooltip(tr("出口のエフェクト（Chorus・Flanger・Delay・Reverb）", "Output effects (chorus, flanger, delay and reverb)"));
+    fxTitle.setText(tr("エフェクトは Volume の後に、左から順にかかります。FX を外すと全部を素通しにします（FX はプリセットに保存しません）",
+                       "The effects follow Volume, left to right. Turn FX off to bypass them all (FX is not saved in presets)"),
+                    juce::dontSendNotification);
+    fxEnable.setTooltip(tr("全部のエフェクトをまとめて On / Off（比べるとき用。プリセットには保存しません）",
+                           "Turns all effects on or off at once, for comparing (not saved in presets)"));
+    {
+        const std::array<std::pair<const char*, const char*>, 4> onTips {{
+            {"コーラス: 少し遅らせて揺らした音を重ね、音を広げます", "Chorus: adds a slightly delayed, wavering copy to widen the sound"},
+            {"フランジャー: ごく短い遅れを揺らし、うなるような山谷を付けます", "Flanger: sweeps a very short delay for a whooshing comb-filter sound"},
+            {"ディレイ: 音を遅らせて繰り返します（やまびこ）", "Delay: repeats the sound after a delay (echo)"},
+            {"リバーブ: 部屋やホールの残響を加えます", "Reverb: adds the reverberation of a room or hall"},
+        }};
+        for (size_t s = 0; s < fx.size(); ++s) fx[s].on.setTooltip(tr(onTips[s].first, onTips[s].second));
+        auto tip = [&](size_t s, size_t k, const char* ja, const char* en) { fx[s].knobs[k]->slider.setTooltip(tr(ja, en)); };
+        tip(0, 0, "揺れの速さ", "Speed of the wavering");
+        tip(0, 1, "揺れの深さ（遅れを最大 ±5 ms 動かす）", "Depth of the wavering (moves the delay by up to ±5 ms)");
+        tip(0, 2, "揺らした音を混ぜる量（50% でいちばん強く効く）", "How much of the wavering copy to mix in (strongest at 50%)");
+        tip(1, 0, "うねりの速さ", "Speed of the sweep");
+        tip(1, 1, "うねりの深さ（遅れを Manual の 0.1〜1.9 倍に動かす）", "Depth of the sweep (moves the delay between 0.1 and 1.9 times Manual)");
+        tip(1, 2, "基準の遅れ。短いほど山谷の間隔が広く、高い音域で効きます", "Centre delay. Shorter values space the notches wider, higher up the spectrum");
+        tip(1, 3, "返りの量。大きいほどクセが強くなります。マイナスにすると山谷が入れ替わり、うつろな響きに",
+               "Amount fed back. Higher values sound more resonant; negative values swap peaks and notches for a hollow sound");
+        tip(1, 4, "フランジャーの音を混ぜる量（50% で山谷がいちばん深い）", "How much flanged sound to mix in (deepest notches at 50%)");
+        tip(2, 0, "遅れの長さ（Sync が Off のとき）", "Delay time (when Sync is Off)");
+        tip(2, 1, "繰り返しの量", "How much is repeated");
+        tip(2, 2, "繰り返しの高音を削る（低いほどこもった音に）", "Cuts the highs of the repeats (lower values sound duller)");
+        tip(2, 3, "ディレイの音を混ぜる量", "How much delayed sound to mix in");
+        tip(3, 0, "残響が始まるまでの時間", "Time before the reverberation starts");
+        tip(3, 1, "部屋の大きさ", "Size of the room");
+        tip(3, 2, "残響が −60 dB まで減る時間", "Time for the reverberation to fall by 60 dB");
+        tip(3, 3, "残響の高音の減り（低いほど早く高音が消える）", "How fast the highs of the reverberation fade (lower values fade faster)");
+        tip(3, 4, "残響に入れる音の低音を削る", "Cuts the lows that go into the reverb");
+        tip(3, 5, "残響の左右の広がり", "Stereo width of the reverberation");
+        tip(3, 6, "残響を混ぜる量", "How much reverberation to mix in");
+    }
+    delaySync.setTooltip(tr("DAW のテンポに合わせた長さ（拍）。Off なら Time の長さ。D は付点、T は 3 連符",
+                            "Delay length in beats of the DAW tempo. Off uses Time. D is dotted, T is triplet"));
+    delayPingPong.setTooltip(tr("繰り返しを左右に交互に返します", "Bounces the repeats between left and right"));
     choices[0].box.setTooltip(tr("板の形。Dome・Saddle・Gutter・Free: Shape で曲げる。Custom: 描いた形。Drumhead: 縁を固定した平らな膜で、Shape は張力（0 で固定した板、1 で膜）",
                                  "Plate shape. Dome, Saddle, Gutter, Free: Shape bends the plate. Custom: the drawn shape. Drumhead: a flat membrane with a clamped edge; Shape is the tension (0: clamped plate, 1: membrane)"));
     choices[1].box.setTooltip(tr("板の縁。Free: 縁が自由に動く。Clamped: 縁を枠に固定（曲げると音程が大きく上がる。描いた形は計算し直す）",
@@ -283,13 +370,23 @@ BZ16Editor::~BZ16Editor() { stopTimer(); }
 
 void BZ16Editor::setPage(int p)
 {
-    page = p == 0 ? 3 : juce::jlimit(1, 4, p);  // 0 は廃止した Main
+    page = p == 0 ? 3 : juce::jlimit(1, 5, p);  // 0 は廃止した Main
     proc.editorPage = page;
     const bool mod = page == 2;
     for (auto& k : modKnobs) { k.slider.setVisible(mod); k.label.setVisible(mod); }
     for (auto& k : strikeKnobs) { k.slider.setVisible(mod); k.label.setVisible(mod); }
     modTitle.setVisible(mod);
     strikeTitle.setVisible(mod);
+    {
+        const bool f = page == 5;
+        for (auto& s : fx) {
+            s.on.setVisible(f);
+            for (auto& k : s.knobs) { k->slider.setVisible(f); k->label.setVisible(f); }
+        }
+        for (juce::Component* c : std::initializer_list<juce::Component*> {&fxEnable, &fxTitle, &delaySync, &delaySyncLabel, &delayPingPong})
+            c->setVisible(f);
+        repaint();  // 区画の枠
+    }
     shapeView.setVisible(page == 1);
     positionView.setVisible(page == 3);
     scopeView.setVisible(page == 4);
@@ -300,6 +397,7 @@ void BZ16Editor::setPage(int p)
     modTab.setToggleState(mod, juce::dontSendNotification);
     positionTab.setToggleState(page == 3, juce::dontSendNotification);
     scopeTab.setToggleState(page == 4, juce::dontSendNotification);
+    fxTab.setToggleState(page == 5, juce::dontSendNotification);
     keyboard.grabKeyboardFocus();
 }
 
@@ -337,6 +435,18 @@ void BZ16Editor::timerCallback()
         setActive(strikeKnobs[3].slider, strikeKnobs[3].label, drum);            // Shell (ドラムヘッド)
         setActive(strikeKnobs[4].slider, strikeKnobs[4].label, drum);            // Shell tune (ドラムヘッド)
         setActive(strikeKnobs[5].slider, strikeKnobs[5].label, drum);            // Snare (ドラムヘッド)
+        // Effects: Off の区画のつまみ、FX を外したときは全部、Sync を使うときは Time
+        const bool all = proc.apvts.getRawParameterValue("fxenable")->load() > 0.5f;
+        const bool sync = proc.apvts.getRawParameterValue("delaysync")->load() > 0.5f;
+        for (size_t s = 0; s < fx.size(); ++s) {
+            const bool on = all && fx[s].on.getToggleState();
+            fx[s].on.setAlpha(all ? 1.f : 0.4f);
+            for (size_t k = 0; k < fx[s].knobs.size(); ++k)
+                setActive(fx[s].knobs[k]->slider, fx[s].knobs[k]->label, on && !(s == 2 && k == 0 && sync));
+        }
+        const bool delayOn = all && fx[2].on.getToggleState();
+        setActive(delaySync, delaySyncLabel, delayOn);
+        setActive(delayPingPong, delayPingPong, delayOn);
     }
     if (proc.miniKeyboardShown.load() != miniKeyboardButton.getToggleState())  // プロジェクトを読み込んだとき
         setMiniKeyboardShown(proc.miniKeyboardShown.load());
@@ -427,6 +537,13 @@ void BZ16Editor::paint(juce::Graphics& g)
     g.setColour(juce::Colours::white.withAlpha(0.12f));
     for (int x : groupLines)
         if (x > 0) g.drawVerticalLine(x, float(choices[0].box.getY() - 4), float(choices[0].box.getY() + kStripH - 4));
+    if (page == 5)  // Effects の区画の枠
+        for (const auto& s : fx) {
+            g.setColour(juce::Colours::white.withAlpha(0.04f));
+            g.fillRoundedRectangle(s.bounds.toFloat(), 6.f);
+            g.setColour(juce::Colours::white.withAlpha(0.14f));
+            g.drawRoundedRectangle(s.bounds.toFloat().reduced(0.5f), 6.f, 1.f);
+        }
 }
 
 void BZ16Editor::resized()
@@ -442,13 +559,13 @@ void BZ16Editor::resized()
         top.removeFromRight(6);
         saveButton.setBounds(top.removeFromRight(68));
         top.removeFromRight(6);
-        factoryBox.setBounds(top.removeFromRight(150));
+        factoryBox.setBounds(top.removeFromRight(140));
         top.removeFromRight(8);
         miniKeyboardButton.setBounds(top.removeFromRight(110));
         top.removeFromRight(6);
         miniScopeButton.setBounds(top.removeFromRight(90));
-        top.removeFromLeft(168);
-        for (auto [b, w] : {std::pair {&shapeTab, 60}, std::pair {&modTab, 94}, std::pair {&positionTab, 74}, std::pair {&scopeTab, 60}}) {
+        top.removeFromLeft(160);
+        for (auto [b, w] : {std::pair {&shapeTab, 60}, std::pair {&modTab, 94}, std::pair {&positionTab, 74}, std::pair {&scopeTab, 60}, std::pair {&fxTab, 68}}) {
             b->setBounds(top.removeFromLeft(w));
             top.removeFromLeft(3);
         }
@@ -533,6 +650,7 @@ void BZ16Editor::resized()
     // ページの中身 (r)
     positionView.setBounds(r);
     scopeView.setBounds(r);
+    layoutEffects(r);
     shapeView.setBounds(r);
     {
         // 上の段: 変形量の自動化 (5 つ)、下の段: ドラムヘッドと離鍵 (3 つ)。つまみは共通の帯と同じ大きさ
@@ -554,6 +672,47 @@ void BZ16Editor::resized()
             auto c = row2.removeFromLeft(w).reduced(6, 0);
             k.label.setBounds(c.removeFromTop(16));
             k.slider.setBounds(c);
+        }
+    }
+}
+
+// Effects ページ: 上に FX と説明、その下に区画を横に並べる (つまみは 2 段。Delay の 2 段目の空きに Sync と Ping-Pong)
+void BZ16Editor::layoutEffects(juce::Rectangle<int> r)
+{
+    constexpr int kKnobW = 80, kRowH = 110, kGap = 14;
+    auto head = r.removeFromTop(24);
+    fxEnable.setBounds(head.removeFromLeft(60));
+    head.removeFromLeft(10);
+    fxTitle.setBounds(head);
+    r.removeFromTop(6);
+    for (size_t s = 0; s < fx.size(); ++s) {
+        auto& sec = fx[s];
+        auto box = r.removeFromLeft(sec.cols * kKnobW + 16).withHeight(26 + 2 * kRowH + 6);
+        r.removeFromLeft(kGap);
+        sec.bounds = box;
+        auto in = box.reduced(8, 4);
+        sec.on.setBounds(in.removeFromTop(26).removeFromLeft(120));
+        for (int row = 0; row < 2; ++row) {
+            auto line = in.removeFromTop(kRowH);
+            for (int c = 0; c < sec.cols; ++c) {
+                const size_t k = size_t(row * sec.cols + c);
+                auto cell = line.removeFromLeft(kKnobW);
+                if (k >= sec.knobs.size()) {
+                    if (s == 2 && k == sec.knobs.size()) {  // Delay: Sync と Ping-Pong を 2 つ分の幅に
+                        auto area = cell.getUnion(line.removeFromLeft(kKnobW)).reduced(4, 0);
+                        auto syncRow = area.removeFromTop(16 + 30).withTrimmedTop(16);
+                        delaySyncLabel.setBounds(syncRow.removeFromLeft(40));
+                        syncRow.removeFromLeft(4);
+                        delaySync.setBounds(syncRow.withSizeKeepingCentre(syncRow.getWidth(), 24));
+                        area.removeFromTop(8);
+                        delayPingPong.setBounds(area.removeFromTop(24).withTrimmedLeft(44));
+                    }
+                    continue;
+                }
+                auto c2 = cell.reduced(4, 0);
+                sec.knobs[k]->label.setBounds(c2.removeFromTop(16));
+                sec.knobs[k]->slider.setBounds(c2.withTrimmedBottom(4));
+            }
         }
     }
 }

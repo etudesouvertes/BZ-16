@@ -15,7 +15,7 @@ BZ-16 is a synthesizer that computes the sound of a struck or bowed metal plate 
 
 - Hover over a button to see a short description.
 - "JA / EN" at the top right switches the display between Japanese and English. Knob and option names stay in English so that they match the names shown in your DAW.
-- BZ-16 is a physical model, so with some settings the bow or feedback may not sound at the intended pitch. See chapter 11.
+- BZ-16 is a physical model, so with some settings the bow or feedback may not sound at the intended pitch. See chapter 12.
 
 ## 2. Overview
 
@@ -23,17 +23,17 @@ BZ-16 is a synthesizer that computes the sound of a struck or bowed metal plate 
 
 From left to right, the top row has:
 
-1. **Page tabs:** Shape / Modulation / Position / Scope. Each page covers one part of the sound. The Position page opens first.
+1. **Page tabs:** Shape / Modulation / Position / Scope / Effects. Each page covers one part of the sound. The Position page opens first.
 2. **Mini Scope:** shows or hides the small scope at the bottom (chapter 8).
-3. **Mini Keyboard:** shows or hides the keyboard at the bottom (chapter 9).
-4. **Factory...:** selects a factory preset (chapter 10).
-5. **Save... / Load...:** saves the settings to a file and loads them (chapter 10).
+3. **Mini Keyboard:** shows or hides the keyboard at the bottom (chapter 10).
+4. **Factory...:** selects a factory preset (chapter 11).
+5. **Save... / Load...:** saves the settings to a file and loads them (chapter 11).
 6. **About:** shows the version, the licence (GNU AGPLv3), links to the source code and the full licence text, the components used and the preset folder. Please include the version when you report a problem. Close it with "×", the Esc key or a click outside the box.
 7. **JA / EN:** display language.
 
 The strip just below the top row holds the plate, exciter and output settings (chapter 4). It can be used on every page.
 
-At the bottom are the output waveform and spectrum (Mini Scope, chapter 8) and the keyboard (chapter 9).
+At the bottom are the output waveform and spectrum (Mini Scope, chapter 8) and the keyboard (chapter 10).
 
 ![Figure 2 About](images/en/about.png)
 
@@ -148,7 +148,7 @@ With the bow and feedback, the bowed mode keeps sounding whatever the material. 
 
 **When the bow or feedback did not sustain**
 
-If a bowed or fed-back note did not sustain the selected mode, an orange message appears at the right end of the strip (chapter 11).
+If a bowed or fed-back note did not sustain the selected mode, an orange message appears at the right end of the strip (chapter 12).
 
 ## 5. Shape page (drawing a shape)
 
@@ -297,7 +297,59 @@ Shows the output waveform (top) and spectrum (bottom), averaged over the left an
 - Showing it makes the window taller. It is shown at first, and the setting is saved with the project.
 - It is hidden while the Scope page is open, and the Scope page uses the space.
 
-## 9. Playing
+## 9. Effects page
+
+![Figure 6 Effects page (Chorus and Reverb on)](images/en/effects.png)
+
+Effects on the output. They follow Volume and run from left to right (Chorus → Flanger → Delay → Reverb). The check box next to each name turns that effect on or off. An effect that is off is not computed, so it adds no CPU load. Switching an effect on or off crossfades briefly, so there is no click.
+
+- **FX:** turns all effects on or off at once, for comparing the sound with and without them. FX is not saved in presets.
+- The knobs of an effect that is off are greyed out.
+
+### Chorus
+
+Adds a slightly delayed, wavering copy to widen the sound. The left and right copies waver in opposite directions.
+
+- **Rate:** speed of the wavering (Hz).
+- **Depth:** depth of the wavering. At 100% the delay moves by ±5 ms.
+- **Mix:** how much of the wavering copy to mix in. Strongest at 50%.
+
+### Flanger
+
+Sweeps a very short delay, which moves a comb of peaks and notches across the spectrum (the "whoosh" of a jet). The right channel sweeps a quarter cycle later.
+
+- **Rate:** speed of the sweep (Hz).
+- **Depth:** depth of the sweep. The delay moves between 0.1 and 1.9 times Manual.
+- **Manual:** centre delay (ms). Shorter values space the notches wider, higher up the spectrum.
+- **Feedback:** amount fed back. Higher values sound more resonant. Negative values swap peaks and notches for a hollow sound.
+- **Mix:** how much flanged sound to mix in. The notches are deepest at 50%.
+
+The notches remove part of the sound, so the level drops (with a sustained bowed note it also rises and falls with the sweep). Make up for it with Volume.
+
+### Delay
+
+Repeats the sound after a delay.
+
+- **Time:** delay time (1–2000 ms), used when Sync is Off.
+- **Feedback:** how much is repeated.
+- **Tone:** cuts the highs of the repeats. Lower values make each repeat duller.
+- **Mix:** how much delayed sound to mix in.
+- **Sync:** delay length in beats of the DAW tempo. D is dotted and T is triplet. If the tempo is unknown, 120 is used.
+- **Ping-Pong:** bounces the repeats between left and right.
+
+### Reverb
+
+Adds the reverberation of a room or hall.
+
+- **Pre-Delay:** time before the reverberation starts (ms).
+- **Size:** size of the room.
+- **Decay:** time for the reverberation to fall by 60 dB (seconds).
+- **Damping:** how fast the highs of the reverberation fade. Lower values fade faster.
+- **Low Cut:** cuts the lows that go into the reverb.
+- **Width:** stereo width of the reverberation.
+- **Mix:** how much reverberation to mix in.
+
+## 10. Playing
 
 ### On-screen keyboard (Mini Keyboard)
 
@@ -322,7 +374,7 @@ Shows the output waveform (top) and spectrum (bottom), averaged over the left an
 
 Up to 16 notes can sound at once. Beyond that, the oldest note is stopped.
 
-## 10. Presets
+## 11. Presets
 
 ### Factory presets
 
@@ -337,10 +389,11 @@ Select them with "Factory..." in the top row. They also appear in your DAW's pro
 ### Saving and loading
 
 - "Save..." saves all parameters and the drawn shape (height and outline) in one file (.json).
-- "Load..." loads one. Files saved by older versions can be loaded too. Settings missing from the file keep their current values, except the strike, bow and pickup positions and the mallet type, which return to their defaults, and Edge, which becomes Free.
+- The effect settings (chapter 9) are saved too. The FX switch is not.
+- "Load..." loads one. Files saved by older versions can be loaded too. Settings missing from the file keep their current values, except the strike, bow and pickup positions and the mallet type, which return to their defaults, Edge, which becomes Free, and the effects, which are all turned off. The factory presets also have the effects off.
 - The default folder is "Documents\\Etudes ouvertes\\BZ-16\\Presets". BZ-16 remembers the last folder you used. "Open" in the About window opens this folder.
 
-## 11. When the bow or feedback does not sound
+## 12. When the bow or feedback does not sound
 
 BZ-16 computes the friction between the bow and the plate from physics. As with a real instrument, under some conditions the bow cannot drive the selected mode, and another mode sounds or the sound stops. This is not a fault but a property of the physical model.
 
@@ -370,8 +423,8 @@ On a flat plate (Shape 0), every surface plays at the intended pitch over the fu
 
 With Edge set to Clamped, the bow and feedback keep sounding in the high range as well (checked on all surfaces at Shape 0 and 1). Drumhead also kept sounding at Shape 0, 0.5 and 1 over notes 36–96.
 
-## 12. Performance
+## 13. Performance
 
-- With 16 notes sounding at once, the CPU load is about 15–20% of one core (measured on a Ryzen 9 8940HX).
+- With 16 notes sounding at once, the CPU load is about 15–20% of one core (measured on a Ryzen 9 8940HX). All four effects together add less than 1%.
 - Internally, BZ-16 runs at twice your DAW's sample rate.
 - The drawn shape is computed on a separate thread, so the sound does not stop during the calculation.

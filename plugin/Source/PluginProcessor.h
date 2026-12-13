@@ -1,6 +1,7 @@
 #pragma once
 #include "AudioTap.h"
 #include "CustomStatus.h"
+#include "Effects.h"
 #include "Engine.h"
 
 namespace bz16 { class CustomBuilder; }
@@ -23,7 +24,7 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 10.0; }
+    double getTailLengthSeconds() const override;  // 板の余韻 (10 秒) ＋ディレイとリバーブ。上限 40 秒
 
     // DAW のプログラム一覧 = 工場出荷のプリセット
     int getNumPrograms() override { return juce::jmax(1, factory.size()); }
@@ -83,6 +84,10 @@ private:
     std::shared_ptr<bool> aliveToken = std::make_shared<bool>(true);  // 後で呼ばれる処理が、消えた後の this を使わないため
     juce::String loadPresetText(const juce::String& text, const juce::String& source);
     juce::SmoothedValue<float> volume;
+    // 出口のエフェクト (Effects ページ)。テンポは DAW から (なければ 120)
+    bz16::fx::Chain fxChain;
+    bz16::fx::Params fxParams() const;
+    double hostBpm = 120;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BZ16Processor)
 };

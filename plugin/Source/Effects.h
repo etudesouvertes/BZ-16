@@ -1,0 +1,436 @@
+// 出口のエフェクト (Chorus → Flanger → Delay → Reverb)。1 サンプルずつ左右を処理する。
+// AD-6 の Effects.h を元にした (Chorus・Delay・Reverb は同じ処理、Tremolo は外し、Flanger を加えた。2026-12-13)。
+// 各エフェクトは On / Off を短いフェードでつなぐ。Off でフェードが終わっていれば処理を飛ばす (音は素通し)。
+// 確認用のツール (presetcheck) からも使うので JUCE に頼らない
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <vector>
+
+namespace bz16::fx {
+
+constexpr double kTwoPi = 6.283185307179586;
+
+// 遅延線 (長さは 2 のべき乗)。Hermite 補間で読む
+class DelayLine {
+public:
+    void prepare(int maxDelaySamples)
+    {
+        int n = 1;
+        while (n < maxDelaySamples + 4) n <<= 1;
+        buf.assign(size_t(n), 0.f);
+        mask = n - 1;
+        pos = 0;
+    }
+    void clear() { std::fill(buf.begin(), buf.end(), 0.f); }
+    void push(float x)
+    {
+        buf[size_t(pos)] = x;
+        pos = (pos + 1) & mask;
+    }
+    // d サンプル前の値 (push の前に読む。d は 2 以上)
+    float read(double d) const
+    {
+        d = std::clamp(d, 2.0, double(mask - 3));
+        const int i = int(d);
+        const float f = float(d - i);
+        const float xm1 = at(i - 1), x0 = at(i), x1 = at(i + 1), x2 = at(i + 2);
+        const float c1 = 0.5f * (x1 - xm1);
+        const float c2 = xm1 - 2.5f * x0 + 2.f * x1 - 0.5f * x2;
+        const float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
+        return ((c3 * f + c2) * f + c1) * f + x0;
+    }
+
+private:
+    float at(int k) const { return buf[size_t((pos - k) & mask)]; }
+    std::vector<float> buf {0.f, 0.f, 0.f, 0.f};
+    int mask = 3, pos = 0;
+};
+
+// On / Off のフェード (0〜1)
+struct Fade {
+    float cur = 0.f, target = 0.f, step = 0.001f;
+    bool idle() const { return cur == 0.f && target == 0.f; }
+    float next()
+    {
+        if (cur < target) cur = std::min(target, cur + step);
+        else if (cur > target) cur = std::max(target, cur - step);
+        return cur;
+    }
+};
+
+// ステレオコーラス: 左右の遅延線を逆の位相で揺らす (AD-6 と同じ)
+class Chorus {
+public:
+    void prepare(double sampleRate)
+    {
+        fs = sampleRate;
+        l.prepare(int(0.02 * fs));
+        r.prepare(int(0.02 * fs));
+        phase = 0;
+    }
+    void clear()
+    {
+        l.clear();
+        r.clear();
+    }
+    void set(float rateHz, float depth01, float mix01)
+    {
+        inc = rateHz / fs;
+        depth = depth01 * 0.005 * fs;  // 最大 ±5 ms
+        mix = mix01;
+    }
+    void process(float& L, float& R)
+    {
+        phase += inc;
+        if (phase >= 1) phase -= 1;
+        const double s = std::sin(kTwoPi * phase);
+        const double base = 0.007 * fs;  // 7 ms
+        const float wl = l.read(base + depth * s), wr = r.read(base - depth * s);
+        l.push(L);
+        r.push(R);
+        L += (wl - L) * mix;
+        R += (wr - R) * mix;
+    }
+
+private:
+    DelayLine l, r;
+    double fs = 44100, phase = 0, inc = 0, depth = 0;
+    float mix = 0.5f;
+};
+
+// ステレオフランジャー: ごく短い遅れ (Manual) を揺らし、返り (Feedback) で櫛形の山谷を強める。
+// 遅れは Manual × (1 ± 0.9 × Depth) で動き、右は揺れを 1/4 周ずらす。Feedback が負なら山谷が入れ替わる (うつろな響き)。
+// 返りで大きくなる分は、フランジャーの音を √(1 − Feedback²) 倍にして抑える (広い帯域の音で、返りの前後の大きさがそろう)
+class Flanger {
+public:
+    void prepare(double sampleRate)
+    {
+        fs = sampleRate;
+        l.prepare(int(0.022 * fs));
+        r.prepare(int(0.022 * fs));
+        phase = 0;
+    }
+    void clear()
+    {
+        l.clear();
+        r.clear();
+        yl = yr = 0;
+    }
+    void set(float rateHz, float depth01, float manualMs, float feedback, float mix01)
+    {
+        inc = rateHz / fs;
+        base = double(manualMs) * 0.001 * fs;
+        depth = 0.9 * depth01;
+        fb = std::clamp(feedback, -0.95f, 0.95f);
+        mix = mix01;
+        wet = std::sqrt(1.f - fb * fb);
+    }
+    void process(float& L, float& R)
+    {
+        phase += inc;
+        if (phase >= 1) phase -= 1;
+        const double sl = std::sin(kTwoPi * phase), sr = std::cos(kTwoPi * phase);
+        yl = l.read(base * (1 + depth * sl));
+        yr = r.read(base * (1 + depth * sr));
+        l.push(L + fb * yl);
+        r.push(R + fb * yr);
+        L += (yl * wet - L) * mix;
+        R += (yr * wet - R) * mix;
+    }
+
+private:
+    DelayLine l, r;
+    double fs = 44100, phase = 0, inc = 0, base = 96, depth = 0;
+    float fb = 0, mix = 0.5f, wet = 1, yl = 0, yr = 0;
+};
+
+// ステレオディレイ: 返りの高音を削る (Tone)。Ping-Pong では左右に交互に返る (AD-6 と同じ)
+class Delay {
+public:
+    static constexpr double kMaxSeconds = 2.0;
+
+    void prepare(double sampleRate)
+    {
+        fs = sampleRate;
+        l.prepare(int(kMaxSeconds * fs) + 8);
+        r.prepare(int(kMaxSeconds * fs) + 8);
+        glide = 1 - std::exp(-1 / (0.05 * fs));
+        current = -1;
+    }
+    void clear()
+    {
+        l.clear();
+        r.clear();
+        lpL = lpR = 0;
+    }
+    void set(double seconds, float feedback01, float toneHz, bool pingPongIn, float mix01)
+    {
+        target = std::clamp(seconds * fs, 2.0, kMaxSeconds * fs);
+        if (current < 0) current = target;
+        fb = feedback01;
+        tone = float(1 - std::exp(-kTwoPi * std::min(double(toneHz), 0.45 * fs) / fs));
+        pingPong = pingPongIn;
+        mix = mix01;
+    }
+    void process(float& L, float& R)
+    {
+        current += (target - current) * glide;  // 時間を変えたときにプツッと鳴らない
+        const float yl = l.read(current), yr = r.read(current);
+        lpL += (yl - lpL) * tone;
+        lpR += (yr - lpR) * tone;
+        if (pingPong) {
+            l.push(0.5f * (L + R) + fb * lpR);
+            r.push(fb * lpL);
+        } else {
+            l.push(L + fb * lpL);
+            r.push(R + fb * lpR);
+        }
+        L += (lpL - L) * mix;
+        R += (lpR - R) * mix;
+    }
+
+private:
+    DelayLine l, r;
+    double fs = 44100, target = 2, current = -1, glide = 0.001;
+    float fb = 0, tone = 1, mix = 0, lpL = 0, lpR = 0;
+    bool pingPong = false;
+};
+
+// オールパス (拡散用、長さは整数サンプル)
+class Allpass {
+public:
+    void prepare(int length)
+    {
+        buf.assign(size_t(std::max(1, length)), 0.f);
+        idx = 0;
+    }
+    void clear() { std::fill(buf.begin(), buf.end(), 0.f); }
+    float process(float x)
+    {
+        const float d = buf[size_t(idx)];
+        const float y = d - g * x;
+        buf[size_t(idx)] = x + g * y;
+        if (++idx >= int(buf.size())) idx = 0;
+        return y;
+    }
+
+private:
+    std::vector<float> buf {0.f};
+    int idx = 0;
+    float g = 0.6f;
+};
+
+// リバーブ (FDN、AD-6 と同じ): Pre-Delay → Low Cut → 拡散 4 段 → 8 本の遅延線をアダマール行列で混ぜる。
+// 線ごとに Decay どおりに減る量と Damping の高音の減りをかけ、長さをごくわずかに揺らして金属的な響きを防ぐ
+class Reverb {
+public:
+    static constexpr int N = 8;
+
+    void prepare(double sampleRate)
+    {
+        fs = sampleRate;
+        preL.prepare(int(0.21 * fs));
+        preR.prepare(int(0.21 * fs));
+        for (auto& l : lines) l.prepare(int(0.16 * fs));
+        static constexpr double apMsL[] = {4.77, 3.59, 12.73, 9.31}, apMsR[] = {4.99, 3.73, 12.31, 9.69};
+        for (size_t i = 0; i < 4; ++i) {
+            apL[i].prepare(int(apMsL[i] * 0.001 * fs));
+            apR[i].prepare(int(apMsR[i] * 0.001 * fs));
+        }
+        modDepth = 0.00025 * fs;  // ±0.25 ms
+        for (size_t i = 0; i < size_t(N); ++i) {
+            const double rate = 0.11 + 0.093 * double(i);  // 線ごとに違う速さ
+            const double w = kTwoPi * rate / fs;
+            rotC[i] = std::cos(w);
+            rotS[i] = std::sin(w);
+            const double start = kTwoPi * double(i) / N;
+            modC[i] = std::cos(start);
+            modS[i] = std::sin(start);
+        }
+        clear();
+    }
+    void clear()
+    {
+        preL.clear();
+        preR.clear();
+        for (auto& l : lines) l.clear();
+        for (auto& a : apL) a.clear();
+        for (auto& a : apR) a.clear();
+        lp.fill(0.f);
+        hpL = hpR = prevL = prevR = 0;
+    }
+    void set(float preDelaySec, float size01, float decaySec, float dampHz, float lowCutHz, float width01, float mix01)
+    {
+        static constexpr double baseMs[N] = {29.7, 37.1, 41.1, 43.7, 53.3, 59.9, 67.7, 73.1};
+        preDelay = std::clamp(double(preDelaySec) * fs + 2, 2.0, 0.2 * fs + 2);
+        const double scale = 0.4 + 1.2 * double(size01);
+        const double decay = std::max(0.05, double(decaySec));
+        for (size_t i = 0; i < size_t(N); ++i) {
+            len[i] = baseMs[i] * 0.001 * fs * scale;
+            gain[i] = float(std::pow(10.0, -3 * (len[i] + modDepth) / (decay * fs)));  // 1 周ごとの減り (−60 dB / Decay)
+        }
+        damp = float(1 - std::exp(-kTwoPi * std::min(double(dampHz), 0.45 * fs) / fs));
+        hpA = float(std::exp(-kTwoPi * lowCutHz / fs));
+        width = width01;
+        mix = mix01;
+    }
+    void process(float& L, float& R)
+    {
+        // Pre-Delay と Low Cut
+        const float il = preL.read(preDelay), ir = preR.read(preDelay);
+        preL.push(L);
+        preR.push(R);
+        hpL = hpA * (hpL + il - prevL);
+        prevL = il;
+        hpR = hpA * (hpR + ir - prevR);
+        prevR = ir;
+        float dl = hpL, dr = hpR;
+        for (size_t i = 0; i < 4; ++i) {
+            dl = apL[i].process(dl);
+            dr = apR[i].process(dr);
+        }
+
+        // 8 本の遅延線
+        std::array<float, N> s {}, v {};
+        for (size_t i = 0; i < size_t(N); ++i) {
+            // 揺れ (回転で sin を進める。大きさのずれは少しずつ戻す)
+            const double c = modC[i] * rotC[i] - modS[i] * rotS[i];
+            const double sn = modS[i] * rotC[i] + modC[i] * rotS[i];
+            const double k = 1.5 - 0.5 * (c * c + sn * sn);
+            modC[i] = c * k;
+            modS[i] = sn * k;
+            s[i] = lines[i].read(len[i] + modDepth * (1 + modS[i]));
+            lp[i] += (s[i] - lp[i]) * damp;
+            v[i] = lp[i] * gain[i];
+        }
+        // アダマール行列 (8×8、大きさを保つ)
+        for (int h = 1; h < N; h <<= 1)
+            for (int i = 0; i < N; i += h << 1)
+                for (int j = i; j < i + h; ++j) {
+                    const float a = v[size_t(j)], b = v[size_t(j + h)];
+                    v[size_t(j)] = a + b;
+                    v[size_t(j + h)] = a - b;
+                }
+        constexpr float norm = 0.35355339f;  // 1/√8
+        for (size_t i = 0; i < size_t(N); ++i) lines[i].push(v[i] * norm + ((i & 1) ? dr : dl));
+
+        // 左右は別の組み合わせで取り出す
+        const float outL = (s[0] - s[1] + s[2] - s[3] + s[4] - s[5] + s[6] - s[7]) * kOut;
+        const float outR = (s[0] + s[1] - s[2] - s[3] + s[4] + s[5] - s[6] - s[7]) * kOut;
+        const float mid = 0.5f * (outL + outR), side = 0.5f * (outL - outR) * width;
+        L += (mid + side - L) * mix;
+        R += (mid - side - R) * mix;
+    }
+
+private:
+    static constexpr float kOut = 0.25f;
+    DelayLine preL, preR;
+    std::array<DelayLine, N> lines;
+    std::array<Allpass, 4> apL, apR;
+    std::array<double, N> len {}, rotC {}, rotS {}, modC {}, modS {};
+    std::array<float, N> gain {}, lp {};
+    double fs = 44100, preDelay = 2, modDepth = 10;
+    float damp = 1, hpA = 0.99f, width = 1, mix = 0.25f;
+    float hpL = 0, hpR = 0, prevL = 0, prevR = 0;
+};
+
+// テンポに合わせたディレイの長さ (拍)。0 番は Off (AD-6 と同じ)
+inline constexpr const char* kDelaySyncNames[] = {"Off", "1/2", "1/4 D", "1/4", "1/4 T", "1/8 D", "1/8", "1/8 T", "1/16 D", "1/16", "1/16 T"};
+inline constexpr int kNumDelaySync = int(std::size(kDelaySyncNames));
+inline double delaySyncBeats(int index)
+{
+    static constexpr double b[] = {0.0, 2.0, 1.5, 1.0, 2.0 / 3.0, 0.75, 0.5, 1.0 / 3.0, 0.375, 0.25, 1.0 / 6.0};
+    return b[std::clamp(index, 0, int(std::size(b)) - 1)];
+}
+
+// 既定値はパラメーターの既定と同じ (PluginProcessor の createLayout・presetcheck が使う)
+struct Params {
+    bool enabled = true;  // 全体のスイッチ (FX)
+    bool chorusOn = false;
+    float chorusRate = 0.6f, chorusDepth = 0.5f, chorusMix = 0.5f;
+    bool flangerOn = false;
+    float flangerRate = 0.25f, flangerDepth = 0.7f, flangerManual = 2.f /* ms */, flangerFeedback = 0.5f, flangerMix = 0.5f;
+    bool delayOn = false;
+    double delaySeconds = 0.35;
+    float delayFeedback = 0.35f, delayTone = 8000.f, delayMix = 0.3f;
+    bool delayPingPong = false;
+    bool reverbOn = false;
+    float reverbPreDelay = 0.02f, reverbSize = 0.5f, reverbDecay = 2.5f, reverbDamping = 6000.f, reverbLowCut = 150.f,
+          reverbWidth = 1.f, reverbMix = 0.25f;
+};
+
+class Chain {
+public:
+    void prepare(double sampleRate)
+    {
+        chorus.prepare(sampleRate);
+        flanger.prepare(sampleRate);
+        delay.prepare(sampleRate);
+        reverb.prepare(sampleRate);
+        for (auto* f : {&chorusFade, &flangerFade, &delayFade, &reverbFade}) {
+            f->step = float(1 / (0.02 * sampleRate));  // 20 ms
+            f->cur = f->target;  // 準備し直したときはフェードしない
+        }
+    }
+    void set(const Params& p)
+    {
+        chorus.set(p.chorusRate, p.chorusDepth, p.chorusMix);
+        flanger.set(p.flangerRate, p.flangerDepth, p.flangerManual, p.flangerFeedback, p.flangerMix);
+        delay.set(p.delaySeconds, p.delayFeedback, p.delayTone, p.delayPingPong, p.delayMix);
+        reverb.set(p.reverbPreDelay, p.reverbSize, p.reverbDecay, p.reverbDamping, p.reverbLowCut, p.reverbWidth, p.reverbMix);
+        setTarget(chorusFade, p.enabled && p.chorusOn, [this] { chorus.clear(); });
+        setTarget(flangerFade, p.enabled && p.flangerOn, [this] { flanger.clear(); });
+        setTarget(delayFade, p.enabled && p.delayOn, [this] { delay.clear(); });
+        setTarget(reverbFade, p.enabled && p.reverbOn, [this] { reverb.clear(); });
+    }
+    bool idle() const { return chorusFade.idle() && flangerFade.idle() && delayFade.idle() && reverbFade.idle(); }
+    void process(float& L, float& R)
+    {
+        run(chorus, chorusFade, L, R);
+        run(flanger, flangerFade, L, R);
+        run(delay, delayFade, L, R);
+        run(reverb, reverbFade, L, R);
+    }
+
+private:
+    template <typename Effect>
+    static void run(Effect& e, Fade& fade, float& L, float& R)
+    {
+        if (fade.idle()) return;
+        float l = L, r = R;
+        e.process(l, r);
+        const float g = fade.next();
+        L += (l - L) * g;
+        R += (r - R) * g;
+    }
+    template <typename Clear>
+    static void setTarget(Fade& f, bool on, Clear&& clear)
+    {
+        if (on && f.idle()) clear();  // 前に鳴っていた残りを出さない
+        f.target = on ? 1.f : 0.f;
+    }
+
+    Chorus chorus;
+    Flanger flanger;
+    Delay delay;
+    Reverb reverb;
+    Fade chorusFade, flangerFade, delayFade, reverbFade;
+};
+
+// DAW に伝える余韻の長さ (秒): ディレイの返りが −60 dB になるまでと、リバーブの残響
+inline double tailSeconds(const Params& p)
+{
+    if (!p.enabled) return 0;
+    double tail = 0;
+    if (p.delayOn && p.delayMix > 0) {
+        const double fb = std::clamp(double(p.delayFeedback), 0.001, 0.95);
+        tail += p.delaySeconds * (1 + std::log(0.001) / std::log(fb));
+    }
+    if (p.reverbOn && p.reverbMix > 0) tail += p.reverbPreDelay + p.reverbDecay;
+    if (p.flangerOn && p.flangerMix > 0) tail += 0.1;
+    return tail;
+}
+
+}  // namespace bz16::fx

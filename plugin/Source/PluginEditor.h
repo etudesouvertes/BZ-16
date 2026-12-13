@@ -1,4 +1,4 @@
-// 画面: 上段の下に共通の帯 (板・励振・出力の選択とつまみ)、その下を上段のタブでページ (Shape・Modulation・Position・Scope) に切り替える。
+// 画面: 上段の下に共通の帯 (板・励振・出力の選択とつまみ)、その下を上段のタブでページ (Shape・Modulation・Position・Scope・Effects) に切り替える。
 // 下の鍵盤 (クリックや PC のキーボードで弾ける) はどのページでも出す
 #pragma once
 #include "PluginProcessor.h"
@@ -27,6 +27,7 @@ public:
 private:
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ComboAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
+    using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
 
     struct Knob {
         juce::Slider slider;
@@ -70,8 +71,26 @@ private:
     PositionView positionView;
     ScopeView scopeView;  // Scope ページ: 出力の波形とスペクトル (AD-6 と同じ)
     ScopeView miniScope;  // 画面下に常に出す小さいスコープ (Scope ページでは隠す)
-    // ページ (AD-6 と同じく、操作する対象ごとのタブ)。1 = Shape、2 = Modulation、3 = Position、4 = Scope (0 は廃止した Main。Position として開く)
-    juce::TextButton shapeTab {"Shape"}, modTab {"Modulation"}, positionTab {"Position"}, scopeTab {"Scope"};
+    // Effects ページ (AD-6 の形): 全体のスイッチ FX と、区画ごとの On とつまみ (Chorus・Flanger・Delay・Reverb)
+    struct FxSection {
+        juce::ToggleButton on;
+        std::unique_ptr<ButtonAttachment> onAttachment;
+        std::vector<std::unique_ptr<Knob>> knobs;
+        int cols = 3;                  // つまみの列の数 (2 段に並べる)
+        juce::Rectangle<int> bounds;   // 区画の枠
+    };
+    std::array<FxSection, 4> fx;
+    juce::ToggleButton fxEnable {"FX"};
+    std::unique_ptr<ButtonAttachment> fxEnableAttachment;
+    juce::Label fxTitle;
+    juce::ComboBox delaySync;
+    juce::Label delaySyncLabel;
+    std::unique_ptr<ComboAttachment> delaySyncAttachment;
+    juce::ToggleButton delayPingPong {"Ping-Pong"};
+    std::unique_ptr<ButtonAttachment> delayPingPongAttachment;
+    void layoutEffects(juce::Rectangle<int> r);
+    // ページ (AD-6 と同じく、操作する対象ごとのタブ)。1 = Shape、2 = Modulation、3 = Position、4 = Scope、5 = Effects (0 は廃止した Main。Position として開く)
+    juce::TextButton shapeTab {"Shape"}, modTab {"Modulation"}, positionTab {"Position"}, scopeTab {"Scope"}, fxTab {"Effects"};
     int page = 3;
     void setPage(int p);
     juce::TextButton aboutButton {"About"}, miniKeyboardButton {"Mini Keyboard"}, miniScopeButton {"Mini Scope"};
