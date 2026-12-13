@@ -3,9 +3,7 @@ BZ-16 @VERSION@ - third-party components / 使っている部品
 BZ-16 includes the following software. Their licence texts follow.
 BZ-16 は、次のソフトウェアを含んでいます。各ライセンスの全文は、この後に続きます。
 
-- JUCE 9.0.6 (https://juce.com).
-  [TO BE DECIDED before release: the licence under which JUCE is used (GNU AGPLv3 or a commercial JUCE licence).]
-  [配布前に決める: JUCE をどのライセンスで使うか（GNU AGPLv3 か、JUCE の有償ライセンスか）]
+- JUCE 9.0.6 (https://juce.com), used under the GNU Affero General Public License v3 (see LICENSE.txt).
   JUCE includes the components below, which are compiled into BZ-16:
   - zlib (Zlib licence)
   - HarfBuzz (MIT-style licence)

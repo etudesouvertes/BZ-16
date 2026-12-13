@@ -28,7 +28,7 @@ From left to right, the top row has:
 3. **Mini Keyboard:** shows or hides the keyboard at the bottom (chapter 9).
 4. **Factory...:** selects a factory preset (chapter 10).
 5. **Save... / Load...:** saves the settings to a file and loads them (chapter 10).
-6. **About:** shows the version, the components used and the preset folder. Please include the version when you report a problem. Close it with "×", the Esc key or a click outside the box.
+6. **About:** shows the version, the licence (GNU AGPLv3), links to the source code and the full licence text, the components used and the preset folder. Please include the version when you report a problem. Close it with "×", the Esc key or a click outside the box.
 7. **JA / EN:** display language.
 
 The strip just below the top row holds the plate, exciter and output settings (chapter 4). It can be used on every page.

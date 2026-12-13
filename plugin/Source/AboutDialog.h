@@ -1,5 +1,5 @@
-// About の画面 (エディター全体に重ねて表示)。版・著作権・使っている部品・プリセットのフォルダー。AD-6 の AboutDialog を元にした。
-// 本体のライセンスは未定 (2026-12-11 ユーザー決定: 配布前に決める) なので、ライセンスの行とリポジトリへのリンクはまだ入れない。
+// About の画面 (エディター全体に重ねて表示)。版・著作権とライセンス (AGPLv3 の「適切な法的告知」)・リンク・使っている部品・
+// プリセットのフォルダー。AD-6 の AboutDialog を元にした。ライセンスは AD-6 と同じ AGPLv3 (2026-12-13 ユーザー決定)
 #pragma once
 #include "BrandData.h"
 #include "Lang.h"
@@ -8,12 +8,22 @@
 
 class AboutDialog final : public juce::Component {
 public:
+    static constexpr const char* kRepoUrl = "https://github.com/etudesouvertes/BZ-16";
+    static constexpr const char* kLicenseUrl = "https://www.gnu.org/licenses/agpl-3.0.html";
+
     explicit AboutDialog(juce::AudioProcessor::WrapperType type) : wrapperType(type)
     {
         logo = juce::Drawable::createFromImageData(BrandData::etudesouvertesmarkwhite_svg, BrandData::etudesouvertesmarkwhite_svgSize);
         closeButton.setWantsKeyboardFocus(false);
         closeButton.onClick = [this] { close(); };
         addAndMakeVisible(closeButton);
+        for (auto* l : {&repoLink, &licenseLink}) {
+            l->setColour(juce::HyperlinkButton::textColourId, juce::Colour(0xffe0893a));
+            l->setWantsKeyboardFocus(false);
+            addAndMakeVisible(*l);
+        }
+        repoLink.setURL(juce::URL(kRepoUrl));
+        licenseLink.setURL(juce::URL(kLicenseUrl));
         folderButton.setWantsKeyboardFocus(false);
         folderButton.onClick = [] {
             const auto folder = BZ16Processor::presetFolder();
@@ -26,6 +36,8 @@ public:
 
     void applyLanguage()
     {
+        repoLink.setButtonText(Lang::tr("ソースコード・不具合の報告（GitHub）", "Source code and bug reports (GitHub)"));
+        licenseLink.setButtonText(Lang::tr("GNU AGPL v3 の全文", "Full text of the GNU AGPL v3"));
         folderButton.setButtonText(Lang::tr("開く", "Open"));
         resized();
         repaint();
@@ -93,16 +105,23 @@ public:
             r.removeFromTop(6);
         };
         add(juce::String::fromUTF8("© 2026 Études ouvertes"), 18);
-        add(tr("プレビュー版です。このプログラムは無保証です。", "This is a preview version. It comes with ABSOLUTELY NO WARRANTY."), 18);
-        r.removeFromTop(6);
+        add(tr("このプログラムはフリーソフトウェアです。GNU Affero General Public License v3 の条件のもとで、"
+               "再配布や改変ができます。このプログラムは無保証です。",
+               "This program is free software: you can redistribute it and/or modify it under the terms of "
+               "the GNU Affero General Public License v3. It comes with ABSOLUTELY NO WARRANTY."),
+            36);
+        repoLink.setBounds(r.removeFromTop(20).withWidth(r.getWidth()));
+        licenseLink.setBounds(r.removeFromTop(20).withWidth(r.getWidth()));
+        repoLink.changeWidthToFitText();
+        licenseLink.changeWidthToFitText();
+        r.removeFromTop(8);
         add(tr("使っている部品: ", "Components: ") + juce::SystemStats::getJUCEVersion().replace("JUCE v", "JUCE ")
-                + tr("、VST3 SDK（MIT）、Eigen 3.4.1・Spectra 1.2.0・CDT 2.1.0（MPL 2.0。一部は BSD・Apache 2.0）。"
+                + tr("（AGPLv3）、VST3 SDK（MIT）、Eigen 3.4.1・Spectra 1.2.0・CDT 2.1.0（MPL 2.0。一部は BSD・Apache 2.0）。"
                      "詳しくは同梱の THIRD-PARTY.txt",
-                     ", VST3 SDK (MIT), Eigen 3.4.1, Spectra 1.2.0 and CDT 2.1.0 (MPL 2.0; some parts BSD or Apache 2.0). "
+                     " (AGPLv3), VST3 SDK (MIT), Eigen 3.4.1, Spectra 1.2.0 and CDT 2.1.0 (MPL 2.0; some parts BSD or Apache 2.0). "
                      "See THIRD-PARTY.txt in the package"),
             40, true);
-        add(tr("Études ouvertes のロゴは、上の部品のライセンスの対象外です。",
-               "The Études ouvertes logo is not covered by the licences above."),
+        add(tr("Études ouvertes のロゴは AGPLv3 の対象外です。", "The Études ouvertes logo is not covered by the AGPLv3."),
             18, true);
         r.removeFromTop(4);
         auto row = r.removeFromTop(24);
@@ -120,6 +139,7 @@ private:
     juce::AudioProcessor::WrapperType wrapperType;
     std::unique_ptr<juce::Drawable> logo;
     juce::TextButton closeButton {juce::String::fromUTF8("×")}, folderButton;
+    juce::HyperlinkButton repoLink, licenseLink;
     struct Line {
         juce::Rectangle<int> area;
         juce::String text;
@@ -127,7 +147,7 @@ private:
     };
     std::vector<Line> lines;
 
-    juce::Rectangle<int> boxBounds() const { return getLocalBounds().withSizeKeepingCentre(580, 300); }
+    juce::Rectangle<int> boxBounds() const { return getLocalBounds().withSizeKeepingCentre(580, 320); }
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AboutDialog)
 };
