@@ -183,7 +183,7 @@ Here you draw the shape played by the **Custom** surface. On the left is the pic
 
 When Surface is Bar or Rod, the page shows the bar or rod instead of the drawing tools.
 
-- Left: a 3D view of the bar or rod. Drag to rotate, use the wheel to zoom, double-click to reset. Bar is drawn with its thickness exaggerated twice, and its undercut follows Morph. The strike, bow and pickup points are marked.
+- Left: a 3D view of the bar or rod. Drag to rotate, use the wheel to zoom, double-click to reset. The X, Y and Z axes are shown at the lower left. Bar is drawn with its thickness exaggerated twice, and its undercut follows Morph. The strike, bow and pickup points are marked.
 - Right: the overtone ratios (to the lowest mode) and the modes played by the bow and feedback (ratios for Low, Mid and High). For Rod, also the strike, bow and pickup points (as fractions of the length).
 - The drawn shape (Height, Outline) is for the Custom plate and is not used by Bar or Rod. Set Surface back to Custom to return to the drawing tools.
 

@@ -413,6 +413,25 @@ void RodView::paint3D(juce::Graphics& g, juce::Rectangle<float> area, int axis)
         g.setFont(juce::FontOptions(12.f, juce::Font::bold));
         g.drawText(kLetters[pt], rr, juce::Justification::centred);
     }
+    // 軸の印 (左下。Custom ページの板の立体の図と同じ色)。この図では画面の右が x、上が z、奥が y
+    {
+        const juce::Point<float> o(area.getX() + 34.f, area.getBottom() - 34.f);
+        const V3 axes[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+        const juce::Colour cols[3] = {juce::Colour(0xffe06060), juce::Colour(0xff70c070), juce::Colour(0xff6090e0)};
+        const char* names[3] = {"X", "Y", "Z"};
+        int idx[3] = {0, 1, 2};
+        V3 ra[3];
+        for (int i = 0; i < 3; ++i) ra[i] = rotate(axes[i]);
+        std::sort(idx, idx + 3, [&](int a, int b) { return ra[a].y > ra[b].y; });  // 奥の軸から
+        g.setFont(juce::FontOptions(11.f, juce::Font::bold));
+        for (int i : idx) {
+            const juce::Point<float> e(o.x + float(ra[i].x) * 20.f, o.y - float(ra[i].z) * 20.f);
+            g.setColour(cols[i]);
+            g.drawLine(juce::Line<float>(o, e), 2.f);
+            const juce::Point<float> t(o.x + float(ra[i].x) * 29.f, o.y - float(ra[i].z) * 29.f);
+            g.drawText(names[i], juce::Rectangle<float>(t.x - 7, t.y - 7, 14, 14), juce::Justification::centred);
+        }
+    }
     g.setColour(juce::Colours::white.withAlpha(0.45f));
     g.setFont(juce::FontOptions(11.f));
     g.drawText(Lang::tr("ドラッグ: 回す   ホイール: 拡大・縮小   ダブルクリック: 元の向き", "Drag: rotate   Wheel: zoom   Double-click: reset"),
