@@ -53,7 +53,7 @@ OUTLINES = {
 def preset(name, note, surface="Dome", exciter="Mallet", bowmode="Low", shape=0.0, mallet="Classic", hardness=0.5,
            decay=1.0, pressure=1.0, speed=1.0, volume=-6.0, custom=FLAT, outline="Rounded square",
            material="Aluminium", width=0.7, edge="Free", envamount=0.0, envattack=0.0, envdecay=1.0, lforate=1.0, lfodepth=0.0,
-           tensionbend=0.0, releasemute=0.0, air=0.0, kettle=0.0, shell=0.0, shelltune=0.0, snare=0.0):
+           tensionbend=0.0, releasemute=0.0, air=0.0, kettle=0.0, shell=0.0, shelltune=0.0, snare=0.0, rodshape="Straight"):
     return name, {
         "format": "BZ-16 preset",
         "version": 1,
@@ -62,7 +62,7 @@ def preset(name, note, surface="Dome", exciter="Mallet", bowmode="Low", shape=0.
             "surface": surface, "exciter": exciter, "bowmode": bowmode,
             "pressure": pressure, "speed": speed, "shape": shape,
             "mallet": mallet, "hardness": hardness, "decay": decay, "volume": volume,
-            "material": material, "width": width, "edge": edge,
+            "material": material, "width": width, "edge": edge, "rodshape": rodshape,
             "envamount": envamount, "envattack": envattack, "envdecay": envdecay,
             "lforate": lforate, "lfodepth": lfodepth,
             "tensionbend": tensionbend, "releasemute": releasemute, "air": air, "kettle": kettle, "shell": shell, "shelltune": shelltune, "snare": snare,
@@ -151,6 +151,21 @@ PRESETS = [
     preset("Drum - Bowed Kettle", "A bowed kettle drum: a steady, hollow drone that follows the key.",
            surface="Drumhead", exciter="Bow", bowmode="Low", shape=1.0, decay=1.0, volume=-12.5, outline="Circle",
            air=0.6, kettle=0.8, shell=0.3),
+    # 棒 (Bar・Rod、2026-12-14)
+    preset("Bar - Marimba Bar", "A wooden bar with a deep undercut (1:4:10 overtones), struck with a felt mallet.",
+           surface="Bar", shape=1.0, mallet="Felt", hardness=0.45, decay=1.0, material="Wood", volume=7.5),
+    preset("Bar - Vibe Bar", "An aluminium bar with an undercut and a rubber mallet. Long, clear ring.",
+           surface="Bar", shape=1.0, mallet="Rubber", hardness=0.5, decay=1.5, volume=2.5),
+    preset("Bar - Bowed Bar", "A half-undercut aluminium bar bowed near its end, like a bowed vibraphone.",
+           surface="Bar", exciter="Bow", bowmode="Low", shape=0.5, decay=1.0, volume=-11.5),
+    preset("Rod - Tuning Fork", "A steel rod bent into a U, tapped with a rubber mallet. A pure, long tone.",
+           surface="Rod", rodshape="Fork", mallet="Rubber", hardness=0.4, decay=2.0, material="Steel", volume=3.5),
+    preset("Rod - Triangle", "A steel triangle struck with a metal beater. Bright and shimmering.",
+           surface="Rod", rodshape="Triangle", mallet="Metal", hardness=0.7, decay=1.5, material="Steel", volume=3.0),
+    preset("Rod - Bowed Helix", "A bowed steel coil. A steady tone over closely packed overtones.",
+           surface="Rod", rodshape="Helix", exciter="Bow", bowmode="Low", decay=1.0, material="Steel", volume=-13.0),
+    preset("Rod - Wire Feedback", "A freely bent wire held in feedback on its middle mode.",
+           surface="Rod", rodshape="Wire", exciter="Feedback", bowmode="Mid", decay=1.0, material="Steel", volume=-18.0),
 ]
 
 

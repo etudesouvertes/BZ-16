@@ -50,7 +50,7 @@ BZ-16 computes these modes from the shape of the plate with the finite element m
 
 ### Shape (Surface and Shape)
 
-- **Surface** selects the kind of curved surface: Dome, Saddle, Gutter, Free (an irregular surface), Custom (your own shape) or Drumhead (a stretched membrane, see below).
+- **Surface** selects the kind of curved surface: Dome, Saddle, Gutter, Free (an irregular surface), Custom (your own shape), Drumhead (a stretched membrane, see below), or Bar and Rod (bars and rods, see below).
 - **Shape** is the amount of bending, from a flat plate (0) to the selected surface (1). At Shape 1 the surface rises 15 mm from its lowest to its highest point.
 
 When the plate bends, only the modes that stretch the plate rise sharply in pitch; the others barely change. So turning Shape reshuffles the order of the partials. Shape also acts on notes that are already sounding.
@@ -80,6 +80,26 @@ The **Drumhead** surface is a flat plate with a clamped edge under tension. Like
 - With the rounded square outline, the Mid Bow mode of the bow and feedback plays a slightly higher mode than Mid on a clamped plate (the clamped plate's mode bows poorly around Shape 0.5). With other outlines the modes are chosen per outline, as on a clamped plate.
 - The air around the head can be approximated with Air, and the air inside a closed shell with Kettle (both on the Modulation page). The ring of the shell itself (a wooden or metal tube) can be added with Shell. With Air Off it sounds more metallic than a real drum.
 
+### Bars and rods (Bar and Rod)
+
+The **Bar** and **Rod** surfaces play a bar or a rod instead of a plate. Both ends are free (a suspended bar).
+
+- **Bar:** a straight rectangular aluminium bar, 40 cm long. **Shape** is the depth of the undercut. At 0 the bar is uncut (overtone ratios 1 : 2.76 : 5.40, a plain bar); at 1 the middle is cut deep like a marimba or vibraphone bar, and the ratios become about 1 : 4 : 10. Turning Shape changes only the overtone series, not the pitch.
+- **Rod:** a round steel rod (60 cm long, 8 mm across) bent into a shape. **Rod shape** selects the shape (it appears in place of Edge). The shape is fixed; Shape has no effect.
+
+| Rod shape | Shape |
+|---|---|
+| Straight | A straight round rod |
+| Fork | A rod bent into a U in the middle (a tuning fork) |
+| Triangle | A rod bent into a triangle |
+| Helix | A coil of three turns |
+| Wire | A freely bent wire |
+
+- Every shape has its lowest mode tuned to the key; the shape changes the overtone series.
+- The strike, bow and pickup points are fixed and cannot be moved (chapter 7).
+- A bar or rod has no edge, so Edge has no effect. The Drumhead settings on the Modulation page (Tension bend, Air and so on) have no effect either.
+- For the bow and feedback, Low, Mid and High are modes chosen per shape that bow well. With Helix, Low is the second-lowest mode (the lowest one cannot be bowed).
+
 ### Excitation (Exciter)
 
 - **Mallet:** strikes the plate once. It keeps ringing after you release the key until it dies away.
@@ -104,12 +124,15 @@ Settings that have no effect with the current choices are greyed out and cannot 
 | Exciter is Bow | Mallet, Hardness |
 | Exciter is Feedback | Mallet, Hardness, Speed |
 | Surface is Drumhead | Edge |
+| Surface is Bar | Edge |
+| Surface is Rod | Shape (Rod shape appears in place of Edge) |
 
 **Options**
 
 | Name | What it does |
 |---|---|
-| Surface | Kind of surface (Dome / Saddle / Gutter / Free / Custom / Drumhead). Set when a note starts; sounding notes keep their surface |
+| Surface | Kind of surface (Dome / Saddle / Gutter / Free / Custom / Drumhead / Bar / Rod). Set when a note starts; sounding notes keep their surface |
+| Rod shape | The rod shape when Surface is Rod (Straight / Fork / Triangle / Helix / Wire, chapter 3). Appears in place of Edge. Set when a note starts |
 | Edge | The plate edge (Free / Clamped, chapter 3). Fixed when you play a note. With Clamped, the plate on the Position page shows the edge as a frame. No effect with Drumhead (always clamped) |
 | Exciter | How the plate is played (Mallet / Bow / Feedback). Set when a note starts |
 | Bow mode | Mode played by the bow and feedback (Low / Mid / High). Set when a note starts |
@@ -120,7 +143,7 @@ Settings that have no effect with the current choices are greyed out and cannot 
 
 | Name | What it does |
 |---|---|
-| Shape | Amount of bending, from a flat plate (0) to the surface (1). The tension with Drumhead. Also acts on sounding notes |
+| Shape | Amount of bending, from a flat plate (0) to the surface (1). The tension with Drumhead, the undercut with Bar; no effect with Rod. Also acts on sounding notes |
 | Hardness | Mallet hardness. Harder means a shorter contact and a brighter sound |
 | Pressure | Bow pressure, or feedback strength (×0.7 to ×1.4) |
 | Speed | Bow speed (×0.7 to ×1.4) |
@@ -272,6 +295,15 @@ The plate shows the current shape seen from above, coloured by height (blue is l
 - With Edge set to Clamped, and with Drumhead, the edge hardly moves, so a strike point or a (Manual) pickup near the edge gives a quieter sound (on a free plate it is the opposite: the edge moves the most). A warning appears on the right when a point is close to the clamped edge: "quieter" below about −9 dB of the default point, "almost no sound" below about −18 dB.
 - With Edge set to Clamped, the edge is drawn as a thick frame. On a clamped plate no single bow position can play Low, Mid and High, so while B stays at its starting position, each Bow mode uses its own point that bows well (the picture shows that point). Once you move B, every Bow mode uses that point. The Auto pickups also switch to points chosen for the clamped plate. Drumhead works the same way, except that with the rounded square outline its Mid bow point and Auto pickups differ from Clamped (Mid plays a different mode; see chapter 3).
 
+**Bars and rods (Bar, Rod)**
+
+When Surface is Bar or Rod, the page draws the bar or rod instead of the plate (Figure 5). Bar is seen from the side (thickness exaggerated three times), and its undercut follows Shape. Rod is seen from above at an angle.
+
+- The strike, bow and pickup points are fixed and cannot be moved (dragging, the knobs and Pickup have no effect).
+- The pickups L and R are at the two ends of the rod. The bow (B) is near one end, except that Triangle Mid and High bow at 1/5 of the length (High barely bows near the end).
+
+![Figure 5 Position page (Surface Rod, Rod shape Triangle)](images/en/rod.png)
+
 **Warnings**
 
 If the bow point is close to a node (a line that does not move) of the bowed mode, the bow and feedback cannot work well, and a warning appears on the right.
@@ -281,7 +313,7 @@ If the bow point is close to a node (a line that does not move) of the bowed mod
 
 ## 8. Scope page
 
-![Figure 5 Scope page](images/en/scope.png)
+![Figure 6 Scope page](images/en/scope.png)
 
 Shows the output waveform (top) and spectrum (bottom), averaged over the left and right channels.
 
@@ -299,7 +331,7 @@ Shows the output waveform (top) and spectrum (bottom), averaged over the left an
 
 ## 9. Effects page
 
-![Figure 6 Effects page (Chorus and Reverb on)](images/en/effects.png)
+![Figure 7 Effects page (Chorus and Reverb on)](images/en/effects.png)
 
 Effects on the output. They follow Volume and run from left to right (Chorus → Flanger → Delay → Reverb). The check box next to each name turns that effect on or off. An effect that is off is not computed, so it adds no CPU load. Switching an effect on or off crossfades briefly, so there is no click.
 
@@ -386,6 +418,7 @@ Select them with "Factory..." in the top row. They also appear in your DAW's pro
 - **Bow:** bowed sounds.
 - **Feedback:** feedback sounds.
 - **Morph:** sounds whose shape changes as they play, through Shape or Modulation.
+- **Bar, Rod:** bars and rods (Marimba Bar, Tuning Fork, Triangle and others).
 - **Drum:** Drumhead sounds, using Tension bend, Air, Kettle, Shell, Snare and Release mute (Timpani, Wood Tom, Snare, Bowed Kettle and others). The round ones take about 15 seconds of computing after you select them before they sound with their outline.
 
 ### Saving and loading
@@ -422,6 +455,8 @@ On a flat plate (Shape 0), every surface plays at the intended pitch over the fu
 | Saddle | Mid: A#8 (note 118) |
 | Gutter | Mid: B8 (note 119), High: G#6 (note 92) |
 | Free | None |
+
+With bars and rods, High on Bar at Shape 1 and on the Helix rod may fail to bow at C7 (note 96) (checked once per octave over notes 36–96; everything else kept sounding).
 
 With Edge set to Clamped, the bow and feedback keep sounding in the high range as well (checked on all surfaces at Shape 0 and 1). Drumhead also kept sounding at Shape 0, 0.5 and 1 over notes 36–96.
 

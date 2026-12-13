@@ -97,6 +97,11 @@ int main(int argc, char** argv)
     eng.loadBowMap(std::string(mapC.begin(), mapC.end()), true);
     const auto mapD = readAll(dir + "/bowmap/bowmap_drum.txt");
     eng.loadBowMap(std::string(mapD.begin(), mapD.end()), true);
+    ShapeTable tabR;  // 棒 (Bar・Rod)
+    tabR.load(dir + "/tables_rod", {"bar", "straight", "fork", "triangle", "helix", "wire"});
+    eng.setRodTable(tabR);
+    const auto mapR = readAll(dir + "/bowmap/bowmap_rod.txt");
+    eng.loadRodBowMap(std::string(mapR.begin(), mapR.end()));
     {
         const auto airD = readAll(dir + "/tables_clamped/drum_air.bin");
         eng.setDrumAir(reinterpret_cast<const float*>(airD.data()), airD.size() / sizeof(float));
@@ -111,7 +116,7 @@ int main(int argc, char** argv)
     const std::string jsonCs(jsonC.begin(), jsonC.end());
     builder.setClampedData(jsonCs, flatC.data(), flatC.size());
 
-    const std::vector<std::string> surfaces {"Dome", "Saddle", "Gutter", "Free", "Custom", "Drumhead"};
+    const std::vector<std::string> surfaces {"Dome", "Saddle", "Gutter", "Free", "Custom", "Drumhead", "Bar", "Rod"};
     const std::vector<std::string> exciters {"Mallet", "Bow", "Feedback"};
     const std::vector<std::string> modes {"Low", "Mid", "High"};
     int bad = 0;
@@ -141,6 +146,7 @@ int main(int argc, char** argv)
             for (int i = 0; i < kNumMaterials; ++i) if (m == kMaterials[i].name) p.material = i;
         }
         if (has(s, "edge")) p.edge = str(s, "edge") == "Clamped" ? 1 : 0;
+        p.rodShape = has(s, "rodshape") ? indexOf(std::vector<std::string> {"Straight", "Fork", "Triangle", "Helix", "Wire"}, str(s, "rodshape")) : 0;
         builder.setClamped(p.edge == 1);
         builder.setDrum(p.surface == kDrumSurface);
         if (has(s, "mallet")) {

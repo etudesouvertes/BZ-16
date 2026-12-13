@@ -16,6 +16,7 @@
     "material": "Aluminium",
     "width": 0.7,
     "edge": "Free",
+    "rodshape": "Straight",
     "envamount": 1.0,
     "envattack": 1.5,
     "envdecay": 10.0,

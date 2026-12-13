@@ -49,6 +49,7 @@ private:
 
     BZ16Processor& proc;
     std::array<Choice, 6> choices;
+    Choice rodShape;  // Surface が Rod のとき Edge の場所に出す
     std::array<Knob, 7> knobs;
     std::array<Knob, 5> modKnobs;  // 変形量の自動化 (エンベロープと LFO)
     std::array<Knob, 7> strikeKnobs;  // Modulation ページの下の段: Tension bend (ドラムヘッドのマレット)・Air・Kettle・Shell・Shell tune・Snare (ドラムヘッド)・Release mute

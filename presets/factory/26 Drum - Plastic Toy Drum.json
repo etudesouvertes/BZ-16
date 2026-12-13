@@ -16,6 +16,7 @@
     "material": "Plastic",
     "width": 0.7,
     "edge": "Free",
+    "rodshape": "Straight",
     "envamount": 0.0,
     "envattack": 0.0,
     "envdecay": 1.0,

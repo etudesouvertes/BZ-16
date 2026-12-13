@@ -7,7 +7,7 @@
 
 namespace {
 constexpr int kRes = 400;  // 図の解像度 (長い辺の画素数)
-const char* kSurfaceNames[] = {"Dome", "Saddle", "Gutter", "Free", "Custom", "Drumhead"};
+const char* kSurfaceNames[] = {"Dome", "Saddle", "Gutter", "Free", "Custom", "Drumhead", "Bar", "Rod"};
 }
 
 bool SurfacePreview::update()
@@ -122,7 +122,7 @@ void SurfacePreview::draw(juce::Graphics& g, const std::function<juce::Point<flo
 
 juce::String SurfacePreview::label() const
 {
-    juce::String name = kSurfaceNames[juce::jlimit(0, 5, surface)];
+    juce::String name = kSurfaceNames[juce::jlimit(0, 7, surface)];
     if (surface == bz16::kCustomSurface && bz16::isFlatHeights(heights)) name << Lang::tr("（平ら）", " (flat)");
     name << "  -  Shape " << juce::String(std::max(0.f, amount), 2);
     if (surface == bz16::kDrumSurface) name << Lang::tr("（張力）", " (tension)");

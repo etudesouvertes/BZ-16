@@ -54,6 +54,21 @@ juce_add_binary_data(BZ16TablesClamped
         data/bowmap/bowmap_clamped.txt
         data/bowmap/bowmap_drum.txt)
 target_link_libraries(BZ16 PUBLIC BZ16TablesClamped)
+# 棒 (Bar・Rod、python/rod/export_rod_tables.py が作る)。ファイル名が同じものがあるので名前空間を分ける
+juce_add_binary_data(BZ16TablesRod
+    HEADER_NAME TablesRodData.h
+    NAMESPACE TablesRodData
+    SOURCES
+        data/tables_rod/tables.json
+        data/tables_rod/bar.bin
+        data/tables_rod/straight.bin
+        data/tables_rod/fork.bin
+        data/tables_rod/triangle.bin
+        data/tables_rod/helix.bin
+        data/tables_rod/wire.bin
+        data/tables_rod/rod_geom.json
+        data/bowmap/bowmap_rod.txt)
+target_link_libraries(BZ16 PUBLIC BZ16TablesRod)
 
 # 工場出荷のプリセット (python/make_factory_presets.py が作る presets/factory/NN Name.json)
 file(GLOB BZ16_FACTORY_PRESETS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/presets/factory/*.json)

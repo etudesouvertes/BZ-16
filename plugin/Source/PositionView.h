@@ -2,6 +2,7 @@
 // 左に板の図 (今の形の高さで色分け。印をドラッグ、ダブルクリックで初期位置)、右に点ごとの X・Y つまみ。つまみと印は同じパラメーターにつながる。
 // 位置のパラメーターは今の輪郭 (角の丸い正方形) の上の座標 (cm)。Custom で輪郭を変えているときは、
 // 音源と同じ写し方 (outline::mapPointFast) で輪郭に合わせて表示し、ドラッグは逆向きに写して書く。
+// Surface が Bar・Rod のときは棒を描き、位置は固定 (動かせない。2026-12-14 ユーザー決定)。Bar は横から見た裏の削り、Rod は斜めから見た形。
 #pragma once
 #include "PluginProcessor.h"
 #include "SurfacePreview.h"
@@ -41,6 +42,9 @@ private:
     bool manual() const;
     bool mallet() const;
     bool clamped() const;  // Edge が Clamped (既定の弓・収音点が違い、縁を枠として描く)
+    int rodAxis() const;   // 棒の表の軸 (0: Bar、1〜5: Rod の形)。板なら -1
+    void paintRod(juce::Graphics&, int axis);
+    void setRodMode(bool on);
 
     BZ16Processor& proc;
     std::vector<bz16::Vec2> stdPoly, poly;   // 今の輪郭、表示している輪郭 (m)
@@ -51,6 +55,10 @@ private:
     juce::Rectangle<float> plateArea;
     double scale = 1, cx = 0, cy = 0;        // m → 画素
     int drag = -1;
+    bool rodMode = false;
+    // 棒の形 (data/tables_rod/rod_geom.json): Bar の厚さの割合 (Shape の 11 段 × 長さ方向)、Rod の中心線 (形ごと、m)
+    std::vector<std::vector<float>> barProfiles;
+    std::array<std::vector<std::array<float, 3>>, bz16::kNumRodShapes> rodPoints;
 
     struct Knob {
         juce::Slider slider;

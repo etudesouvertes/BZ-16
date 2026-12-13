@@ -50,7 +50,7 @@ BZ-16 は、板の形からこのモードを有限要素法で計算し、40 �
 
 ### 形（Surface と Shape）
 
-- **Surface** で曲面の種類を選びます。Dome（ドーム）、Saddle（鞍形）、Gutter（樋）、Free（自由な起伏）、Custom（自分で描いた形）、Drumhead（張った膜、下の節）。
+- **Surface** で曲面の種類を選びます。Dome（ドーム）、Saddle（鞍形）、Gutter（樋）、Free（自由な起伏）、Custom（自分で描いた形）、Drumhead（張った膜、下の節）、Bar・Rod（棒、下の節）。
 - **Shape** は、平らな板（0）から選んだ曲面（1）までの変形量です。曲面の高低差は、Shape 1 で 15mm です。
 
 板を曲げると、伸び縮みを伴うモードだけが大きく音程を上げ、ほかのモードはほとんど変わりません。そのため、Shape を回すと倍音の並びが入れ替わるように変わります。Shape は音が鳴っている間にも効きます。
@@ -80,6 +80,26 @@ Surface の **Drumhead** は、縁を固定した平らな板に張力をかけ�
 - 弓・フィードバックの Bow mode の Mid は、輪郭が角の丸い正方形なら、Clamped の板の Mid より少し高いモードを鳴らします（Clamped の板と同じモードでは、Shape 0.5 あたりで鳴りにくいため）。ほかの輪郭では、Clamped の板と同じく輪郭ごとに選びます。
 - 膜のまわりの空気は Air、閉じた胴の中の空気は Kettle（どちらも Modulation ページ）で近似的に入れられます。胴そのもの（木や金属の筒）の鳴りは Shell で足せます。Air が Off なら、本物の太鼓より金属的な響きになります。
 
+### 棒（Bar と Rod）
+
+Surface の **Bar** と **Rod** は、板ではなく棒を鳴らします。両端は自由です（吊るした棒）。
+
+- **Bar:** まっすぐな長方形のアルミの棒（長さ 40cm）。**Shape** は裏の削りの深さです。0 は削らない棒（倍音の比 1 : 2.76 : 5.40、まっすぐな棒の音）、1 はマリンバやビブラフォンの音板のように中央を深く削った棒で、倍音の比が約 1 : 4 : 10 になります。Shape を回しても音程は変わらず、倍音の並びだけが変わります。
+- **Rod:** 鋼の丸い棒（長さ 60cm、直径 8mm）を曲げた形。形は **Rod shape** で選びます（Edge の場所に出ます）。形は決まっていて、Shape は効きません。
+
+| Rod shape | 形 |
+|---|---|
+| Straight | まっすぐな丸い棒 |
+| Fork | 中央で U 字に曲げた棒（音叉の形） |
+| Triangle | 三角形に曲げた棒（トライアングル） |
+| Helix | 3 巻きのらせん |
+| Wire | 自由に曲げた針金 |
+
+- どの形も、いちばん低いモードを鍵盤の音程に合わせます。形で倍音の並びが変わります。
+- 打点・弓・収音点の位置は決まっていて、動かせません（7 章）。
+- 棒には縁がないので、Edge は効きません。Modulation ページのドラムヘッドの項目（Tension bend・Air など）も効きません。
+- 弓・フィードバックの Low・Mid・High は、形ごとに鳴りやすいモードを選んであります。Helix の Low は、いちばん低いモードではなくその次のモードです（いちばん低いモードは弓で鳴りません）。
+
 ### 鳴らし方（Exciter）
 
 - **Mallet:** マレットで 1 回叩きます。鍵盤を離しても、板が鳴り止むまで響きます。
@@ -104,12 +124,15 @@ Surface の **Drumhead** は、縁を固定した平らな板に張力をかけ�
 | Exciter が Bow | Mallet・Hardness |
 | Exciter が Feedback | Mallet・Hardness・Speed |
 | Surface が Drumhead | Edge |
+| Surface が Bar | Edge |
+| Surface が Rod | Shape（Edge の場所に Rod shape が出る） |
 
 **選択**
 
 | 名前 | はたらき |
 |---|---|
-| Surface | 曲面の種類（Dome / Saddle / Gutter / Free / Custom / Drumhead）。弾いたときに決まり、鳴っている音は前の曲面のまま |
+| Surface | 曲面の種類（Dome / Saddle / Gutter / Free / Custom / Drumhead / Bar / Rod）。弾いたときに決まり、鳴っている音は前の曲面のまま |
+| Rod shape | Surface が Rod のときの棒の形（Straight / Fork / Triangle / Helix / Wire、3 章）。Edge の場所に出る。弾いたときに決まる |
 | Edge | 板の縁（Free / Clamped、3 章）。弾いたときに決まる。Clamped では Position ページの板に縁の枠を描く。Drumhead では効かない（いつも固定） |
 | Exciter | 鳴らし方（Mallet / Bow / Feedback）。弾いたときに決まる |
 | Bow mode | 弓・フィードバックで鳴らすモード（Low / Mid / High）。弾いたときに決まる |
@@ -120,7 +143,7 @@ Surface の **Drumhead** は、縁を固定した平らな板に張力をかけ�
 
 | 名前 | はたらき |
 |---|---|
-| Shape | 平らな板（0）から曲面（1）までの変形量。Drumhead では張力。鳴っている音にも効く |
+| Shape | 平らな板（0）から曲面（1）までの変形量。Drumhead では張力、Bar では裏の削り。Rod では効かない。鳴っている音にも効く |
 | Hardness | マレットの硬さ。硬いほど当たる時間が短く、明るい音になる |
 | Pressure | 弓圧、またはフィードバックの強さ（0.7〜1.4 倍） |
 | Speed | 弓の速さ（0.7〜1.4 倍） |
@@ -271,6 +294,15 @@ Surface の **Custom** で鳴らす形を描きます。左が編集する図、
 - Custom と Drumhead で輪郭を変えたときは、点も輪郭に合わせて動きます。
 - Edge が Clamped のときは、縁を太い枠で描きます。縁を固定した板は、弓の位置ひとつで Low・Mid・High の全部を鳴らせないので、B を初めの位置のままにしておくと、Bow mode ごとに鳴りやすい点を使います（図にもその点を出します）。B を動かすと、どの Bow mode でもその点を使います。Auto の収音点も、Clamped 用の点になります。Drumhead も同じです。ただし輪郭が角の丸い正方形の Drumhead では、Mid の弓の点と Auto の収音点が Clamped と違います（Mid で鳴らすモードが違うため。3 章）。
 
+**棒（Bar・Rod）**
+
+Surface が Bar・Rod のときは、板の代わりに棒を描きます（図 5）。Bar は横から見た図（厚さは 3 倍に強調）で、Shape で裏の削りが変わります。Rod は斜め上から見た図です。
+
+- 打点・弓・収音点の位置は決まっていて、動かせません（ドラッグ・つまみ・Pickup は効きません）。
+- 収音点 L・R は棒の両端です。弓（B）は端の近くです。ただし Triangle の Mid・High は、長さの 1/5 の所を弓で鳴らします（端の近くでは High が鳴りにくいため）。
+
+![図 5 Position ページ（Surface が Rod、Rod shape が Triangle）](images/rod.png)
+
 **警告**
 
 弓の点が、鳴らすモードの節（振動しない線）に近いと、弓やフィードバックがうまく働きません。その場合は右に警告を出します。
@@ -285,7 +317,7 @@ Edge が Clamped のときと Drumhead では、縁がほとんど動かない�
 
 ## 8. Scope ページ
 
-![図 5 Scope ページ](images/scope.png)
+![図 6 Scope ページ](images/scope.png)
 
 出力の波形（上）とスペクトル（下）を表示します。左右のチャンネルを平均した音です。
 
@@ -303,7 +335,7 @@ Edge が Clamped のときと Drumhead では、縁がほとんど動かない�
 
 ## 9. Effects ページ
 
-![図 6 Effects ページ（Chorus と Reverb を On）](images/effects.png)
+![図 7 Effects ページ（Chorus と Reverb を On）](images/effects.png)
 
 出口にかけるエフェクトです。Volume の後に、左の区画から順（Chorus → Flanger → Delay → Reverb）にかかります。各区画の名前の左のチェックで On / Off します。Off の区画は計算しないので、CPU の負荷は増えません。On / Off を切り替えたときは、短く音をつないでプツッと鳴らないようにしています。
 
@@ -390,6 +422,7 @@ Edge が Clamped のときと Drumhead では、縁がほとんど動かない�
 - **Bow:** 弓の音。
 - **Feedback:** フィードバックの音。
 - **Morph:** Shape や Modulation で、鳴らしながら形が変わる音。
+- **Bar・Rod:** 棒の音（Marimba Bar・Tuning Fork・Triangle など）。
 - **Drum:** Drumhead の音。Tension bend・Air・Kettle・Shell・Snare・Release mute を使っています（Timpani・Wood Tom・Snare・Bowed Kettle など）。丸い輪郭のものは、選んでから約 15 秒の計算の後にその輪郭の音になります。
 
 ### 保存と読み込み
@@ -426,6 +459,8 @@ BZ-16 は、弓と板の間の摩擦を物理の式で計算しています。�
 | Saddle | Mid：A#8（ノート 118）から上 |
 | Gutter | Mid：B8（ノート 119）から上、High：G#6（ノート 92）から上 |
 | Free | なし |
+
+棒では、Bar の Shape 1 の High と Rod の Helix の High が C7（ノート 96）で鳴りにくいことがあります（ノート 36〜96 を 1 オクターブごとに調べた範囲では、ほかは持続しました）。
 
 Edge が Clamped の板は、高い音域でも弓・フィードバックが持続します（Shape 0・1 の全曲面で調べた範囲）。Drumhead も、Shape 0・0.5・1、ノート 36〜96 で持続しました。
 

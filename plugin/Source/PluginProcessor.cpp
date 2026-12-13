@@ -3,6 +3,7 @@
 #include "CustomShape.h"
 #include "TablesData.h"
 #include "TablesClampedData.h"
+#include "TablesRodData.h"
 #include "FactoryPresets.h"
 #include "PluginEditor.h"
 
@@ -47,6 +48,18 @@ BZ16Processor::BZ16Processor()
     engine.loadBowMap(std::string(mapC, size_t(size)), true);
     const char* mapD = TablesClampedData::getNamedResource("bowmap_drum_txt", size);
     engine.loadBowMap(std::string(mapD, size_t(size)), true);
+    {  // 棒 (Bar・Rod)。形は固定で、表は軸ごと (bar・straight・fork・triangle・helix・wire)
+        const char* jsonR = TablesRodData::getNamedResource("tables_json", size);
+        tablesJsonR.assign(jsonR, size_t(size));
+        tableR.parseHeader(tablesJsonR);
+        for (int s = 0; s <= bz16::kNumRodShapes; ++s) {
+            const char* bin = TablesRodData::getNamedResource((std::string(bz16::rodKey(s)) + "_bin").c_str(), size);
+            tableR.addAxis(bz16::rodKey(s), bin, size_t(size));
+        }
+        engine.setRodTable(tableR);
+        const char* mapR = TablesRodData::getNamedResource("bowmap_rod_txt", size);
+        engine.loadRodBowMap(std::string(mapR, size_t(size)));
+    }
 
     int flatSize = 0, meshSize = 0;
     const char* flat = TablesData::getNamedResource("dome_bin", flatSize);
@@ -147,9 +160,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
                                                  return (v > 0.f ? "+" : "") + String(v, 1) + " dB"; })
                                              .withValueFromStringFunction(parse);
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"surface", 1}, "Surface",
-                                                 StringArray {"Dome", "Saddle", "Gutter", "Free", "Custom", "Drumhead"}, 0));
+                                                 StringArray {"Dome", "Saddle", "Gutter", "Free", "Custom", "Drumhead", "Bar", "Rod"}, 0));
     // 板の縁 (発音時に決まる)。Free: 全周自由端 (以前の板)、Clamped: 全周固定
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"edge", 1}, "Edge", StringArray {"Free", "Clamped"}, 0));
+    // Surface が Rod のときの棒の形 (発音時に決まる。形は固定)
+    l.add(std::make_unique<AudioParameterChoice>(ParameterID {"rodshape", 1}, "Rod shape",
+                                                 StringArray {"Straight", "Fork", "Triangle", "Helix", "Wire"}, 0));
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"exciter", 1}, "Exciter",
                                                  StringArray {"Mallet", "Bow", "Feedback"}, 0));
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"bowmode", 1}, "Bow mode",
@@ -354,6 +370,7 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     p.material = int(apvts.getRawParameterValue("material")->load());
     p.mallet = int(apvts.getRawParameterValue("mallet")->load());
     p.edge = int(apvts.getRawParameterValue("edge")->load());
+    p.rodShape = int(apvts.getRawParameterValue("rodshape")->load());
     p.drumCustom = outlineCustom.load();
     p.wheel = wheel.load();
     p.envAmount = apvts.getRawParameterValue("envamount")->load();
@@ -509,7 +526,7 @@ juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce:
         if (!rp || rp->getParameterID() == "fxenable") continue;
         if (!params.hasProperty(rp->getParameterID())) {
             // ないものは今の値のまま。ただし後から足したマレットの種類・縁・位置は、ない古いファイルでは既定 (以前の音) にする
-            static const juce::StringArray resetIfMissing {"mallet", "edge", "strikex", "strikey", "bowx", "bowy", "pickup",
+            static const juce::StringArray resetIfMissing {"mallet", "edge", "rodshape", "strikex", "strikey", "bowx", "bowy", "pickup",
                                                            "pickuplx", "pickuply", "pickuprx", "pickupry", "tensionbend", "releasemute", "air", "kettle", "shell", "shelltune", "snare"};
             // エフェクトがない古いファイルは、エフェクトを全部既定 (Off) にする
             const bool fx = rp->getParameterID().startsWith("chorus") || rp->getParameterID().startsWith("flanger")

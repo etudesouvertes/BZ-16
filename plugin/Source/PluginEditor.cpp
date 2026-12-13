@@ -98,6 +98,17 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         addAndMakeVisible(c.label);
     }
 
+    {
+        auto* param = dynamic_cast<juce::AudioParameterChoice*>(p.apvts.getParameter("rodshape"));
+        rodShape.box.addItemList(param->choices, 1);
+        rodShape.box.setWantsKeyboardFocus(false);
+        addChildComponent(rodShape.box);
+        rodShape.attachment = std::make_unique<ComboAttachment>(p.apvts, "rodshape", rodShape.box);
+        rodShape.label.setText("Rod shape", juce::dontSendNotification);
+        rodShape.label.setJustificationType(juce::Justification::centredRight);
+        addChildComponent(rodShape.label);
+    }
+
     const char* ids[] = {"shape", "hardness", "pressure", "speed", "decay", "width", "volume"};
     const char* names[] = {"Shape", "Hardness", "Pressure", "Speed", "Decay", "Width", "Volume"};
     for (int i = 0; i < 7; ++i) {
@@ -287,8 +298,14 @@ void BZ16Editor::applyLanguage()
     for (auto& b : autoGain)
         b.setTooltip(tr("かけて下がった音量を自動で補います（約 2 秒の平均。うねりの上下は残ります）。Off なら補いません",
                         "Makes up the level lost by the effect (averaged over about 2 s, so the sweep still rises and falls). Off: no make-up"));
-    choices[0].box.setTooltip(tr("板の形。Dome・Saddle・Gutter・Free: Shape で曲げる。Custom: 描いた形。Drumhead: 縁を固定した平らな膜で、Shape は張力（0 で固定した板、1 で膜）",
-                                 "Plate shape. Dome, Saddle, Gutter, Free: Shape bends the plate. Custom: the drawn shape. Drumhead: a flat membrane with a clamped edge; Shape is the tension (0: clamped plate, 1: membrane)"));
+    choices[0].box.setTooltip(tr("板の形。Dome・Saddle・Gutter・Free: Shape で曲げる。Custom: 描いた形。Drumhead: 縁を固定した平らな膜で、Shape は張力（0 で固定した板、1 で膜）。"
+                                 "Bar: まっすぐな長方形の棒で、Shape は裏の削り（1 でマリンバのような 1:4:10 の倍音）。Rod: 曲がった丸い棒（形は Rod shape）",
+                                 "Plate shape. Dome, Saddle, Gutter, Free: Shape bends the plate. Custom: the drawn shape. Drumhead: a flat membrane with a clamped edge; Shape is the tension (0: clamped plate, 1: membrane). "
+                                 "Bar: a straight rectangular bar; Shape is the undercut (1: marimba-like 1:4:10 overtones). Rod: a bent round rod (shape set by Rod shape)"));
+    rodShape.box.setTooltip(tr("Rod の形（鋼の丸い棒、長さ 60cm）。Straight: まっすぐ。Fork: U 字（音叉）。Triangle: 三角形（トライアングル）。Helix: らせん。Wire: 自由に曲げた針金。"
+                               "音程はいちばん低いモードを鍵盤に合わせ、形で倍音の並びが変わります",
+                               "Rod shape (round steel rod, 60 cm long). Straight. Fork: a U bend (tuning fork). Triangle. Helix: a coil. Wire: a freely bent wire. "
+                               "The lowest mode is tuned to the key; the shape changes the overtone series"));
     choices[1].box.setTooltip(tr("板の縁。Free: 縁が自由に動く。Clamped: 縁を枠に固定（曲げると音程が大きく上がる。描いた形は計算し直す）",
                                  "Plate edge. Free: the edge moves freely. Clamped: the edge is fixed to a frame (bending raises the pitch a lot; the custom shape is recomputed)"));
     modTitle.setText(tr("Shape modulation（音ごと）: 打鍵ごとに、エンベロープと LFO で板が曲がります。Shape とモジュレーションホイールの分に足されます",
@@ -424,7 +441,16 @@ void BZ16Editor::timerCallback()
         if (sustainLabel.getText() != t) sustainLabel.setText(t, juce::dontSendNotification);
     }
     {  // 今の設定で効かない項目は灰色に: ドラムヘッドの Edge (縁は常に固定)、Exciter ごとに使わない項目
-        const bool drum = int(proc.apvts.getRawParameterValue("surface")->load()) == bz16::kDrumSurface;
+        const int surf = int(proc.apvts.getRawParameterValue("surface")->load());
+        const bool drum = surf == bz16::kDrumSurface;
+        // Rod: Edge の場所に Rod shape を出す。Bar・Rod は縁がない (両端自由)、Rod は形が固定で Shape を使わない
+        const bool rod = surf == bz16::kRodSurface, bar = surf == bz16::kBarSurface;
+        if (rodShape.box.isVisible() != rod) {
+            rodShape.box.setVisible(rod);
+            rodShape.label.setVisible(rod);
+            choices[1].box.setVisible(!rod);
+            choices[1].label.setVisible(!rod);
+        }
         const int ex = int(proc.apvts.getRawParameterValue("exciter")->load());
         const bool mallet = ex == int(bz16::Exciter::Mallet), bow = ex == int(bz16::Exciter::Bow);
         auto setActive = [](juce::Component& box, juce::Component& label, bool on) {
@@ -434,7 +460,8 @@ void BZ16Editor::timerCallback()
             label.setEnabled(on);
             label.setAlpha(on ? 1.f : 0.4f);
         };
-        setActive(choices[1].box, choices[1].label, !drum);
+        setActive(choices[1].box, choices[1].label, !drum && !bar);
+        setActive(knobs[0].slider, knobs[0].label, !rod);       // Shape (Rod は形が固定)
         setActive(choices[4].box, choices[4].label, mallet);     // Mallet
         setActive(knobs[1].slider, knobs[1].label, mallet);      // Hardness
         setActive(choices[3].box, choices[3].label, !mallet);    // Bow mode (弓・フィードバック)
@@ -599,6 +626,10 @@ void BZ16Editor::resized()
                 choices[size_t(i)].label.setBounds(row.removeFromLeft(72));
                 row.removeFromLeft(6);
                 choices[size_t(i)].box.setBounds(row.withTrimmedRight(8));
+                if (i == 1) {
+                    rodShape.label.setBounds(choices[1].label.getBounds());
+                    rodShape.box.setBounds(choices[1].box.getBounds());
+                }
             }
         };
         auto knob = [&](int i) {

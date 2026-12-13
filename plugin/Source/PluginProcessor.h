@@ -74,8 +74,9 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     bz16::ShapeTable table;
     bz16::ShapeTable tableC;  // 縁を固定した板
+    bz16::ShapeTable tableR;  // 棒 (Bar・Rod)
     bz16::Engine engine;
-    std::string tablesJson, tablesJsonC;
+    std::string tablesJson, tablesJsonC, tablesJsonR;
     std::unique_ptr<bz16::CustomBuilder> builder;
     std::atomic<bool> outlineCustom {false};  // 描いた輪郭が今のもの (角の丸い正方形) と違う (Drumhead の枠を使うか)
     std::vector<float> mono, right;
