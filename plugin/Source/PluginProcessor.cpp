@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "Lang.h"
 #include "CustomShape.h"
+#include "BarBuilder.h"
 #include "TablesData.h"
 #include "TablesClampedData.h"
 #include "TablesRodData.h"
@@ -59,6 +60,8 @@ BZ16Processor::BZ16Processor()
         engine.setRodTable(tableR);
         const char* mapR = TablesRodData::getNamedResource("bowmap_rod_txt", size);
         engine.loadRodBowMap(std::string(mapR, size_t(size)));
+        barBuilder = std::make_unique<bz16::BarBuilder>(engine, tablesJsonR);
+        barBuilder->request(bz16::barDefaultCtrl());  // 計算は Bar profile: Custom を使うまで待つ
     }
 
     int flatSize = 0, meshSize = 0;
@@ -101,9 +104,44 @@ juce::String BZ16Processor::loadFactoryPreset(int i)
 BZ16Processor::~BZ16Processor()
 {
     builder.reset();  // 計算中なら終わるまで待つ (Engine より先に止める)
+    barBuilder.reset();
 }
 
 bz16::CustomStatus BZ16Processor::customStatus() const { return builder->status(); }
+
+bz16::BarStatus BZ16Processor::barStatus() const { return barBuilder ? barBuilder->status() : bz16::BarStatus {}; }
+
+bz16::BarCtrl BZ16Processor::getBarCtrl() const
+{
+    const auto tok = juce::StringArray::fromTokens(apvts.state.getProperty("barcustom").toString(), " ", "");
+    if (tok.size() != bz16::kBarCtrl) return bz16::barDefaultCtrl();
+    bz16::BarCtrl c {};
+    for (int i = 0; i < bz16::kBarCtrl; ++i) c[size_t(i)] = juce::jlimit(bz16::kBarMinThick, 1.0, tok[i].getDoubleValue());
+    return c;
+}
+
+void BZ16Processor::setBarCtrl(const bz16::BarCtrl& c)
+{
+    juce::StringArray tok;
+    for (double x : c) tok.add(juce::String(juce::jlimit(bz16::kBarMinThick, 1.0, x), 4));
+    apvts.state.setProperty("barcustom", tok.joinIntoString(" "), nullptr);
+    requestBar();
+}
+
+void BZ16Processor::requestBar()
+{
+    if (!barBuilder) return;
+    // 保存した (丸めた) 値で計算する。音を作るスレッドが動いていなくても、Custom なら計算する
+    if (apvts.getRawParameterValue("barprofile")->load() > 0.5f) barBuilder->setWanted(true);
+    barBuilder->request(getBarCtrl());
+}
+
+void BZ16Processor::requestBarTune(double r2, double r3)
+{
+    if (!barBuilder) return;
+    barBuilder->setWanted(true);
+    barBuilder->requestTune(r2, r3);
+}
 
 BZ16Processor::Heights BZ16Processor::getCustomHeights() const
 {
@@ -166,6 +204,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
     // Surface が Rod のときの棒の形 (発音時に決まる。形は固定)
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"rodshape", 1}, "Rod shape",
                                                  StringArray {"Straight", "Fork", "Triangle", "Helix", "Wire"}, 0));
+    // Surface が Bar のときの裏の削り。Standard: 既存の Bar、Custom: Custom ページで描いた削り (Morph 0 は削らない棒、1 で描いた形)
+    l.add(std::make_unique<AudioParameterChoice>(ParameterID {"barprofile", 1}, "Bar profile", StringArray {"Standard", "Custom"}, 0));
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"exciter", 1}, "Exciter",
                                                  StringArray {"Mallet", "Bow", "Feedback"}, 0));
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"bowmode", 1}, "Bow mode",
@@ -371,6 +411,8 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     p.mallet = int(apvts.getRawParameterValue("mallet")->load());
     p.edge = int(apvts.getRawParameterValue("edge")->load());
     p.rodShape = int(apvts.getRawParameterValue("rodshape")->load());
+    p.barCustom = apvts.getRawParameterValue("barprofile")->load() > 0.5f;
+    if (barBuilder) barBuilder->setWanted(p.barCustom);
     p.drumCustom = outlineCustom.load();
     p.wheel = wheel.load();
     p.envAmount = apvts.getRawParameterValue("envamount")->load();
@@ -481,6 +523,7 @@ void BZ16Processor::setStateInformation(const void* data, int sizeInBytes)
             builder->setDrum(int(apvts.getRawParameterValue("surface")->load()) == bz16::kDrumSurface);
             builder->setNeedBowMap(int(apvts.getRawParameterValue("exciter")->load()) != int(bz16::Exciter::Mallet));
             builder->request(getCustomHeights(), getCustomOutline());
+            requestBar();
         }
 }
 
@@ -509,6 +552,9 @@ juce::String BZ16Processor::savePreset(const juce::File& f) const
     juce::Array<juce::var> os;
     for (double x : getCustomOutline()) os.add(x);
     root->setProperty("outline", os);
+    juce::Array<juce::var> bc;
+    for (double x : getBarCtrl()) bc.add(x);
+    root->setProperty("barcustom", bc);
     f.getParentDirectory().createDirectory();
     if (!f.replaceWithText(juce::JSON::toString(juce::var(root)))) return Lang::tr("書き込めませんでした: ", "Could not write ") + f.getFullPathName();
     return {};
@@ -526,7 +572,7 @@ juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce:
         if (!rp || rp->getParameterID() == "fxenable") continue;
         if (!params.hasProperty(rp->getParameterID())) {
             // ないものは今の値のまま。ただし後から足したマレットの種類・縁・位置は、ない古いファイルでは既定 (以前の音) にする
-            static const juce::StringArray resetIfMissing {"mallet", "edge", "rodshape", "strikex", "strikey", "bowx", "bowy", "pickup",
+            static const juce::StringArray resetIfMissing {"mallet", "edge", "rodshape", "barprofile", "strikex", "strikey", "bowx", "bowy", "pickup",
                                                            "pickuplx", "pickuply", "pickuprx", "pickupry", "tensionbend", "releasemute", "air", "kettle", "shell", "shelltune", "snare"};
             // エフェクトがない古いファイルは、エフェクトを全部既定 (Off) にする
             const bool fx = rp->getParameterID().startsWith("chorus") || rp->getParameterID().startsWith("flanger")
@@ -559,6 +605,13 @@ juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce:
         if (const auto* os = v.getProperty("outline", {}).getArray(); os && os->size() == 16)
             for (int i = 0; i < 16; ++i) o[size_t(i)] = double((*os)[i]);
         if (h != getCustomHeights() || o != getCustomOutline() || !apvts.state.hasProperty("custom")) setCustomShape(h, o);
+    }
+    // 描いた Bar の削り (ない古いファイルは初期値 = 既存の Bar の Morph 1 と同じ形)
+    {
+        bz16::BarCtrl c = bz16::barDefaultCtrl();
+        if (const auto* bc = v.getProperty("barcustom", {}).getArray(); bc && bc->size() == bz16::kBarCtrl)
+            for (int i = 0; i < bz16::kBarCtrl; ++i) c[size_t(i)] = double((*bc)[i]);
+        setBarCtrl(c);
     }
     return {};
 }

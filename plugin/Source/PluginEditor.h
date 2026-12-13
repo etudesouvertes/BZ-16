@@ -51,6 +51,7 @@ private:
     BZ16Processor& proc;
     std::array<Choice, 6> choices;
     Choice rodShape;  // Surface が Rod のとき Edge の場所に出す
+    Choice barProfile;  // Surface が Bar のとき Edge の場所に出す (Standard / Custom)
     juce::Label morphCaption;  // Morph つまみの下: 今の Surface での意味
     std::array<Knob, 7> knobs;
     std::array<Knob, 5> modKnobs;  // 変形量の自動化 (エンベロープと LFO)

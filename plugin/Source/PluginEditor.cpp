@@ -109,6 +109,16 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         rodShape.label.setJustificationType(juce::Justification::centredRight);
         addChildComponent(rodShape.label);
     }
+    {
+        auto* param = dynamic_cast<juce::AudioParameterChoice*>(p.apvts.getParameter("barprofile"));
+        barProfile.box.addItemList(param->choices, 1);
+        barProfile.box.setWantsKeyboardFocus(false);
+        addChildComponent(barProfile.box);
+        barProfile.attachment = std::make_unique<ComboAttachment>(p.apvts, "barprofile", barProfile.box);
+        barProfile.label.setText("Bar profile", juce::dontSendNotification);
+        barProfile.label.setJustificationType(juce::Justification::centredRight);
+        addChildComponent(barProfile.label);
+    }
 
     const char* ids[] = {"shape", "hardness", "pressure", "speed", "decay", "width", "volume"};
     const char* names[] = {"Morph", "Hardness", "Pressure", "Speed", "Decay", "Width", "Volume"};
@@ -315,6 +325,8 @@ void BZ16Editor::applyLanguage()
                                "音程はいちばん低いモードを鍵盤に合わせ、形で倍音の並びが変わります",
                                "Rod shape (round steel rod, 60 cm long). Straight. Fork: a U bend (tuning fork). Triangle. Helix: a coil. Wire: a freely bent wire. "
                                "The lowest mode is tuned to the key; the shape changes the overtone series"));
+    barProfile.box.setTooltip(tr("Bar の裏の削り。Standard: 標準の削り（Morph 1 で 1:4.23:10.0）。Custom: Custom ページで描いた削り（Morph 0 は削らない棒、1 で描いた形）",
+                                 "Undercut of the Bar. Standard: the built-in undercut (1:4.23:10.0 at Morph 1). Custom: the undercut drawn on the Custom page (Morph 0: uncut bar, 1: the drawn profile)"));
     choices[1].box.setTooltip(tr("板の縁。Free: 縁が自由に動く。Clamped: 縁を枠に固定（曲げると音程が大きく上がる。描いた形は計算し直す）",
                                  "Plate edge. Free: the edge moves freely. Clamped: the edge is fixed to a frame (bending raises the pitch a lot; the custom shape is recomputed)"));
     modTitle.setText(tr("Morph modulation（音ごと）: 打鍵ごとに、エンベロープと LFO で Morph が動きます。Morph つまみとモジュレーションホイールの分に足されます",
@@ -463,11 +475,13 @@ void BZ16Editor::timerCallback()
             rodView.setVisible(bz16::isRodSurface(surf));
             shapeView.setVisible(!bz16::isRodSurface(surf));
         }
-        if (rodShape.box.isVisible() != rod) {
+        if (rodShape.box.isVisible() != rod || barProfile.box.isVisible() != bar) {
             rodShape.box.setVisible(rod);
             rodShape.label.setVisible(rod);
-            choices[1].box.setVisible(!rod);
-            choices[1].label.setVisible(!rod);
+            barProfile.box.setVisible(bar);
+            barProfile.label.setVisible(bar);
+            choices[1].box.setVisible(!rod && !bar);
+            choices[1].label.setVisible(!rod && !bar);
         }
         const int ex = int(proc.apvts.getRawParameterValue("exciter")->load());
         const bool mallet = ex == int(bz16::Exciter::Mallet), bow = ex == int(bz16::Exciter::Bow);
@@ -651,6 +665,8 @@ void BZ16Editor::resized()
                 if (i == 1) {
                     rodShape.label.setBounds(choices[1].label.getBounds());
                     rodShape.box.setBounds(choices[1].box.getBounds());
+                    barProfile.label.setBounds(choices[1].label.getBounds());
+                    barProfile.box.setBounds(choices[1].box.getBounds());
                 }
             }
         };

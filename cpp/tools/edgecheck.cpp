@@ -21,8 +21,12 @@
 //   edgecheck <data> shell  : Shell (胴の鳴り) の大きさ (膜に対する dB)・ピーク・NaN。Shell tune −12・0・12 × Shape 0・0.5・1
 //   edgecheck <data> snare  : 響き線。Snare 1 と 0 の高い帯域・全体の RMS の差を、強さ・励振・Shape・音域ごとに。NaN・ピーク
 //   edgecheck <data> bench  : ドラムヘッドの負荷 (Air・Kettle・Shell・Snare それぞれと全部、マレット 16 音・弓・フィードバック 16 音)
+//   edgecheck <data> barcustom : 描いた Bar (Bar profile: Custom)。初期値・マリンバ (1:4:10)・シロフォン (1:3:6)・深い削り (1:2:4) を
+//                             BarBuilder で計算して渡し、Morph 0・0.5・1 × 励振 × ノート 36〜96 の音程・知らせ・NaN と、
+//                             標準の Bar との音量の差 (C4・強さ 0.6)。弓で鳴らしたまま削りを差し替えても跳び・NaN がないか
 //   edgecheck <data> mute   : Release mute。離鍵後に 40dB 下がるまでの時間 (秒) を、曲面・励振・Mute ごとに
 #include "../../plugin/Source/CustomShape.h"
+#include "../../plugin/Source/BarBuilder.h"
 #include "../../plugin/Source/Effects.h"
 
 #include <chrono>
@@ -240,6 +244,93 @@ int main(int argc, char** argv)
                     bad += report(tk, c, note);
                     warns += tk.warned;
                 }
+        }
+        std::printf("音程のずれ・NaN %d、持続しなかった知らせ %d\n", bad, warns);
+        return 0;
+    }
+
+    if (mode == "barcustom") {
+        const auto js = readAll(dir + "/tables_rod/tables.json");
+        BarBuilder bb(eng, std::string(js.begin(), js.end()));
+        bb.setWanted(true);
+        // 計算が終わって音源が新しい軸に切り替わるまで、無音で回す
+        auto waitBuilt = [&](int serial0, bool tune) {
+            std::vector<float> l(BLOCK), r(BLOCK);
+            for (int i = 0; i < 6000; ++i) {
+                const auto st = bb.status();
+                if (st.ready && !st.busy && (!tune || st.tuneSerial > serial0)) break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+            eng.render(l.data(), r.data(), BLOCK);
+        };
+        Engine::Params pb;
+        pb.surface = kBarSurface;
+        pb.barCustom = true;
+        eng.setParams(pb);
+        struct T { const char* name; double r2, r3; };
+        const T tunes[] = {{"default", 0, 0}, {"marimba 1:4:10", 4, 10}, {"xylophone 1:3:6", 3, 6}, {"deep 1:2:4", 2, 4}};
+        const Case all[] = {{"Classic", 0, 0, 0}, {"Felt", 0, 0, 1}, {"Metal", 0, 0, 4},
+                            {"Bow Low", 1, 0, 0}, {"Bow Mid", 1, 1, 0}, {"Bow High", 1, 2, 0},
+                            {"FB Low", 2, 0, 0}, {"FB Mid", 2, 1, 0}, {"FB High", 2, 2, 0}};
+        int bad = 0, warns = 0;
+        for (const auto& t : tunes) {
+            const auto t0 = std::chrono::steady_clock::now();
+            const int serial0 = bb.status().tuneSerial;
+            if (t.r2 > 0) bb.requestTune(t.r2, t.r3); else bb.request(barDefaultCtrl());
+            waitBuilt(serial0, t.r2 > 0);
+            const auto st = bb.status();
+            std::printf("== %s: 1:%.3f:%.3f  ctrl", t.name, st.r2, st.r3);
+            for (double c : st.ctrl) std::printf(" %.3f", c);
+            std::printf("  bowable %d%d%d  %.2f s (build %.2f s)\n", st.bowable[0], st.bowable[1], st.bowable[2],
+                        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), st.seconds);
+            // 標準の Bar との音量の差 (C4・強さ 0.6、Morph 0.5)
+            std::printf("  level vs standard Bar (Morph 0.5, C4):");
+            for (const auto& c : all) {
+                Engine::Params p = pb;
+                p.shape = 0.5f; p.exciter = c.exciter; p.bowMode = c.mode; p.mallet = c.mallet;
+                const double a = c.exciter == 0 ? 0.1 : 1.2, b = c.exciter == 0 ? 0.4 : 1.7;
+                const auto tc = play(eng, p, 60, 0.6f);
+                p.barCustom = false;
+                const auto ts = play(eng, p, 60, 0.6f);
+                std::printf(" %s %+.1f", c.name, rmsDb(tc.l, a, b) - rmsDb(ts.l, a, b));
+            }
+            std::printf("\n");
+            for (float k : {0.f, 0.5f, 1.f}) {
+                std::printf(" Morph %.1f\n", k);
+                for (const auto& c : all)
+                    for (int note = 36; note <= 96; note += 12) {
+                        Engine::Params p = pb;
+                        p.shape = k; p.exciter = c.exciter; p.bowMode = c.mode; p.mallet = c.mallet;
+                        const auto tk = play(eng, p, note, 0.6f);
+                        bad += report(tk, c, note);
+                        warns += tk.warned;
+                    }
+            }
+        }
+        // 弓 (Low) で鳴らしたまま削りを差し替える: 発音中の音は前の軸のまま。跳び (隣のサンプルの差) と NaN
+        {
+            Engine::Params p = pb;
+            p.shape = 1.f; p.exciter = 1;
+            eng.setParams(p);
+            eng.prepare(SR);
+            const int n = 6 * SR;
+            std::vector<float> l(static_cast<size_t>(n)), r(static_cast<size_t>(n));
+            int nan = 0;
+            for (int i = 0; i < n; i += BLOCK) {
+                if (i == 0) eng.noteOn(60, 0.6f);
+                const bool swap = !std::getenv("BZ_NOSWAP");  // 比べるため: 差し替えなし
+                if (swap && i == 2 * SR / BLOCK * BLOCK) bb.requestTune(4, 10);
+                if (swap && i == 3 * SR / BLOCK * BLOCK) bb.requestTune(3, 6);
+                if (i == 4 * SR / BLOCK * BLOCK) eng.noteOn(64, 0.6f);
+                eng.render(l.data() + i, r.data() + i, BLOCK);
+                std::this_thread::sleep_for(std::chrono::microseconds(200));  // 計算と並べて回す
+            }
+            double jump = 0;
+            for (int i = 1; i < n; ++i) {
+                if (!std::isfinite(l[size_t(i)])) ++nan;
+                else jump = std::max(jump, double(std::abs(l[size_t(i)] - l[size_t(i - 1)])));
+            }
+            std::printf("hot swap: NaN %d, max step %.4f, rms 1.2-1.7 s %.1f dB, 5.0-5.5 s %.1f dB\n", nan, jump, rmsDb(l, 1.2, 1.7), rmsDb(l, 5.0, 5.5));
         }
         std::printf("音程のずれ・NaN %d、持続しなかった知らせ %d\n", bad, warns);
         return 0;

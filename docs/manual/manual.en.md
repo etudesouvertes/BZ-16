@@ -85,6 +85,7 @@ The **Drumhead** surface is a flat plate with a clamped edge under tension. Like
 The **Bar** and **Rod** surfaces play a bar or a rod instead of a plate. Both ends are free (a suspended bar).
 
 - **Bar:** a straight rectangular aluminium bar, 40 cm long. **Morph** is the depth of the undercut. At 0 the bar is uncut (overtone ratios 1 : 2.76 : 5.40, a plain bar); at 1 the middle is cut deep like a marimba or vibraphone bar, and the ratios become about 1 : 4 : 10. Turning Morph changes only the overtone series, not the pitch.
+  - **Bar profile** (in place of Edge) selects the undercut. **Standard** is the built-in undercut above; **Custom** is the undercut drawn on the Custom page (chapter 5). With Custom, Morph 0 is the uncut bar and 1 the drawn profile.
 - **Rod:** a round steel rod (60 cm long, 8 mm across) bent into a shape. **Rod shape** selects the shape (it appears in place of Edge). The shape is fixed; Morph has no effect.
 
 | Rod shape | Form |
@@ -124,7 +125,7 @@ Settings that have no effect with the current choices are greyed out and cannot 
 | Exciter is Bow | Mallet, Hardness |
 | Exciter is Feedback | Mallet, Hardness, Speed |
 | Surface is Drumhead | Edge |
-| Surface is Bar | Edge |
+| Surface is Bar | None (Bar profile appears in place of Edge) |
 | Surface is Rod | Morph (Rod shape appears in place of Edge) |
 
 **Options**
@@ -132,6 +133,7 @@ Settings that have no effect with the current choices are greyed out and cannot 
 | Name | What it does |
 |---|---|
 | Surface | Kind of surface (Dome / Saddle / Gutter / Free / Custom / Drumhead / Bar / Rod). Set when a note starts; sounding notes keep their surface |
+| Bar profile | The undercut when Surface is Bar (Standard: the built-in undercut / Custom: the undercut drawn on the Custom page, chapter 5). Appears in place of Edge |
 | Rod shape | The rod shape when Surface is Rod (Straight / Fork / Triangle / Helix / Wire, chapter 3). Appears in place of Edge. Set when a note starts |
 | Edge | The plate edge (Free / Clamped, chapter 3). Fixed when you play a note. With Clamped, the plate on the Position page shows the edge as a frame. No effect with Drumhead (always clamped) |
 | Exciter | How the plate is played (Mallet / Bow / Feedback). Set when a note starts |
@@ -179,11 +181,23 @@ If a bowed or fed-back note did not sustain the selected mode, an orange message
 
 Here you draw the shape played by the **Custom** surface. On the left is the picture you edit, in the middle the controls and calculation status, and on the right a 3D view. When you change the shape, Surface switches to Custom automatically. While Surface is Drumhead, moving the outline keeps Drumhead (it plays a membrane with the drawn outline); moving a height point switches to Custom. While Surface is not Custom, an orange line below "Preset..." names the selected surface (the pictures on this page still show the drawn shape).
 
-When Surface is Bar or Rod, the page shows the bar or rod instead of the drawing tools (view only).
+When Surface is Bar or Rod, the page shows the bar or rod instead of the drawing tools.
 
 - Left: a 3D view of the bar or rod. Drag to rotate, use the wheel to zoom, double-click to reset. Bar is drawn with its thickness exaggerated twice, and its undercut follows Morph. The strike, bow and pickup points are marked.
-- Right: the overtone ratios (to the lowest mode, lowest 10), the modes played by the bow and feedback (ratios for Low, Mid and High), and the strike, bow and pickup points (as fractions of the length).
+- Right: the overtone ratios (to the lowest mode) and the modes played by the bow and feedback (ratios for Low, Mid and High). For Rod, also the strike, bow and pickup points (as fractions of the length).
 - The drawn shape (Height, Outline) is for the Custom plate and is not used by Bar or Rod. Set Surface back to Custom to return to the drawing tools.
+
+**Drawing the bar undercut (Bar profile: Custom)**
+
+When Surface is Bar, an undercut editor appears in the middle. It shows the bar from the side at Morph 1: the top face is flat and the lower line is the undercut (thickness not exaggerated).
+
+- Drag the five points from the centre to the end up or down to change the thickness (symmetric; the hollow points on the left half are mirrors and move the same point). The thickness ranges from 10% to 100%. Double-click to return to the initial profile (about the same as Standard at Morph 1).
+- Moving a point switches Bar profile to Custom. The dotted line is Standard at Morph 1; the orange line is the shape at the current Morph.
+- Morph 0 is the uncut bar and 1 the drawn profile; in between, the thickness changes linearly. The lowest mode is always tuned to the key.
+- **Setting the overtone ratios:** enter the ratios of the 2nd and 3rd modes in "Overtones 1 : □ : □" and press **Tune** to find an undercut with those ratios (a few seconds). **Marimba 1:4:10** and **Xylophone 1:3:6** are the usual tunings of those bars. If the ratios cannot be reached, the closest undercut is used (the result is shown below). **Reset** returns to the initial profile.
+- The calculation runs when you release the mouse (about 1 second, Tune about 3 seconds). Until it finishes, the previous undercut plays. When done it shows "Ready (s) at Morph 1: 1 : x : y".
+- The level is matched to the Standard bar at the same Morph. With deep undercuts, bow Mid and High may not sustain in the high range (shown on screen; chapter 12).
+- The drawn undercut is saved with the project and in presets (`"barcustom"`).
 
 ### Height
 
@@ -462,7 +476,7 @@ On a flat plate (Morph 0), every surface plays at the intended pitch over the fu
 | Gutter | Mid: B8 (note 119), High: G#6 (note 92) |
 | Free | None |
 
-With bars and rods, High on Bar at Morph 1 and on the Helix rod may fail to bow at C7 (note 96) (checked once per octave over notes 36–96; everything else kept sounding).
+With bars and rods, High on Bar at Morph 1 and on the Helix rod may fail to bow at C7 (note 96) (checked once per octave over notes 36–96; everything else kept sounding). With a deep undercut drawn in Bar profile: Custom (overtone ratios such as 1 : 2 : 4), Mid and High may drop to a lower mode at notes 84–96.
 
 With Edge set to Clamped, the bow and feedback keep sounding in the high range as well (checked on all surfaces at Morph 0 and 1). Drumhead also kept sounding at Morph 0, 0.5 and 1 over notes 36–96.
 

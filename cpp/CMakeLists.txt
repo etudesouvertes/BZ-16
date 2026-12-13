@@ -133,3 +133,8 @@ target_compile_definitions(drumtables PRIVATE EIGEN_MPL2_ONLY)
 if (MSVC)
     target_compile_options(drumtables PRIVATE /bigobj)
 endif()
+
+# 描いた Bar の有限要素法の確認 (bar.bin との照合・倍音の比からの削り)
+add_executable(barcheck tools/barcheck.cpp)
+target_include_directories(barcheck PRIVATE ${BZ16_EXTERNAL}/eigen)
+target_compile_definitions(barcheck PRIVATE EIGEN_MPL2_ONLY _USE_MATH_DEFINES)

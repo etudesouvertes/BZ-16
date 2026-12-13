@@ -1,10 +1,11 @@
 #pragma once
 #include "AudioTap.h"
+#include "BarStatus.h"
 #include "CustomStatus.h"
 #include "Effects.h"
 #include "Engine.h"
 
-namespace bz16 { class CustomBuilder; }
+namespace bz16 { class CustomBuilder; class BarBuilder; }
 #include <juce_audio_processors/juce_audio_processors.h>
 
 class BZ16Processor : public juce::AudioProcessor {
@@ -50,6 +51,11 @@ public:
     void setCustomHeights(const Heights& h);  // 保存して計算を頼む (メッセージスレッドから)
     void setCustomShape(const Heights& h, const Outline& o);
     bz16::CustomStatus customStatus() const;
+    // 描いた Bar の削り (Bar profile: Custom)。apvts.state のプロパティ "barcustom" に 5 つの数で保存する
+    bz16::BarCtrl getBarCtrl() const;           // 保存がなければ初期値 (既存の Bar の Morph 1 の形)
+    void setBarCtrl(const bz16::BarCtrl& c);   // 保存して計算を頼む (メッセージスレッドから)
+    void requestBarTune(double r2, double r3); // 倍音の比から削りを求める (結果は barStatus().tunedCtrl)
+    bz16::BarStatus barStatus() const;
 
     // 設定ファイル (JSON): 全パラメーターと描いた形の高さ。失敗したら理由を返す (成功は空)
     juce::String savePreset(const juce::File& f) const;
@@ -80,6 +86,8 @@ private:
     bz16::Engine engine;
     std::string tablesJson, tablesJsonC, tablesJsonR;
     std::unique_ptr<bz16::CustomBuilder> builder;
+    std::unique_ptr<bz16::BarBuilder> barBuilder;
+    void requestBar();
     std::atomic<bool> outlineCustom {false};  // 描いた輪郭が今のもの (角の丸い正方形) と違う (Drumhead の枠を使うか)
     std::vector<float> mono, right;
     juce::Array<FactoryPreset> factory;
