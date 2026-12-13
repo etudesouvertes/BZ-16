@@ -50,6 +50,7 @@ private:
     BZ16Processor& proc;
     std::array<Choice, 6> choices;
     Choice rodShape;  // Surface が Rod のとき Edge の場所に出す
+    juce::Label morphCaption;  // Morph つまみの下: 今の Surface での意味
     std::array<Knob, 7> knobs;
     std::array<Knob, 5> modKnobs;  // 変形量の自動化 (エンベロープと LFO)
     std::array<Knob, 7> strikeKnobs;  // Modulation ページの下の段: Tension bend (ドラムヘッドのマレット)・Air・Kettle・Shell・Shell tune・Snare (ドラムヘッド)・Release mute
@@ -92,8 +93,8 @@ private:
     std::array<juce::ToggleButton, 2> autoGain;  // Chorus・Flanger の Auto Gain (かけて下がった音量を自動で補う)
     std::array<std::unique_ptr<ButtonAttachment>, 2> autoGainAttachment;
     void layoutEffects(juce::Rectangle<int> r);
-    // ページ (AD-6 と同じく、操作する対象ごとのタブ)。1 = Shape、2 = Modulation、3 = Position、4 = Scope、5 = Effects (0 は廃止した Main。Position として開く)
-    juce::TextButton shapeTab {"Shape"}, modTab {"Modulation"}, positionTab {"Position"}, scopeTab {"Scope"}, fxTab {"Effects"};
+    // ページ (AD-6 と同じく、操作する対象ごとのタブ)。1 = Custom (描いた形。コードでは ShapeView・shapeTab)、2 = Modulation、3 = Position、4 = Scope、5 = Effects (0 は廃止した Main。Position として開く)
+    juce::TextButton shapeTab {"Custom"}, modTab {"Modulation"}, positionTab {"Position"}, scopeTab {"Scope"}, fxTab {"Effects"};
     int page = 3;
     void setPage(int p);
     juce::TextButton aboutButton {"About"}, miniKeyboardButton {"Mini Keyboard"}, miniScopeButton {"Mini Scope"};

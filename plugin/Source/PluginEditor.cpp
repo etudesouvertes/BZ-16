@@ -110,7 +110,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     }
 
     const char* ids[] = {"shape", "hardness", "pressure", "speed", "decay", "width", "volume"};
-    const char* names[] = {"Shape", "Hardness", "Pressure", "Speed", "Decay", "Width", "Volume"};
+    const char* names[] = {"Morph", "Hardness", "Pressure", "Speed", "Decay", "Width", "Volume"};
     for (int i = 0; i < 7; ++i) {
         auto& k = knobs[size_t(i)];
         k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
@@ -122,6 +122,12 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         k.label.setJustificationType(juce::Justification::centred);
         addAndMakeVisible(k.label);
     }
+    // Morph の下に、今の Surface での意味 (Bend・Tension・Undercut)
+    morphCaption.setJustificationType(juce::Justification::centred);
+    morphCaption.setFont(juce::FontOptions(11.f));
+    morphCaption.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.55f));
+    morphCaption.setInterceptsMouseClicks(false, false);
+    addAndMakeVisible(morphCaption);
 
     {
         const char* mids[] = {"envamount", "envattack", "envdecay", "lforate", "lfodepth"};
@@ -253,8 +259,8 @@ void BZ16Editor::applyLanguage()
 {
     using Lang::tr;
     shownLang = Lang::version();
-    shapeTab.setTooltip(tr("描いた形（高さと輪郭）の編集", "Draw the custom shape (height and outline)"));
-    modTab.setTooltip(tr("音ごとの形の変化（エンベロープと LFO）", "Shape modulation per note (envelope and LFO)"));
+    shapeTab.setTooltip(tr("Surface の Custom で鳴る形（高さと輪郭）を描く", "Draw the shape played by the Custom surface (height and outline)"));
+    modTab.setTooltip(tr("音ごとの Morph の変化（エンベロープと LFO）", "Morph modulation per note (envelope and LFO)"));
     positionTab.setTooltip(tr("打点・弓・収音点の位置", "Strike, bow and pickup positions"));
     fxTab.setTooltip(tr("出口のエフェクト（Chorus・Flanger・Delay・Reverb）", "Output effects (chorus, flanger, delay and reverb)"));
     fxTitle.setText(tr("エフェクトは Volume の後に、左から順にかかります。FX を外すと全部を素通しにします（FX はプリセットに保存しません）",
@@ -298,18 +304,20 @@ void BZ16Editor::applyLanguage()
     for (auto& b : autoGain)
         b.setTooltip(tr("かけて下がった音量を自動で補います（約 2 秒の平均。うねりの上下は残ります）。Off なら補いません",
                         "Makes up the level lost by the effect (averaged over about 2 s, so the sweep still rises and falls). Off: no make-up"));
-    choices[0].box.setTooltip(tr("板の形。Dome・Saddle・Gutter・Free: Shape で曲げる。Custom: 描いた形。Drumhead: 縁を固定した平らな膜で、Shape は張力（0 で固定した板、1 で膜）。"
-                                 "Bar: まっすぐな長方形の棒で、Shape は裏の削り（1 でマリンバのような 1:4:10 の倍音）。Rod: 曲がった丸い棒（形は Rod shape）",
-                                 "Plate shape. Dome, Saddle, Gutter, Free: Shape bends the plate. Custom: the drawn shape. Drumhead: a flat membrane with a clamped edge; Shape is the tension (0: clamped plate, 1: membrane). "
-                                 "Bar: a straight rectangular bar; Shape is the undercut (1: marimba-like 1:4:10 overtones). Rod: a bent round rod (shape set by Rod shape)"));
+    choices[0].box.setTooltip(tr("鳴らす物。Dome・Saddle・Gutter・Free: Morph で板を曲げる。Custom: Custom ページで描いた形。Drumhead: 縁を固定した平らな膜で、Morph は張力（0 で固定した板、1 で膜）。"
+                                 "Bar: まっすぐな長方形の棒で、Morph は裏の削り（1 でマリンバのような 1:4:10 の倍音）。Rod: 曲がった丸い棒（形は Rod shape）",
+                                 "What is played. Dome, Saddle, Gutter, Free: Morph bends the plate. Custom: the shape drawn on the Custom page. Drumhead: a flat membrane with a clamped edge; Morph is the tension (0: clamped plate, 1: membrane). "
+                                 "Bar: a straight rectangular bar; Morph is the undercut (1: marimba-like 1:4:10 overtones). Rod: a bent round rod (shape set by Rod shape)"));
+    knobs[0].slider.setTooltip(tr("変形の量（0〜1）。Surface によって意味が変わります（下に表示）。Dome・Saddle・Gutter・Free・Custom: 平らな板から選んだ形への曲げ。Drumhead: 膜の張力。Bar: 裏の削り。Rod: 効きません",
+                                  "Amount of morph (0 to 1). Its meaning depends on Surface (shown below the knob). Dome, Saddle, Gutter, Free, Custom: bending from a flat plate to the selected shape. Drumhead: membrane tension. Bar: undercut. Rod: no effect"));
     rodShape.box.setTooltip(tr("Rod の形（鋼の丸い棒、長さ 60cm）。Straight: まっすぐ。Fork: U 字（音叉）。Triangle: 三角形（トライアングル）。Helix: らせん。Wire: 自由に曲げた針金。"
                                "音程はいちばん低いモードを鍵盤に合わせ、形で倍音の並びが変わります",
                                "Rod shape (round steel rod, 60 cm long). Straight. Fork: a U bend (tuning fork). Triangle. Helix: a coil. Wire: a freely bent wire. "
                                "The lowest mode is tuned to the key; the shape changes the overtone series"));
     choices[1].box.setTooltip(tr("板の縁。Free: 縁が自由に動く。Clamped: 縁を枠に固定（曲げると音程が大きく上がる。描いた形は計算し直す）",
                                  "Plate edge. Free: the edge moves freely. Clamped: the edge is fixed to a frame (bending raises the pitch a lot; the custom shape is recomputed)"));
-    modTitle.setText(tr("Shape modulation（音ごと）: 打鍵ごとに、エンベロープと LFO で板が曲がります。Shape とモジュレーションホイールの分に足されます",
-                        "Shape modulation (per note): the plate bends on each note by an envelope and an LFO, added to Shape and the mod wheel"),
+    modTitle.setText(tr("Morph modulation（音ごと）: 打鍵ごとに、エンベロープと LFO で Morph が動きます。Morph つまみとモジュレーションホイールの分に足されます",
+                        "Morph modulation (per note): Morph moves on each note by an envelope and an LFO, added to the Morph knob and the mod wheel"),
                      juce::dontSendNotification);
     strikeTitle.setText(tr("ドラムヘッドと離鍵", "Drumhead and release"), juce::dontSendNotification);
     strikeKnobs[0].slider.setTooltip(tr("Drumhead のマレット: 叩いた直後に膜の張力が増えて上がる音程（強さ 1 のとき、半音）。揺れが減ると鍵盤の音程に戻ります。弱く叩くほど小さく（強さの 2 乗）",
@@ -338,8 +346,8 @@ void BZ16Editor::applyLanguage()
     loadButton.setTooltip(tr("設定と描いた形をファイルから読み込みます", "Load settings and the custom shape from a file"));
     factoryBox.setTooltip(tr("工場出荷のプリセット", "Factory presets"));
     aboutButton.setTooltip(tr("版・使っている部品・プリセットのフォルダー", "Version, components and preset folder"));
-    wheelSlider.setTooltip(tr("モジュレーションホイール: 板を Shape の形から、いちばん曲がった形まで曲げます",
-                              "Mod wheel: bends the plate from Shape towards fully curved"));
+    wheelSlider.setTooltip(tr("モジュレーションホイール: Morph を、つまみの値から 1 まで動かします",
+                              "Mod wheel: moves Morph from the knob value up to 1"));
     pressSlider.setTooltip(tr("アフタータッチ: 弓圧・弓速・フィードバックの強さ（最大 1.3 倍）",
                               "Aftertouch: bow pressure, bow speed and feedback strength (up to x1.3)"));
     miniKeyboardButton.setTooltip(tr("画面下の鍵盤を表示（隠しても PC キーボードで弾けます。← → でオクターブ）",
@@ -461,7 +469,11 @@ void BZ16Editor::timerCallback()
             label.setAlpha(on ? 1.f : 0.4f);
         };
         setActive(choices[1].box, choices[1].label, !drum && !bar);
-        setActive(knobs[0].slider, knobs[0].label, !rod);       // Shape (Rod は形が固定)
+        setActive(knobs[0].slider, knobs[0].label, !rod);       // Morph (Rod は形が固定)
+        {
+            const char* cap = rod ? "" : bar ? "Undercut" : drum ? "Tension" : "Bend";
+            if (morphCaption.getText() != cap) morphCaption.setText(cap, juce::dontSendNotification);
+        }
         setActive(choices[4].box, choices[4].label, mallet);     // Mallet
         setActive(knobs[1].slider, knobs[1].label, mallet);      // Hardness
         setActive(choices[3].box, choices[3].label, !mallet);    // Bow mode (弓・フィードバック)
@@ -607,7 +619,7 @@ void BZ16Editor::resized()
         top.removeFromRight(6);
         miniScopeButton.setBounds(top.removeFromRight(90));
         top.removeFromLeft(160);
-        for (auto [b, w] : {std::pair {&shapeTab, 60}, std::pair {&modTab, 94}, std::pair {&positionTab, 74}, std::pair {&scopeTab, 60}, std::pair {&fxTab, 68}}) {
+        for (auto [b, w] : {std::pair {&shapeTab, 70}, std::pair {&modTab, 94}, std::pair {&positionTab, 74}, std::pair {&scopeTab, 60}, std::pair {&fxTab, 68}}) {
             b->setBounds(top.removeFromLeft(w));
             top.removeFromLeft(3);
         }
@@ -635,6 +647,7 @@ void BZ16Editor::resized()
         auto knob = [&](int i) {
             auto c = strip.removeFromLeft(80).reduced(4, 0);
             knobs[size_t(i)].label.setBounds(c.removeFromTop(16));
+            if (i == 0) morphCaption.setBounds(c.removeFromBottom(13));
             knobs[size_t(i)].slider.setBounds(c);
         };
         auto gap = [&](int line) {

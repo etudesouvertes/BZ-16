@@ -124,7 +124,7 @@ juce::String SurfacePreview::label() const
 {
     juce::String name = kSurfaceNames[juce::jlimit(0, 7, surface)];
     if (surface == bz16::kCustomSurface && bz16::isFlatHeights(heights)) name << Lang::tr("（平ら）", " (flat)");
-    name << "  -  Shape " << juce::String(std::max(0.f, amount), 2);
+    name << "  -  Morph " << juce::String(std::max(0.f, amount), 2);
     if (surface == bz16::kDrumSurface) name << Lang::tr("（張力）", " (tension)");
     else if (clamped) name << "  -  Clamped";
     return name;

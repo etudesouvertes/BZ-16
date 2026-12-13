@@ -456,7 +456,7 @@ void PositionView::paintRod(juce::Graphics& g, int axis)
         g.setColour(juce::Colours::white.withAlpha(0.5f));
         g.strokePath(p, juce::PathStrokeType(1.5f));
         for (int i = 0; i < 4; ++i) at[size_t(i)] = {x0 + L * sc * sPts[i], yTop};
-        name = juce::String("Bar  -  Shape ") + juce::String(k, 2) + Lang::tr("（裏の削り）", " (undercut)");
+        name = juce::String("Bar  -  Morph ") + juce::String(k, 2) + Lang::tr("（裏の削り）", " (undercut)");
     } else {  // Rod: 斜め上から見た図 (中心線を太い線で)
         const auto& pts = rodPoints[size_t(axis - 1)];
         const float az = juce::degreesToRadians(35.f), el = juce::degreesToRadians(28.f);

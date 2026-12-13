@@ -7,9 +7,9 @@ Version @VERSION@ (preview)
 BZ-16 is a synthesizer that computes the sound of a struck or bowed metal plate from physics.
 
 - **Sound from shape:** you set the height of the plate (a Bézier surface) and its outline (a Bézier curve). BZ-16 computes how a plate of that shape vibrates and plays it. The 16 in the name is the number of control points (4 × 4) that set the height.
-- **Change the shape while it sounds:** turning the Shape knob bends a flat plate into a curved one. All the partials move with the shape.
+- **Change the shape while it sounds:** turning the Morph knob bends a flat plate into a curved one (with Drumhead it changes the tension, with Bar the undercut; a small caption under the knob shows the current meaning). All the partials move with the shape.
 - **Three ways to excite the plate:** strike it with a mallet (Mallet), rub it with a bow (Bow), or pick up its vibration and feed it back into the plate (Feedback). Bow and Feedback keep sounding while you hold the key.
-- **Draw your own shape:** move the height control points and the outline to make a new plate (Shape page).
+- **Draw your own shape:** move the height control points and the outline to make a new plate (Custom page).
 
 **How to read this manual**
 
@@ -23,7 +23,7 @@ BZ-16 is a synthesizer that computes the sound of a struck or bowed metal plate 
 
 From left to right, the top row has:
 
-1. **Page tabs:** Shape / Modulation / Position / Scope / Effects. Each page covers one part of the sound. The Position page opens first.
+1. **Page tabs:** Custom / Modulation / Position / Scope / Effects. Each page covers one part of the sound. The Position page opens first.
 2. **Mini Scope:** shows or hides the small scope at the bottom (chapter 8).
 3. **Mini Keyboard:** shows or hides the keyboard at the bottom (chapter 10).
 4. **Factory...:** selects a factory preset (chapter 11).
@@ -48,46 +48,46 @@ BZ-16 computes these modes from the shape of the plate with the finite element m
 - With the mallet, the lowest mode sounds at the pitch of the key (with Edge set to Free, the lowest mode of the flat plate; with Clamped, the lowest mode of the shape at the moment you play).
 - With the bow and feedback, the bowed mode (Bow mode) sounds at the pitch of the key.
 
-### Shape (Surface and Shape)
+### Morph (Surface and Morph)
 
 - **Surface** selects the kind of curved surface: Dome, Saddle, Gutter, Free (an irregular surface), Custom (your own shape), Drumhead (a stretched membrane, see below), or Bar and Rod (bars and rods, see below).
-- **Shape** is the amount of bending, from a flat plate (0) to the selected surface (1). At Shape 1 the surface rises 15 mm from its lowest to its highest point.
+- **Morph** is the amount of bending, from a flat plate (0) to the selected surface (1). At Morph 1 the surface rises 15 mm from its lowest to its highest point.
 
-When the plate bends, only the modes that stretch the plate rise sharply in pitch; the others barely change. So turning Shape reshuffles the order of the partials. Shape also acts on notes that are already sounding.
+When the plate bends, only the modes that stretch the plate rise sharply in pitch; the others barely change. So turning Morph reshuffles the order of the partials. Morph also acts on notes that are already sounding.
 
 ### Edge
 
 - **Free:** the edge of the plate moves freely (a hanging plate). This is the basic BZ-16 plate.
 - **Clamped:** the edge is fixed to a frame (like a drum skin, the edge neither moves nor tilts). A plate of the same size has a different set of modes and a different timbre.
 
-A clamped plate rises a lot in pitch when it bends. At Shape 1 its lowest mode goes up by about 21 semitones on Dome, about 14 on Gutter and about 5 on Saddle (a free plate hardly changes).
+A clamped plate rises a lot in pitch when it bends. At Morph 1 its lowest mode goes up by about 21 semitones on Dome, about 14 on Gutter and about 5 on Saddle (a free plate hardly changes).
 
-- The pitch is matched to the key using the shape at the moment you play, so if you set Shape before playing, the note is in tune.
-- Moving Shape while a note sounds moves its pitch a lot (more than an octave and a half on Dome). This is how the plate behaves.
+- The pitch is matched to the key using the shape at the moment you play, so if you set Morph before playing, the note is in tune.
+- Moving Morph while a note sounds moves its pitch a lot (more than an octave and a half on Dome). This is how the plate behaves.
 - Edge is fixed when you play a note. With Custom, switching Edge recomputes the drawn shape (a few seconds to about 10 seconds; until then it plays with the previous edge).
 
 ### Drumhead
 
 The **Drumhead** surface is a flat plate with a clamped edge under tension. Like a drum skin, the more you stretch it, the more it sounds like a membrane.
 
-- **Shape** is the tension, not the amount of bending. 0 is the flat clamped plate (the same sound as a flat plate with Edge set to Clamped) and 1 is almost a membrane. In between, the overtones move gradually from the plate's to the membrane's.
-- Turning Shape does not change the pitch: the lowest mode stays at the pitch of the key and only the overtones change. A real drum goes up in pitch when tightened, but here that would move the note by several octaves as Shape changes.
+- **Morph** is the tension, not the amount of bending. 0 is the flat clamped plate (the same sound as a flat plate with Edge set to Clamped) and 1 is almost a membrane. In between, the overtones move gradually from the plate's to the membrane's.
+- Turning Morph does not change the pitch: the lowest mode stays at the pitch of the key and only the overtones change. A real drum goes up in pitch when tightened, but here that would move the note by several octaves as Morph changes.
 - The edge is always clamped. While Drumhead is selected, Edge has no effect (it is greyed out).
-- The membrane uses the outline drawn on the Shape page (you can make a round drum, for example). The heights are not used.
+- The membrane uses the outline drawn on the Custom page (you can make a round drum, for example). The heights are not used.
   - With the rounded square outline, it plays at once.
-  - With a different outline, the membrane for that outline is computed (about 15 seconds; until then it plays the rounded square membrane). The Shape page shows the progress.
+  - With a different outline, the membrane for that outline is computed (about 15 seconds; until then it plays the rounded square membrane). The Custom page shows the progress.
   - Switching between Custom and Drumhead also recomputes.
-- With the rounded square outline, the Mid Bow mode of the bow and feedback plays a slightly higher mode than Mid on a clamped plate (the clamped plate's mode bows poorly around Shape 0.5). With other outlines the modes are chosen per outline, as on a clamped plate.
+- With the rounded square outline, the Mid Bow mode of the bow and feedback plays a slightly higher mode than Mid on a clamped plate (the clamped plate's mode bows poorly around Morph 0.5). With other outlines the modes are chosen per outline, as on a clamped plate.
 - The air around the head can be approximated with Air, and the air inside a closed shell with Kettle (both on the Modulation page). The ring of the shell itself (a wooden or metal tube) can be added with Shell. With Air Off it sounds more metallic than a real drum.
 
 ### Bars and rods (Bar and Rod)
 
 The **Bar** and **Rod** surfaces play a bar or a rod instead of a plate. Both ends are free (a suspended bar).
 
-- **Bar:** a straight rectangular aluminium bar, 40 cm long. **Shape** is the depth of the undercut. At 0 the bar is uncut (overtone ratios 1 : 2.76 : 5.40, a plain bar); at 1 the middle is cut deep like a marimba or vibraphone bar, and the ratios become about 1 : 4 : 10. Turning Shape changes only the overtone series, not the pitch.
-- **Rod:** a round steel rod (60 cm long, 8 mm across) bent into a shape. **Rod shape** selects the shape (it appears in place of Edge). The shape is fixed; Shape has no effect.
+- **Bar:** a straight rectangular aluminium bar, 40 cm long. **Morph** is the depth of the undercut. At 0 the bar is uncut (overtone ratios 1 : 2.76 : 5.40, a plain bar); at 1 the middle is cut deep like a marimba or vibraphone bar, and the ratios become about 1 : 4 : 10. Turning Morph changes only the overtone series, not the pitch.
+- **Rod:** a round steel rod (60 cm long, 8 mm across) bent into a shape. **Rod shape** selects the shape (it appears in place of Edge). The shape is fixed; Morph has no effect.
 
-| Rod shape | Shape |
+| Rod shape | Form |
 |---|---|
 | Straight | A straight round rod |
 | Fork | A rod bent into a U in the middle (a tuning fork) |
@@ -112,7 +112,7 @@ The **Bar** and **Rod** surfaces play a bar or a rod instead of a plate. Both en
 
 The strip below the top row is shown on every page. From left to right it has three groups:
 
-- **Plate:** Surface, Edge, Material, Shape, Decay
+- **Plate:** Surface, Edge, Material, Morph, Decay
 - **Exciter:** Exciter, Mallet, Bow mode, Hardness, Pressure, Speed
 - **Output:** Width, Volume
 
@@ -125,7 +125,7 @@ Settings that have no effect with the current choices are greyed out and cannot 
 | Exciter is Feedback | Mallet, Hardness, Speed |
 | Surface is Drumhead | Edge |
 | Surface is Bar | Edge |
-| Surface is Rod | Shape (Rod shape appears in place of Edge) |
+| Surface is Rod | Morph (Rod shape appears in place of Edge) |
 
 **Options**
 
@@ -143,7 +143,7 @@ Settings that have no effect with the current choices are greyed out and cannot 
 
 | Name | What it does |
 |---|---|
-| Shape | Amount of bending, from a flat plate (0) to the surface (1). The tension with Drumhead, the undercut with Bar; no effect with Rod. Also acts on sounding notes |
+| Morph | Amount of bending, from a flat plate (0) to the surface (1). The tension with Drumhead, the undercut with Bar; no effect with Rod. The caption under the knob shows the current meaning (Bend / Tension / Undercut). Also acts on sounding notes |
 | Hardness | Mallet hardness. Harder means a shorter contact and a brighter sound |
 | Pressure | Bow pressure, or feedback strength (×0.7 to ×1.4) |
 | Speed | Bow speed (×0.7 to ×1.4) |
@@ -173,9 +173,9 @@ With the bow and feedback, the bowed mode keeps sounding whatever the material. 
 
 If a bowed or fed-back note did not sustain the selected mode, an orange message appears at the right end of the strip (chapter 12).
 
-## 5. Shape page (drawing a shape)
+## 5. Custom page (drawing a shape)
 
-![Figure 3 Shape page](images/en/shape.png)
+![Figure 3 Custom page](images/en/shape.png)
 
 Here you draw the shape played by the **Custom** surface. On the left is the picture you edit, in the middle the controls and calculation status, and on the right a 3D view. When you change the shape, Surface switches to Custom automatically. While Surface is Drumhead, moving the outline keeps Drumhead (it plays a membrane with the drawn outline); moving a height point switches to Custom. While Surface is not Custom, an orange line below "Preset..." names the selected surface (the pictures on this page still show the drawn shape).
 
@@ -214,7 +214,7 @@ The view on the right shows the drawn shape in 3D. It is for viewing only.
 
 ![Figure 4 Modulation page (factory preset "29 Drum - Snare")](images/en/modulation.png)
 
-The upper row (Shape modulation) bends the plate on each note, separately for each note. This is added to the bending set by Shape and the mod wheel. The lower row (Drumhead and release) is described in the "Drumhead and release" section below.
+The upper row (Morph modulation) bends the plate on each note, separately for each note. This is added to the bending set by Morph and the mod wheel. The lower row (Drumhead and release) is described in the "Drumhead and release" section below.
 
 | Name | What it does |
 |---|---|
@@ -245,21 +245,21 @@ The upper row (Shape modulation) bends the plate on each note, separately for ea
   - It works only with a mallet on the Drumhead (otherwise it is greyed out). With the bow or feedback the vibration keeps going, so the pitch would stay off.
 - **Air:** a drumhead is so light that it carries the air around it along, and it also loses energy by sending sound out. Air approximates this.
   - The weight of the air lowers each mode a little (by a different amount per mode, so the overtones shift) and shortens the ring. At 1 the head is about as light as a thin plastic head.
-  - Ring length (C4, mallet, time to fall 40 dB): about 2.8 s with Air Off, 1.1 to 1.8 s at 0.5, 0.8 to 1.6 s at 1 (shorter at lower Shape).
+  - Ring length (C4, mallet, time to fall 40 dB): about 2.8 s with Air Off, 1.1 to 1.8 s at 0.5, 0.8 to 1.6 s at 1 (shorter at lower Morph).
   - With a mallet the lowest mode stays tuned to the key. The energy lost by sending sound out is set to 1/10 of the computed value. At the full value this mode died almost at once and you mainly heard the second mode (9 to 11 semitones up), so the pitch did not match the key.
   - With the bow or feedback the driven mode is tuned to the key (it gets no air damping, which would make it hard to sustain). The other modes ring shorter.
   - Limits of the approximation: the head is treated as set in a large wall, radiating from both sides (no shell). The 1/10 above was chosen by ear and has no physical basis. The way modes affect each other through the air is left out.
   - It works only on the Drumhead (otherwise it is greyed out).
 - **Kettle:** treats the back of the head as closed by a shell (like a timpani kettle) and adds the spring of the air inside.
   - When the head squeezes the air inside, the air pushes back, so modes that move the whole head the same way (the centre going up and down) rise in pitch. Modes whose halves move in opposite directions do not change the volume, so they stay put.
-  - At Kettle 1 the lowest mode rises about 1.3 to 1.4 times (5 to 6 semitones). It is then re-tuned to the key, so the other modes move closer to it and the overtones change (ratio of the second mode at Shape 1: 1.58 with Off, 1.14 at Kettle 1).
+  - At Kettle 1 the lowest mode rises about 1.3 to 1.4 times (5 to 6 semitones). It is then re-tuned to the key, so the other modes move closer to it and the overtones change (ratio of the second mode at Morph 1: 1.58 with Off, 1.14 at Kettle 1).
   - With the bow or feedback, the driven mode is tuned to the key after the coupling.
   - It can be used together with Air (air outside and inside the head).
   - Limits of the approximation: the pressure inside the shell is taken as the same everywhere (no resonances of the air inside). A shell stops sound from the back of the head, but Air still radiates from both sides.
   - It works only on the Drumhead (otherwise it is greyed out).
 - **Shell and Shell tune:** add the ring of the shell itself (a wooden or metal tube).
   - The head pumping the air inside (the part where the whole head moves the same way) drives three shell resonances (about 0.75, 1.6 and 2.7 times the key). They follow the key, and Shell tune moves all three together.
-  - At Shell 1 the shell is about −9 to +4 dB relative to the head with a mallet (depending on Shell tune, Shape and mallet).
+  - At Shell 1 the shell is about −9 to +4 dB relative to the head with a mallet (depending on Shell tune, Morph and mallet).
   - With the bow or feedback it is quieter (1/4): a sustained note is a single mode, so the shell adds no new partials and would only make it louder.
   - It works even with Kettle Off.
   - Limits of the approximation: the pitches and ring times of the shell resonances are fixed choices, not computed from a shell size or material. Nothing feeds back from the shell to the head.
@@ -285,7 +285,7 @@ Drag the markers on the plate, or use the knobs on the right (X and Y, in cm). D
 
 The plate shows the current shape seen from above, coloured by height (blue is low, orange is high).
 
-- The colour range is fixed at a 15 mm rise. At Shape 0 the plate is a single flat colour; as Shape goes up, the colour differences and contour lines (every 1.5 mm) increase.
+- The colour range is fixed at a 15 mm rise. At Morph 0 the plate is a single flat colour; as Morph goes up, the colour differences and contour lines (every 1.5 mm) increase.
 - The mod wheel is included. The envelope and LFO from the Modulation page are not, because they differ from note to note.
 - The surface name and the amount of bending are shown below the plate. With Edge set to Clamped, "Clamped" is added. Drumhead shows a flat plate, with "(tension)" after the amount.
 
@@ -297,7 +297,7 @@ The plate shows the current shape seen from above, coloured by height (blue is l
 
 **Bars and rods (Bar, Rod)**
 
-When Surface is Bar or Rod, the page draws the bar or rod instead of the plate (Figure 5). Bar is seen from the side (thickness exaggerated three times), and its undercut follows Shape. Rod is seen from above at an angle.
+When Surface is Bar or Rod, the page draws the bar or rod instead of the plate (Figure 5). Bar is seen from the side (thickness exaggerated three times), and its undercut follows Morph. Rod is seen from above at an angle.
 
 - The strike, bow and pickup points are fixed and cannot be moved (dragging, the knobs and Pickup have no effect).
 - The pickups L and R are at the two ends of the rod (except Wire L, at 0.175 of the length). Each pickup senses the vibration in a direction chosen per shape so that every mode is picked up well. The bow (B) is near one end, except that Triangle Mid and High bow at 1/5 of the length (High barely bows near the end).
@@ -403,7 +403,7 @@ Adds the reverberation of a room or hall.
 | Input | What it does |
 |---|---|
 | Notes (0–127) | Pitch. Velocity sets the mallet strength and how fast the bow starts (faster when stronger) |
-| Mod wheel (CC1) | Bends the plate from the Shape setting towards the fully curved shape |
+| Mod wheel (CC1) | Moves Morph from the knob value up to 1 |
 | Aftertouch (channel and poly) | Bow pressure, bow speed and feedback strength, up to ×1.3 |
 
 Up to 16 notes can sound at once. Beyond that, the oldest note is stopped.
@@ -417,7 +417,7 @@ Select them with "Factory..." in the top row. They also appear in your DAW's pro
 - **Mallet:** struck sounds.
 - **Bow:** bowed sounds.
 - **Feedback:** feedback sounds.
-- **Morph:** sounds whose shape changes as they play, through Shape or Modulation.
+- **Morph:** sounds whose shape changes as they play, through Morph or Modulation.
 - **Bar, Rod:** bars and rods (Marimba Bar, Tuning Fork, Triangle and others).
 - **Drum:** Drumhead sounds, using Tension bend, Air, Kettle, Shell, Snare and Release mute (Timpani, Wood Tom, Snare, Bowed Kettle and others). The round ones take about 15 seconds of computing after you select them before they sound with their outline.
 
@@ -441,24 +441,24 @@ If a note did not sustain the selected mode, the right end of the strip below th
 | Condition | What to try |
 |---|---|
 | The bow point is close to a node of the bowed mode (warning on the Position page) | Move the bow point (B). Double-click it to return it to the start |
-| A mode is hard to bow on the drawn shape (shown on the Shape page) | Choose another Bow mode. Change the shape slightly |
-| Very high notes on a bent plate | Set Bow mode to Low. Reduce Shape |
+| A mode is hard to bow on the drawn shape (shown on the Custom page) | Choose another Bow mode. Change the shape slightly |
+| Very high notes on a bent plate | Set Bow mode to Low. Reduce Morph |
 | Extreme bow pressure or speed | Bring Pressure and Speed closer to 1 |
 
 **High notes on a bent plate**
 
-On a flat plate (Shape 0), every surface plays at the intended pitch over the full MIDI range. On a bent plate (Shape 1), the bow may lose to a lower mode from the following notes upwards (measured with Pressure and Speed at 1 and the default bow position):
+On a flat plate (Morph 0), every surface plays at the intended pitch over the full MIDI range. On a bent plate (Morph 1), the bow may lose to a lower mode from the following notes upwards (measured with Pressure and Speed at 1 and the default bow position):
 
-| Surface (Shape 1) | Hard to bow from |
+| Surface (Morph 1) | Hard to bow from |
 |---|---|
 | Dome | Mid: F8 (note 113) |
 | Saddle | Mid: A#8 (note 118) |
 | Gutter | Mid: B8 (note 119), High: G#6 (note 92) |
 | Free | None |
 
-With bars and rods, High on Bar at Shape 1 and on the Helix rod may fail to bow at C7 (note 96) (checked once per octave over notes 36–96; everything else kept sounding).
+With bars and rods, High on Bar at Morph 1 and on the Helix rod may fail to bow at C7 (note 96) (checked once per octave over notes 36–96; everything else kept sounding).
 
-With Edge set to Clamped, the bow and feedback keep sounding in the high range as well (checked on all surfaces at Shape 0 and 1). Drumhead also kept sounding at Shape 0, 0.5 and 1 over notes 36–96.
+With Edge set to Clamped, the bow and feedback keep sounding in the high range as well (checked on all surfaces at Morph 0 and 1). Drumhead also kept sounding at Morph 0, 0.5 and 1 over notes 36–96.
 
 ## 13. Performance
 
