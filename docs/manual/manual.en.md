@@ -179,6 +179,12 @@ If a bowed or fed-back note did not sustain the selected mode, an orange message
 
 Here you draw the shape played by the **Custom** surface. On the left is the picture you edit, in the middle the controls and calculation status, and on the right a 3D view. When you change the shape, Surface switches to Custom automatically. While Surface is Drumhead, moving the outline keeps Drumhead (it plays a membrane with the drawn outline); moving a height point switches to Custom. While Surface is not Custom, an orange line below "Preset..." names the selected surface (the pictures on this page still show the drawn shape).
 
+When Surface is Bar or Rod, the page shows the bar or rod instead of the drawing tools (view only).
+
+- Left: a 3D view of the bar or rod. Drag to rotate, use the wheel to zoom, double-click to reset. Bar is drawn with its thickness exaggerated twice, and its undercut follows Morph. The strike, bow and pickup points are marked.
+- Right: the overtone ratios (to the lowest mode, lowest 10), the modes played by the bow and feedback (ratios for Low, Mid and High), and the strike, bow and pickup points (as fractions of the length).
+- The drawn shape (Height, Outline) is for the Custom plate and is not used by Bar or Rod. Set Surface back to Custom to return to the drawing tools.
+
 ### Height
 
 - Drag one of the 4 × 4 control points up or down to change the height. Hold Shift to move it finely. Double-click to set it to 0.

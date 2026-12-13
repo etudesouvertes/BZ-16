@@ -1,6 +1,6 @@
 #include "PositionView.h"
 #include "Lang.h"
-#include "TablesRodData.h"
+#include "RodGeometry.h"
 
 namespace {
 constexpr float kMarkR = 9.f;
@@ -80,23 +80,6 @@ PositionView::PositionView(BZ16Processor& p) : proc(p), surface(p)
     hint.setJustificationType(juce::Justification::topLeft);
     hint.setFont(juce::FontOptions(12.f));
     addAndMakeVisible(hint);
-    {  // 棒の形
-        int size = 0;
-        const char* js = TablesRodData::getNamedResource("rod_geom_json", size);
-        const auto v = juce::JSON::parse(juce::String::fromUTF8(js, size));
-        if (const auto* prof = v["bar"]["profiles"].getArray())
-            for (const auto& row : *prof) {
-                std::vector<float> r;
-                if (const auto* a = row.getArray())
-                    for (const auto& x : *a) r.push_back(float(double(x)));
-                barProfiles.push_back(std::move(r));
-            }
-        for (int s = 0; s < bz16::kNumRodShapes; ++s)
-            if (const auto* pts = v[bz16::rodKey(s + 1)]["points"].getArray())
-                for (const auto& q : *pts)
-                    if (const auto* a = q.getArray(); a != nullptr && a->size() == 3)
-                        rodPoints[size_t(s)].push_back({float(double((*a)[0])), float(double((*a)[1])), float(double((*a)[2]))});
-    }
     applyLanguage();
     startTimerHz(15);
 }
@@ -432,15 +415,7 @@ void PositionView::paintRod(juce::Graphics& g, int axis)
 
     if (axis == 0) {  // Bar: 横から見た図 (厚さは 3 倍に強調)。上の面が平らで、裏を削る
         const float k = juce::jlimit(0.f, 1.f, param("shape"));
-        const int nP = int(barProfiles.size());
-        std::vector<float> prof;
-        if (nP > 0) {
-            const float f = k * float(nP - 1);
-            const int i0 = juce::jlimit(0, nP - 1, int(f)), i1 = juce::jmin(nP - 1, i0 + 1);
-            const float t = f - float(i0);
-            for (size_t j = 0; j < barProfiles[size_t(i0)].size(); ++j)
-                prof.push_back((1 - t) * barProfiles[size_t(i0)][j] + t * barProfiles[size_t(i1)][j]);
-        }
+        const auto prof = RodGeometry::get().barProfile(k);
         const float L = 0.40f, T = 0.02f * 3.f;
         const float sc = 0.92f * juce::jmin(area.getWidth() / L, area.getHeight() / (T * 4));
         const float x0 = area.getCentreX() - 0.5f * L * sc, yTop = area.getCentreY() - 0.5f * T * sc;
@@ -458,7 +433,7 @@ void PositionView::paintRod(juce::Graphics& g, int axis)
         for (int i = 0; i < 4; ++i) at[size_t(i)] = {x0 + L * sc * sPts[i], yTop};
         name = juce::String("Bar  -  Morph ") + juce::String(k, 2) + Lang::tr("（裏の削り）", " (undercut)");
     } else {  // Rod: 斜め上から見た図 (中心線を太い線で)
-        const auto& pts = rodPoints[size_t(axis - 1)];
+        const auto& pts = RodGeometry::get().rodPoints[size_t(axis - 1)];
         const float az = juce::degreesToRadians(35.f), el = juce::degreesToRadians(28.f);
         auto proj = [&](const std::array<float, 3>& q) {
             const float x = std::cos(az) * q[0] - std::sin(az) * q[1];

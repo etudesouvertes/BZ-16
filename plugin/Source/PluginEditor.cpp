@@ -12,10 +12,11 @@ constexpr int kNumWhiteKeys = 75;         // MIDI の全域 (0〜127) の白鍵�
 
 BZ16Editor::BZ16Editor(BZ16Processor& p)
     : AudioProcessorEditor(&p), proc(p),
-      keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), shapeView(p), positionView(p), scopeView(p.scopeTap), miniScope(p.scopeTap, true),
+      keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), shapeView(p), rodView(p), positionView(p), scopeView(p.scopeTap), miniScope(p.scopeTap, true),
       aboutDialog(p.wrapperType)
 {
     addChildComponent(shapeView);
+    addChildComponent(rodView);
     addChildComponent(positionView);
     addChildComponent(scopeView);
     addChildComponent(miniScope);
@@ -423,7 +424,12 @@ void BZ16Editor::setPage(int p)
             c->setVisible(f);
         repaint();  // 区画の枠
     }
-    shapeView.setVisible(page == 1);
+    {
+        const int surf = int(proc.apvts.getRawParameterValue("surface")->load());
+        const bool rodPage = page == 1 && bz16::isRodSurface(surf);
+        shapeView.setVisible(page == 1 && !rodPage);
+        rodView.setVisible(rodPage);
+    }
     positionView.setVisible(page == 3);
     scopeView.setVisible(page == 4);
     miniScope.setVisible(proc.miniScopeShown.load() && page != 4);
@@ -453,6 +459,10 @@ void BZ16Editor::timerCallback()
         const bool drum = surf == bz16::kDrumSurface;
         // Rod: Edge の場所に Rod shape を出す。Bar・Rod は縁がない (両端自由)、Rod は形が固定で Shape を使わない
         const bool rod = surf == bz16::kRodSurface, bar = surf == bz16::kBarSurface;
+        if (page == 1 && rodView.isVisible() != bz16::isRodSurface(surf)) {
+            rodView.setVisible(bz16::isRodSurface(surf));
+            shapeView.setVisible(!bz16::isRodSurface(surf));
+        }
         if (rodShape.box.isVisible() != rod) {
             rodShape.box.setVisible(rod);
             rodShape.label.setVisible(rod);
@@ -711,6 +721,7 @@ void BZ16Editor::resized()
     scopeView.setBounds(r);
     layoutEffects(r);
     shapeView.setBounds(r);
+    rodView.setBounds(r);
     {
         // 上の段: 変形量の自動化 (5 つ)、下の段: ドラムヘッドと離鍵 (3 つ)。つまみは共通の帯と同じ大きさ
         auto m = r;

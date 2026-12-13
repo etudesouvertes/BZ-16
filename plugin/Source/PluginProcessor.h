@@ -70,6 +70,8 @@ public:
     std::atomic<bool> miniScopeShown {true};
     int editorPage = 3;  // 画面で開いていたページ (1 = Shape, 2 = Modulation, 3 = Position, 4 = Scope)。開き直したときに同じページから始める
 
+    const bz16::ShapeTable& rodTable() const { return tableR; }  // 棒の表 (画面で倍音の比を出す。読むだけ)
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     bz16::ShapeTable table;

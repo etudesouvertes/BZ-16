@@ -56,9 +56,6 @@ private:
     double scale = 1, cx = 0, cy = 0;        // m → 画素
     int drag = -1;
     bool rodMode = false;
-    // 棒の形 (data/tables_rod/rod_geom.json): Bar の厚さの割合 (Shape の 11 段 × 長さ方向)、Rod の中心線 (形ごと、m)
-    std::vector<std::vector<float>> barProfiles;
-    std::array<std::vector<std::array<float, 3>>, bz16::kNumRodShapes> rodPoints;
 
     struct Knob {
         juce::Slider slider;

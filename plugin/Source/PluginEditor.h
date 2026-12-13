@@ -7,6 +7,7 @@
 #include "PositionView.h"
 #include "ScopeView.h"
 #include "ShapeView.h"
+#include "RodView.h"
 #include "SustainNotice.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
@@ -70,6 +71,7 @@ private:
     juce::Label keysHint;
     FullRangeKeyboard keyboard;
     ShapeView shapeView;
+    RodView rodView;  // Custom ページで Surface が Bar・Rod のとき、板の編集の代わりに出す (見るだけ)
     PositionView positionView;
     ScopeView scopeView;  // Scope ページ: 出力の波形とスペクトル (AD-6 と同じ)
     ScopeView miniScope;  // 画面下に常に出す小さいスコープ (Scope ページでは隠す)
