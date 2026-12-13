@@ -18,18 +18,45 @@ namespace bz16 {
 
 // Drumhead (2026-12-11): 縁を固定した平板に張力をかけ、Shape で張力を変える (data/tables_clamped/drum.bin)。
 // Edge によらず縁を固定した板として鳴らす。パラメーターの選択肢では Custom の後 (保存した曲の番号を変えないため)
-enum class Surface { Dome = 0, Saddle, Gutter, Free, Custom, Drumhead };
+// Bar・Rod (2026-12-14): 棒 (data/tables_rod、python/rod/export_rod_tables.py)。Bar はまっすぐな長方形の棒で Shape が裏の削り、
+// Rod は丸い棒で形は Rod shape (Straight・Fork・Triangle・Helix・Wire) で選ぶ (Shape は効かない)。番号は保存した曲を変えないよう末尾
+enum class Surface { Dome = 0, Saddle, Gutter, Free, Custom, Drumhead, Bar, Rod };
 constexpr int kCustomSurface = int(Surface::Custom);
 constexpr int kDrumSurface = int(Surface::Drumhead);
-constexpr int kNumAxes = 5;  // 表の軸: 4 曲面 + ドラムヘッド
-// 曲面 (パラメーターの番号、Custom 以外) → 表の軸の番号
+constexpr int kBarSurface = int(Surface::Bar);
+constexpr int kRodSurface = int(Surface::Rod);
+inline bool isRodSurface(int s) { return s == kBarSurface || s == kRodSurface; }
+constexpr int kNumAxes = 6;  // 表の組ごとの軸の数の上限: 板は 4 曲面 + ドラムヘッド (5 番は使わない)、棒は Bar + 丸い棒 5
+// 曲面 (パラメーターの番号、Custom・棒以外) → 表の軸の番号
 inline int axisIndex(int surface) { return surface == kDrumSurface ? 4 : surface; }
-// 表の軸の名前 (軸の番号)
+// 表の軸の名前 (軸の番号)。板の 5 番は表にないので dome で埋める
 inline const char* surfaceKey(int a)
 {
-    static const char* keys[] = {"dome", "saddle", "gutter", "free", "drum"};
+    static const char* keys[] = {"dome", "saddle", "gutter", "free", "drum", "-"};
     return keys[a];
 }
+// 棒の表の組 (縁の番号の代わり) と軸: 0 = Bar、1〜5 = 丸い棒 (Rod shape の順)
+constexpr int kRodEdge = 2;
+constexpr int kNumRodShapes = 5;
+inline const char* rodKey(int a)
+{
+    static const char* keys[] = {"bar", "straight", "fork", "triangle", "helix", "wire"};
+    return keys[a];
+}
+// 棒の Low・Mid・High で鳴らすモード (bowmap の地図 data/bowmap/bowmap_rod.txt で近傍の成功が多いもの。2026-12-14)。
+// Helix はいちばん低いモードが弓の位置で鳴らない (近傍 0) ので Low は 1 番。Triangle の Mid (2 番) は近傍 4 で弱い
+constexpr int kBowModesRod[kNumAxes][3] = {{0, 1, 2}, {0, 2, 5}, {0, 1, 4}, {0, 3, 5}, {1, 10, 14}, {0, 4, 6}};
+// 棒の上の位置 (表の仮の座標 x: 棒の長さを −0.12〜0.12 m に写したもの、y は使わない)。位置は固定 (2026-12-14 ユーザー決定)。
+// 棒の端はどの曲げのモードも腹なので、弓は端の近く、収音点は両端 (左は終わりの端、右は始まりの端)。
+// 収音点を端から離すと弓で鳴らすモードの節にかかり、形によって音量が 20dB 以上変わった (edgecheck rodgain)。
+// 三角形は端の近く (0.03) では High (モード 5) が鳴りにくいので、Bow mode ごとの点 (Low 0.01、Mid・High 0.20。bowmap で近傍 9・9・9)
+constexpr double rodX(double s) { return -0.12 + 0.24 * s; }  // s: 棒の長さに対する割合 → 表の仮の座標
+struct RodPositions {
+    static constexpr auto x = rodX;
+    static constexpr double barStrike = x(0.42), barBow = x(0.01), barPickL = x(0.995), barPickR = x(0.005);
+    static constexpr double rodStrike = x(0.15), rodBow = x(0.03), rodPickL = x(0.995), rodPickR = x(0.005);
+    static constexpr double triBow[3] = {x(0.01), x(0.20), x(0.20)};
+};
 
 enum class Exciter { Mallet = 0, Bow, Feedback };
 
@@ -108,6 +135,9 @@ constexpr int kNumMallets = int(sizeof(kMallets) / sizeof(kMallets[0]));
 // 補正なしでは Classic・Felt は自由端と同じ、Rubber −2.2dB、Wood −8.1dB、Metal −8.4dB だった)
 constexpr float kMalletClampedGain[] = {1.f, 1.f, 1.288f, 2.541f, 2.630f};
 static_assert(sizeof(kMalletClampedGain) / sizeof(float) == kNumMallets);
+// 棒の物理モデルのマレット (edgecheck rodgain、Classic との差の形の平均の逆: Felt +3、Wood・Metal −5.7dB)
+constexpr float kMalletRodGain[] = {1.f, 0.708f, 1.f, 1.928f, 1.928f};
+static_assert(sizeof(kMalletRodGain) / sizeof(float) == kNumMallets);
 
 class Engine {
 public:
@@ -119,11 +149,36 @@ public:
     // [縁][励振][鳴らすモード]。縁を固定した板は edgecheck gain で、平板・C4・強さ 0.6 の RMS を自由端にそろえた値
     // (そのままではマレットが約 +13dB、弓が -4〜-9dB)
     // ドラムヘッドは縁を固定した板の値をそのまま使う (edgecheck drum: 固定した平板との差は全励振・Shape 0〜1 で ±3dB 以内)
-    static constexpr float kGain[2][3][3] = {{{40.f, 40.f, 40.f}, {0.91f, 0.70f, 0.78f}, {1.29f, 0.87f, 0.78f}},
-                                             {{8.65f, 8.65f, 8.65f}, {1.426f, 1.996f, 1.265f}, {1.246f, 1.461f, 1.181f}}};
+    // 棒 (3 行目) は rodcheck gain で、平板の自由端・C4・強さ 0.6 の RMS にそろえた値
+    static constexpr float kGain[3][3][3] = {{{40.f, 40.f, 40.f}, {0.91f, 0.70f, 0.78f}, {1.29f, 0.87f, 0.78f}},
+                                             {{8.65f, 8.65f, 8.65f}, {1.426f, 1.996f, 1.265f}, {1.246f, 1.461f, 1.181f}},
+                                             {{40.f, 40.f, 40.f}, {0.91f, 0.70f, 0.78f}, {1.29f, 0.87f, 0.78f}}};
     // 右の収音点の音量合わせ [縁][励振]。工場プリセット16個で右/左の平均がマレット約 +2dB、弓・フィードバック約 -2.5dB だったので逆にかける
     // 縁を固定した板は、平板・C4 で右−左が自由端 (励振ごとの平均) と同じになるようにした
-    static constexpr float kRightGain[2][3] = {{0.79f, 1.26f, 1.33f}, {1.47f, 0.902f, 0.942f}};
+    static constexpr float kRightGain[3][3] = {{0.79f, 1.26f, 1.33f}, {1.47f, 0.902f, 0.942f}, {1.f, 1.f, 1.f}};
+    // 棒の音量合わせ [軸 (bar, straight, fork, triangle, helix, wire)][励振][鳴らすモード]。kGain の棒の行 (自由端と同じ値) にかける。
+    // edgecheck rodgain (C4・強さ 0.6、Bar は Shape 0.5、マレットは Classic) で左の RMS を平板の自由端に、右を左にそろえた値
+    static constexpr float kRodTrim[kNumAxes][3][3] = {
+        {{0.661f, 0.661f, 0.661f}, {1.023f, 1.841f, 1.148f}, {1.365f, 2.113f, 2.455f}},
+        {{0.343f, 0.343f, 0.343f}, {0.842f, 1.396f, 0.767f}, {1.445f, 2.238f, 1.035f}},
+        {{0.389f, 0.389f, 0.389f}, {0.891f, 1.396f, 0.776f}, {0.822f, 0.708f, 0.955f}},
+        {{0.254f, 0.254f, 0.254f}, {0.785f, 1.660f, 0.631f}, {0.364f, 1.303f, 0.902f}},
+        {{0.180f, 0.180f, 0.180f}, {0.543f, 1.758f, 4.266f}, {0.484f, 0.646f, 5.309f}},
+        {{1.397f, 1.397f, 1.397f}, {13.032f, 2.951f, 3.055f}, {15.488f, 1.718f, 3.162f}}};
+    static constexpr float kRodRight[kNumAxes][3][3] = {
+        {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
+        {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
+        {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
+        {{1.036f, 1.036f, 1.036f}, {0.988f, 1.000f, 1.000f}, {0.989f, 1.000f, 1.000f}},
+        {{1.718f, 1.718f, 1.718f}, {1.799f, 0.708f, 0.138f}, {1.820f, 0.708f, 0.138f}},
+        {{0.309f, 0.309f, 0.309f}, {0.067f, 0.302f, 0.197f}, {0.064f, 0.302f, 0.197f}}};
+    template <class V> static void applyRodTrim(V& v, int exciter, int mode)
+    {
+        if (v.edge != kRodEdge) return;
+        const int a = std::clamp(v.axis, 0, kNumAxes - 1), e = std::clamp(exciter, 0, 2), m = std::clamp(mode, 0, 2);
+        v.gain *= kRodTrim[a][e][m];
+        v.gainR *= kRodTrim[a][e][m] * kRodRight[a][e][m];
+    }
 
     struct Params {
         int surface = 0;          // 発音時に決まる (Surface の番号。Drumhead は縁を固定した板)
@@ -158,6 +213,7 @@ public:
         float snare = 0.f;
         float shellTune = 0.f;
         int edge = 0;             // Edge (発音時に決まる。Custom では描いた形を計算したときの縁)
+        int rodShape = 0;         // Rod の形 (kNumRodShapes の番号、発音時に決まる)
         bool drumCustom = false;  // 描いた輪郭が今のものと違う (Drumhead はその輪郭で計算した枠で鳴る。まだなければ埋め込んだ表)
         // 打点・弓・収音点の位置 (m、今の輪郭の上の座標。ほかの輪郭では輪郭に合わせて写す。縁から 5mm より外は内側へ寄せる)。
         // 発音中の音にもかかる。既定は Positions と同じ (既定のままなら以前と同じ音)
@@ -260,6 +316,47 @@ public:
         curSlot = 0;
     }
 
+    // 棒の表 (data/tables_rod) を渡す (init の後に 1 回)。段の数・モードの数が板の表と同じでなければ使わない (Bar・Rod は Dome で鳴る)
+    void setRodTable(const ShapeTable& t)
+    {
+        if (t.nSteps != nSteps || t.nModes != nm) return;
+        auto& es = edges[size_t(kRodEdge)];
+        es.tab = &t;
+        for (int s = 0; s < kNumAxes; ++s) {
+            es.def[size_t(s)] = rodSpots(s);
+            for (int i = 0; i < 3; ++i) es.targets[s][i] = kBowModesRod[s][i];
+            auto& c = es.cache[size_t(s)];
+            c.resize(size_t(nSteps) * nm);
+            fillSpots(c, t, rodKey(s), es.def[size_t(s)]);
+            es.have[size_t(s)] = PosKey::of(Params {});
+        }
+        rodsReady = true;
+    }
+    // 棒の弓の地図 (data/bowmap/bowmap_rod.txt、形式は loadBowMap と同じ。軸の名前は rodKey)
+    void loadRodBowMap(const std::string& text)
+    {
+        auto& es = edges[size_t(kRodEdge)];
+        std::istringstream in(text);
+        std::string line;
+        while (std::getline(in, line)) {
+            if (line.empty() || line[0] == '#') continue;
+            char ax[16] {};
+            double k, f, fb, vb, amp; int T, cells, rob;
+#ifdef _MSC_VER
+            if (sscanf_s(line.c_str(), "%15s %lf %d %lf %d %d %lf %lf %lf", ax, unsigned(sizeof ax), &k, &T, &f, &cells, &rob, &fb, &vb, &amp) != 9) continue;
+#else
+            if (std::sscanf(line.c_str(), "%15s %lf %d %lf %d %d %lf %lf %lf", ax, &k, &T, &f, &cells, &rob, &fb, &vb, &amp) != 9) continue;
+#endif
+            if (fb <= 0) continue;
+            const int ki = int(std::lround(k * 4));
+            for (int s = 0; s < kNumAxes; ++s) {
+                if (std::string(ax) != rodKey(s)) continue;
+                for (int i = 0; i < 3; ++i)
+                    if (es.targets[s][i] == T) es.bowMap[i][s][ki] = {float(fb), float(vb)};
+            }
+        }
+    }
+    bool rodsAvailable() const { return rodsReady; }
     // ---- 描いた形 (Custom) の受け渡し。作る側 (別スレッド) と音を作るスレッドの間でロックを使わない ----
     // 作る側: freeSlot() で空いた枠を得て writeSlot() で書き、publish() で渡す。音を作る側は次のブロックで切り替える。
     // 発音中のボイスは発音時の枠を使い続ける。枠が空いているかは、音を作る側が毎ブロック busy に書く
@@ -332,6 +429,20 @@ public:
             return s;
         }
     };
+
+    // 棒の既定の位置 (軸 0: まっすぐな長方形の棒、1〜: 丸い棒 rodKey)
+    static Spots rodSpots(int axis)
+    {
+        Spots s;
+        using P = RodPositions;
+        const bool bar = axis == 0;
+        for (int i = 0; i < 3; ++i) { s.bowX[i] = bar ? P::barBow : axis == 3 ? P::triBow[i] : P::rodBow; s.bowY[i] = 0; }
+        s.strikeX = bar ? P::barStrike : P::rodStrike; s.strikeY = 0;
+        s.pickupX = s.bowPickupX = bar ? P::barPickL : P::rodPickL;
+        s.pickupRX = s.bowPickupRX = bar ? P::barPickR : P::rodPickR;
+        s.pickupY = s.bowPickupY = s.pickupRY = s.bowPickupRY = 0;
+        return s;
+    }
 
     // 既定の位置での全段の値 (pbRef も)
     static void fillSpots(AxisCache& c, const ShapeTable& t, const std::string& ax, const Spots& sp)
@@ -487,10 +598,11 @@ public:
         // 同じ鍵は同じ板を鳴らし直す。ただし曲面・励振・マレットの種類・描いた形が変わっていたら、新しいボイスで鳴らす
         // (前の音はそのまま減衰する。描き換えた形が次の打鍵からすぐ聞こえるように)
         const int surf = playSurface();
-        // 縁: 描いた形は計算したときの縁 (Edge を切り替えると計算し直すので、終わるまでは前の縁)。ドラムヘッドは固定
+        // 縁: 描いた形は計算したときの縁 (Edge を切り替えると計算し直すので、終わるまでは前の縁)。ドラムヘッドは固定。棒は棒の表の組
         const int edge = edgeOf(surf);
+        const int axis = axisFor(surf);
         for (auto& x : voices)
-            if (x.active && x.note == note && x.surface == surf && x.edge == edge && x.exciter == params.exciter
+            if (x.active && x.note == note && x.surface == surf && x.edge == edge && x.axis == axis && x.exciter == params.exciter
                 && (x.exciter == int(Exciter::Mallet) ? x.mallet == std::clamp(params.mallet, 0, kNumMallets - 1)
                                                       : x.bowMode == std::clamp(params.bowMode, 0, 2))
                 && (surf != kCustomSurface || x.slot == curSlot)) { v = &x; break; }
@@ -509,21 +621,23 @@ public:
             v->surface = surf;
             v->slot = curSlot;
             v->edge = edge;
+            v->axis = axis;
             v->exciter = params.exciter;
             v->bowMode = std::clamp(params.bowMode, 0, 2);
             v->mallet = std::clamp(params.mallet, 0, kNumMallets - 1);
             // 位置は使っている曲面だけ計算してあるので、この曲面も今の位置にしておく
             wantPos = PosKey::of(params);
-            if (v->surface != kCustomSurface) refreshAxis(v->edge, axisIndex(v->surface));
+            if (v->surface != kCustomSurface) refreshAxis(v->edge, v->axis);
             else refreshSlot(slots[size_t(curSlot)]);
             // 鳴らすモード: 描いた形は枠に書いてあるモード (輪郭を変えたときは輪郭ごとに選んだもの)
-            v->target = v->surface == kCustomSurface ? slots[size_t(curSlot)].targets[v->bowMode] : edges[size_t(v->edge)].targets[axisIndex(v->surface)][v->bowMode];
+            v->target = v->surface == kCustomSurface ? slots[size_t(curSlot)].targets[v->bowMode] : edges[size_t(v->edge)].targets[v->axis][v->bowMode];
             v->gain = kGain[v->edge][v->exciter][std::clamp(params.bowMode, 0, 2)];
             // 標準の輪郭のドラムヘッドの Mid (専用の収音点のとき) は Low・High より約 4.5dB 大きいのでそろえる (edgecheck drum)
             if (v->surface == kDrumSurface && v->bowMode == 1 && v->exciter != int(Exciter::Mallet)
                 && !edges[1].cache[size_t(axisIndex(kDrumSurface))].pqMid.empty())
                 v->gain *= v->exciter == int(Exciter::Bow) ? kDrumMidGainBow : kDrumMidGainFb;
             v->gainR = v->gain * kRightGain[v->edge][std::clamp(v->exciter, 0, 2)];
+            applyRodTrim(*v, v->exciter, params.bowMode);
             const double keyHz = kC4 * std::pow(2.0, (note - 60) / 12.0);
             if (v->exciter == int(Exciter::Mallet)) {
                 v->ratio = keyHz / kC4;  // 平板の最低モードが鍵盤の音程
@@ -588,9 +702,10 @@ public:
             v->contactSamples = 0;
             v->contacts = 0;
             v->gain = kGain[v->edge][0][0] * (params.malletGainOverride > 0 ? params.malletGainOverride : M.gain)
-                      * (v->edge == int(Edge::Clamped) ? kMalletClampedGain[mt] : 1.f)
+                      * (v->edge == int(Edge::Clamped) ? kMalletClampedGain[mt] : v->edge == kRodEdge ? kMalletRodGain[mt] : 1.f)
                       * float(std::pow(v->ratio, double(M.tilt) / 6.0206));
             v->gainR = v->gain * kRightGain[v->edge][0];
+            applyRodTrim(*v, 0, 0);
         } else if (v->exciter == int(Exciter::Mallet)) {
             v->hz = false;
             // 接触時間 tau のハン窓の力。力積は硬さによらず一定 (接触 1.2ms・ピーク 1 と同じ)
@@ -601,6 +716,7 @@ public:
             v->pulsePeak = float(velocity * 0.0012 / tau);
             v->gain = kGain[v->edge][0][0];
             v->gainR = v->gain * kRightGain[v->edge][0];
+            applyRodTrim(*v, 0, 0);
         } else {
             // 地図の動作点 (C4 に移調した板での値) を、音程に比例させる (周波数と弓圧を同じ倍率にすると力学は相似)
             const double r = kC4 * std::pow(2.0, (note - 60) / 12.0) / kC4;
@@ -769,6 +885,7 @@ private:
         ModalVoice<float> mv;
         bool active = false;
         int note = -1, surface = 0, exciter = 0, target = 1, bowMode = 0, age = 0, quiet = 0, slot = 0, mallet = 0, edge = 0;
+        int axis = 0;  // 表の組 (edge) の中の軸 (板は axisIndex(surface)、棒は 0 = Bar・1〜5 = 丸い棒)
         double ratio = 1;
         // マレット
         int pulseLen = 0, pulsePos = 0;
@@ -845,7 +962,8 @@ private:
         std::array<Spots, kNumAxes> def;  // 軸ごとの既定の位置 (縁を固定した側のドラムヘッドだけ弓の点が違う)
         int targets[kNumAxes][3] {};      // 軸ごとの Low・Mid・High で鳴らすモード
     };
-    std::array<EdgeSet, 2> edges;
+    std::array<EdgeSet, 3> edges;  // 0 = 自由端、1 = 縁を固定した板 (ドラムヘッドも)、2 = 棒 (kRodEdge)
+    bool rodsReady = false;
     std::vector<Vec2> stdPoly;
     std::vector<double> stdCands;
 
@@ -903,6 +1021,7 @@ private:
     // 縁 e・軸 s の値を今の位置で計算し直す (変わった点だけ)
     void refreshAxis(int e, int s)
     {
+        if (e == kRodEdge) return;  // 棒の位置は固定 (setRodTable で計算済み)
         auto& es = edges[size_t(e)];
         const int which = diffOf(es.have[size_t(s)], wantPos);
         if (!which) return;
@@ -948,12 +1067,20 @@ private:
 
     const AxisCache& axisOf(const Voice& v) const
     {
-        return v.surface == kCustomSurface ? slots[size_t(v.slot)].cache : edges[size_t(v.edge)].cache[size_t(axisIndex(v.surface))];
+        return v.surface == kCustomSurface ? slots[size_t(v.slot)].cache : edges[size_t(v.edge)].cache[size_t(v.axis)];
+    }
+    // 曲面 surf で鳴らすときの、表の組の中の軸 (棒は Bar = 0、Rod は 1 + Rod shape)
+    int axisFor(int surf) const
+    {
+        if (surf == kBarSurface) return 0;
+        if (surf == kRodSurface) return 1 + std::clamp(params.rodShape, 0, kNumRodShapes - 1);
+        return axisIndex(surf);
     }
     // 鳴らす曲面。Drumhead で輪郭を変えていて、その輪郭のドラムヘッドを計算し終えていれば、描いた形の枠 (Custom と同じ扱い)
     int playSurface() const
     {
-        const int s = std::clamp(params.surface, 0, kDrumSurface);
+        const int s = std::clamp(params.surface, 0, kRodSurface);
+        if (isRodSurface(s) && !rodsReady) return 0;  // 棒の表がない (ツールなど): Dome で鳴らす
         if (s == kDrumSurface && params.drumCustom && slots[size_t(curSlot)].drum) return kCustomSurface;
         return s;
     }
@@ -962,6 +1089,7 @@ private:
     {
         if (surf == kCustomSurface) return int(slots[size_t(curSlot)].clamped);
         if (surf == kDrumSurface) return int(Edge::Clamped);
+        if (isRodSurface(surf)) return kRodEdge;
         return std::clamp(params.edge, 0, 1);
     }
     Decimator2 dec, decR;
@@ -1104,9 +1232,9 @@ private:
         {
             // ビット: 縁×kNumAxes + 軸
             const int ps = playSurface();
-            unsigned used = ps != kCustomSurface ? 1u << (edgeOf(ps) * kNumAxes + axisIndex(ps)) : 0u;
+            unsigned used = ps != kCustomSurface ? 1u << (edgeOf(ps) * kNumAxes + axisFor(ps)) : 0u;
             for (const auto& v : voices)
-                if (v.active && v.surface != kCustomSurface) used |= 1u << (v.edge * kNumAxes + axisIndex(v.surface));
+                if (v.active && v.surface != kCustomSurface) used |= 1u << (v.edge * kNumAxes + v.axis);
             for (int e = 0; e < 2; ++e)
                 for (int s = 0; s < kNumAxes; ++s)
                     if (used & (1u << (e * kNumAxes + s))) refreshAxis(e, s);
@@ -1116,8 +1244,8 @@ private:
         {
             const int surf = playSurface(), bm = std::clamp(params.bowMode, 0, 2);
             const auto& es = edges[size_t(edgeOf(surf))];
-            const auto& c = surf == kCustomSurface ? slots[size_t(curSlot)].cache : es.cache[size_t(axisIndex(surf))];
-            const size_t T = size_t(surf == kCustomSurface ? slots[size_t(curSlot)].targets[bm] : es.targets[axisIndex(surf)][bm]);
+            const auto& c = surf == kCustomSurface ? slots[size_t(curSlot)].cache : es.cache[size_t(axisFor(surf))];
+            const size_t T = size_t(surf == kCustomSurface ? slots[size_t(curSlot)].targets[bm] : es.targets[axisFor(surf)][bm]);
             int i; double tt;
             tab->stepOf(kCur, i, tt);
             const float t = float(tt), u = 1.f - t;
@@ -1327,7 +1455,7 @@ private:
         const int i = std::min(int(x), 3);
         const float t = x - i;
         const int mi = v.bowModeIndex();
-        const auto* row = v.surface == kCustomSurface ? slots[size_t(v.slot)].bow[mi] : edges[size_t(v.edge)].bowMap[mi][axisIndex(v.surface)];
+        const auto* row = v.surface == kCustomSurface ? slots[size_t(v.slot)].bow[mi] : edges[size_t(v.edge)].bowMap[mi][v.axis];
         const auto& a = row[i];
         const auto& b = row[i + 1];
         // 対数で補間 (格子が等比なので)

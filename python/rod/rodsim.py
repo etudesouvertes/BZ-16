@@ -15,10 +15,9 @@ def decay(f):
     return 1.2 + 1.75e-6 * f ** 2  # BZ-16 のアルミと同じ
 
 
-def track(steps):
+def track(steps, n_keep=40):
     """steps: [(f, X, M), ...] (同じ自由度の並び)。MAC と周波数でモードを前の段に対応させ、符号もそろえる。
     戻り値: 段ごとの並べ替え (n_steps, n_keep)・符号・対応したモードの MAC (n_steps, n_keep)。"""
-    n_keep = 40
     f0, X0, M0 = steps[0]
     perm = [np.arange(n_keep)]
     sign = [np.ones(n_keep)]

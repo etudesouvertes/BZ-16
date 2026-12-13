@@ -1,0 +1,123 @@
+"""棒の表を data/tables_rod/ に書き出す (プラグイン・C++ のツール用)。python/ で実行: python rod/export_rod_tables.py
+
+形式は data/tables と同じ (ShapeTable が読む): tables.json と 軸ごとの <軸>.bin
+(float32 LE: freqs[S][M]、sigma[S][M]、values[S][G][M]、G = ny × nx)。
+- 格子は棒に沿った 1 列 (ny = 1、nx = 121)。x は棒の長さを −0.12〜0.12 m に写した「仮の座標」
+  (プラグインの位置の座標の範囲に収めるため。y は使わない)。
+- モード値は、決めた 1 つの向き (Bar は上下、Rod は局所軸 N・B の斜め (0.6, 0.8)) の変位。打点・弓・収音点で共通。
+- 周波数は段ごとに、いちばん低いモードを flat_f0 (= 261.63 Hz、C4) にそろえる (形で音程を変えず、倍音の並びだけ変える。
+  ドラムヘッドの張力と同じ扱い)。プラグインの倍率は 1。
+- 軸: bar (まっすぐな長方形の棒、Shape = 裏の削り 0〜1、11 段)、straight・fork・triangle・helix・wire
+  (丸い棒。形は 1 つなので 11 段とも同じ)。
+- その向きで動かないモード (まっすぐな棒の横の曲げ・ねじれ・伸び) は除く。40 個に満たない分は鳴らないモード
+  (周波数 1e6 Hz、値 0) で埋める。
+- 画面用の形: rod_geom.json (Rod は中心の線の 3 次元の点、Bar は段ごとの厚さの分布)。"""
+import json, os, sys, time
+sys.path.insert(0, os.path.dirname(__file__))
+import numpy as np
+import rodfem as R
+
+ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
+OUT = os.path.join(ROOT, "data", "tables_rod")
+C4 = 261.63
+N_MODES = 40
+N_STEPS = 11
+NX = 121
+X0, X1 = -0.12, 0.12
+ROD_AXES = [("straight", "straight"), ("fork", "u"), ("triangle", "triangle"), ("helix", "helix"), ("wire", "free")]
+ROD_DIR = (0, 0.6, 0.8)
+BAR_DIR = (0, 0, 1)
+UNUSED_F = 1e6
+
+
+def line_values(geo, X, coeff):
+    """棒に沿った NX 点の、局所軸の向き coeff のモード値 (NX, モード)。"""
+    L = geo["s"][-1]
+    out = np.zeros((NX, X.shape[1]))
+    for i, s in enumerate(np.linspace(0, L, NX)):
+        out[i] = R.point_value(geo, X, s, R.local_dir(geo, s, coeff))
+    return out
+
+
+def bar_axis():
+    """裏の削り 0〜1 (深さ 0.65·k、幅 0.8)。上下の曲げのモードだけを、段ごとに低い順に (1 次元なので順番は入れ替わらない)。"""
+    F = np.full((N_STEPS, N_MODES), UNUSED_F)
+    V = np.zeros((N_STEPS, NX, N_MODES))
+    profiles = []
+    prev = None
+    for si, k in enumerate(np.linspace(0, 1, N_STEPS)):
+        geo = R.bar(depth=0.65 * k, width=0.8)
+        f, X, M, _ = R.modes(geo, 60)
+        # 上下の向きに動くモードだけ (中心線の上の振れで判定。横の曲げ・ねじれ・伸びは 0)
+        vals = line_values(geo, X, BAR_DIR)
+        amp = np.abs(vals).max(0)
+        vert = np.where(amp > 1e-3 * amp.max())[0]
+        f, vals = f[vert], vals[:, vert]
+        if prev is not None:  # 符号を前の段にそろえる (形が近いので値の内積で)
+            m = min(prev.shape[1], vals.shape[1])
+            s = np.sign((prev[:, :m] * vals[:, :m]).sum(0))
+            s[s == 0] = 1
+            vals[:, :m] *= s
+        prev = vals
+        m = min(N_MODES, len(f))
+        scale = C4 / f[0]
+        F[si, :m] = f[:m] * scale
+        V[si, :, :m] = vals[:, :m]
+        profiles.append((geo["profile"] / geo["profile"].max()).tolist())
+    return F, V, dict(kind="bar", length=0.40, width=0.05, thickness=0.02, profiles=profiles, n_used=int(m))
+
+
+# 断面の楕円 (0.3%)。1% では、まっすぐな棒の曲げの対が約 17 セント離れ、弓がもう片方に移って音程がずれた (edgecheck rod)
+ROD_ELLIP = 0.003
+
+
+def rod_axis(shape):
+    geo = R.rod(shape, 1.0, ellip=ROD_ELLIP)
+    f, X, M, _ = R.modes(geo, 70)
+    vals = line_values(geo, X, ROD_DIR)
+    amp = np.abs(vals).max(0)
+    keep = np.where(amp > 1e-3 * amp.max())[0][:N_MODES]
+    F = np.full((N_STEPS, N_MODES), UNUSED_F)
+    V = np.zeros((N_STEPS, NX, N_MODES))
+    m = len(keep)
+    F[:, :m] = f[keep] * C4 / f[keep][0]
+    V[:, :, :m] = vals[:, keep][None]
+    pts = geo["nodes"][::max(1, len(geo["nodes"]) // 80)]
+    return F, V, dict(kind="rod", shape=shape, points=np.round(pts - pts.mean(0), 5).tolist(), n_used=int(m),
+                      dropped=int(70 - len(np.where(amp > 1e-3 * amp.max())[0])))
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    t0 = time.time()
+    geom = {}
+    axes = [("bar", bar_axis)] + [(name, lambda s=shape: rod_axis(s)) for name, shape in ROD_AXES]
+    for name, fn in axes:
+        F, V, g = fn()
+        sigma = 1.2 + 1.75e-6 * np.minimum(F, 1e5) ** 2
+        raw = np.concatenate([F.ravel(), sigma.ravel(), V.ravel()]).astype("<f4")
+        raw.tofile(os.path.join(OUT, name + ".bin"))
+        geom[name] = g
+        used = F[0] < UNUSED_F
+        print(f"{name:9s} modes {used.sum():2d}  ratios {np.round(F[0, :6] / F[0, 0], 3)}"
+              + (f"  (k=1: {np.round(F[-1, :4] / F[-1, 0], 3)})" if name == "bar" else ""))
+    head = {
+        "kind": "rod",
+        "version": 1,
+        "n_modes": N_MODES,
+        "n_steps": N_STEPS,
+        "axes": [a for a, _ in axes],
+        "flat_f0": C4,
+        "note": "rows along the rod (x: rod length mapped to -0.12..0.12 m, y unused). See python/rod/export_rod_tables.py",
+        "direction": {"bar": BAR_DIR, "rod": ROD_DIR},
+        "grid": {"x0": X0, "y0": 0.0, "dx": (X1 - X0) / (NX - 1), "nx": NX, "ny": 1},
+    }
+    with open(os.path.join(OUT, "tables.json"), "w", encoding="utf-8") as f:
+        json.dump(head, f, indent=1)
+    with open(os.path.join(OUT, "rod_geom.json"), "w", encoding="utf-8") as f:
+        json.dump(geom, f)
+    print(f"-> {OUT} ({time.time() - t0:.1f} s)")
+
+
+if __name__ == "__main__":
+    main()

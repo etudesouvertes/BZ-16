@@ -187,6 +187,63 @@ int main(int argc, char** argv)
         const auto airD = readAll(dir + "/tables_clamped/drum_air.bin");
         eng.setDrumAir(reinterpret_cast<const float*>(airD.data()), airD.size() / sizeof(float));
     }
+    ShapeTable tabR;  // 棒 (data/tables_rod)
+    tabR.load(dir + "/tables_rod", {"bar", "straight", "fork", "triangle", "helix", "wire"});
+    eng.setRodTable(tabR);
+    {
+        const auto mapR = readAll(dir + "/bowmap/bowmap_rod.txt");
+        eng.loadRodBowMap(std::string(mapR.begin(), mapR.end()));
+    }
+
+    if (mode == "rodgain" || mode == "rod") {  // 棒: 平板 (自由端) との音量の差 (C4・強さ 0.6)、全形 × 励振 × 音域の音程・NaN・持続
+        const Case all[] = {{"Classic", 0, 0, 0}, {"Felt", 0, 0, 1}, {"Rubber", 0, 0, 2}, {"Wood", 0, 0, 3}, {"Metal", 0, 0, 4},
+                            {"Bow Low", 1, 0, 0}, {"Bow Mid", 1, 1, 0}, {"Bow High", 1, 2, 0},
+                            {"FB Low", 2, 0, 0}, {"FB Mid", 2, 1, 0}, {"FB High", 2, 2, 0}};
+        struct Body { const char* name; int surface, shape; float k; };
+        const Body bodies[] = {{"Bar 0", kBarSurface, 0, 0.f}, {"Bar 0.5", kBarSurface, 0, 0.5f}, {"Bar 1", kBarSurface, 0, 1.f},
+                               {"Straight", kRodSurface, 0, 0.f}, {"Fork", kRodSurface, 1, 0.f}, {"Triangle", kRodSurface, 2, 0.f},
+                               {"Helix", kRodSurface, 3, 0.f}, {"Wire", kRodSurface, 4, 0.f}};
+        auto params = [](const Body& b, const Case& c) {
+            Engine::Params p;
+            p.surface = b.surface;
+            p.rodShape = b.shape;
+            p.shape = b.k;
+            p.exciter = c.exciter;
+            p.bowMode = c.mode;
+            p.mallet = c.mallet;
+            return p;
+        };
+        std::printf("rod - flat plate (dB, L, C4 0.6) and R-L\n%-9s", "");
+        for (const auto& b : bodies) std::printf(" %9s", b.name);
+        std::printf("\n");
+        for (const auto& c : all) {
+            Engine::Params p0;
+            p0.exciter = c.exciter; p0.bowMode = c.mode; p0.mallet = c.mallet;
+            const auto t0 = play(eng, p0, 60, 0.6f);
+            const double a = c.exciter == 0 ? 0.1 : 1.2, b = c.exciter == 0 ? 0.4 : 1.7;
+            const double ref = rmsDb(t0.l, a, b);
+            std::printf("%-9s", c.name);
+            for (const auto& bd : bodies) {
+                const auto t = play(eng, params(bd, c), 60, 0.6f);
+                const double L = rmsDb(t.l, a, b);
+                std::printf("  %+4.1f/%+4.1f", L - ref, rmsDb(t.r, a, b) - L);
+            }
+            std::printf("\n");
+        }
+        if (mode == "rodgain") return 0;
+        int bad = 0, warns = 0;
+        for (const auto& bd : bodies) {
+            std::printf("== %s\n", bd.name);
+            for (const auto& c : all)
+                for (int note = 36; note <= 96; note += 12) {
+                    const auto tk = play(eng, params(bd, c), note, 0.6f);
+                    bad += report(tk, c, note);
+                    warns += tk.warned;
+                }
+        }
+        std::printf("音程のずれ・NaN %d、持続しなかった知らせ %d\n", bad, warns);
+        return 0;
+    }
 
     if (mode == "bend") {
         // 窓 4096 サンプル (85ms) の中心の時刻 (打鍵からの秒)
