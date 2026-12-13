@@ -346,12 +346,52 @@ inline double delaySyncBeats(int index)
 }
 
 // 既定値はパラメーターの既定と同じ (PluginProcessor の createLayout・presetcheck が使う)
+// 自動の音量補正 (Chorus・Flanger の Auto Gain): かける前とかけた後の左右の音量を比べ、下がった分 (上がった分) を
+// かけた後の音に掛ける。音量は上がるときは速く (約 30 ms)、下がるときはゆっくり (約 2 秒) 追う (大きいところで合わせ、
+// うねりの谷で持ち上げすぎない)。倍率は −12〜+12 dB に収め、下げるときは速く (約 10 ms)、上げるときはゆっくり (約 0.3 秒)。
+// 入力がほぼ無音 (−80 dB 未満) のときは倍率を止める (消えていく音や雑音を持ち上げない)。Off なら倍率を 1 に戻す
+class AutoGain {
+public:
+    void prepare(double sampleRate)
+    {
+        auto k = [&](double sec) { return float(1 - std::exp(-1 / (sec * sampleRate))); };
+        aUp = k(0.03);
+        aDown = k(2.0);
+        gDown = k(0.01);
+        gUp = k(0.3);
+        clear();
+    }
+    void clear()
+    {
+        pin = pout = 0;
+        g = 1;
+    }
+    void process(float inL, float inR, float& L, float& R, bool on)
+    {
+        follow(pin, inL * inL + inR * inR);
+        follow(pout, L * L + R * R);
+        float target = g;
+        if (!on) target = 1;
+        else if (pin > 1e-8f && pout > 1e-12f) target = std::clamp(std::sqrt(pin / pout), 0.25f, 4.f);
+        g += (target - g) * (target < g ? gDown : gUp);
+        L *= g;
+        R *= g;
+    }
+    float gain() const { return g; }
+
+private:
+    void follow(float& p, float x) const { p += (x - p) * (x > p ? aUp : aDown); }
+    float aUp = 1e-3f, aDown = 1e-5f, gDown = 1e-3f, gUp = 1e-4f, pin = 0, pout = 0, g = 1;
+};
+
 struct Params {
     bool enabled = true;  // 全体のスイッチ (FX)
     bool chorusOn = false;
     float chorusRate = 0.6f, chorusDepth = 0.5f, chorusMix = 0.5f;
+    bool chorusAutoGain = true;
     bool flangerOn = false;
     float flangerRate = 0.25f, flangerDepth = 0.7f, flangerManual = 2.f /* ms */, flangerFeedback = 0.5f, flangerMix = 0.5f;
+    bool flangerAutoGain = true;
     bool delayOn = false;
     double delaySeconds = 0.35;
     float delayFeedback = 0.35f, delayTone = 8000.f, delayMix = 0.3f;
@@ -369,6 +409,8 @@ public:
         flanger.prepare(sampleRate);
         delay.prepare(sampleRate);
         reverb.prepare(sampleRate);
+        chorusAgc.prepare(sampleRate);
+        flangerAgc.prepare(sampleRate);
         for (auto* f : {&chorusFade, &flangerFade, &delayFade, &reverbFade}) {
             f->step = float(1 / (0.02 * sampleRate));  // 20 ms
             f->cur = f->target;  // 準備し直したときはフェードしない
@@ -380,27 +422,32 @@ public:
         flanger.set(p.flangerRate, p.flangerDepth, p.flangerManual, p.flangerFeedback, p.flangerMix);
         delay.set(p.delaySeconds, p.delayFeedback, p.delayTone, p.delayPingPong, p.delayMix);
         reverb.set(p.reverbPreDelay, p.reverbSize, p.reverbDecay, p.reverbDamping, p.reverbLowCut, p.reverbWidth, p.reverbMix);
-        setTarget(chorusFade, p.enabled && p.chorusOn, [this] { chorus.clear(); });
-        setTarget(flangerFade, p.enabled && p.flangerOn, [this] { flanger.clear(); });
+        chorusAuto = p.chorusAutoGain;
+        flangerAuto = p.flangerAutoGain;
+        setTarget(chorusFade, p.enabled && p.chorusOn, [this] { chorus.clear(); chorusAgc.clear(); });
+        setTarget(flangerFade, p.enabled && p.flangerOn, [this] { flanger.clear(); flangerAgc.clear(); });
         setTarget(delayFade, p.enabled && p.delayOn, [this] { delay.clear(); });
         setTarget(reverbFade, p.enabled && p.reverbOn, [this] { reverb.clear(); });
     }
     bool idle() const { return chorusFade.idle() && flangerFade.idle() && delayFade.idle() && reverbFade.idle(); }
     void process(float& L, float& R)
     {
-        run(chorus, chorusFade, L, R);
-        run(flanger, flangerFade, L, R);
+        run(chorus, chorusFade, L, R, &chorusAgc, chorusAuto);
+        run(flanger, flangerFade, L, R, &flangerAgc, flangerAuto);
         run(delay, delayFade, L, R);
         run(reverb, reverbFade, L, R);
     }
+    float chorusGain() const { return chorusAgc.gain(); }
+    float flangerGain() const { return flangerAgc.gain(); }
 
 private:
     template <typename Effect>
-    static void run(Effect& e, Fade& fade, float& L, float& R)
+    static void run(Effect& e, Fade& fade, float& L, float& R, AutoGain* agc = nullptr, bool autoOn = false)
     {
         if (fade.idle()) return;
         float l = L, r = R;
         e.process(l, r);
+        if (agc) agc->process(L, R, l, r, autoOn);
         const float g = fade.next();
         L += (l - L) * g;
         R += (r - R) * g;
@@ -417,6 +464,8 @@ private:
     Delay delay;
     Reverb reverb;
     Fade chorusFade, flangerFade, delayFade, reverbFade;
+    AutoGain chorusAgc, flangerAgc;
+    bool chorusAuto = true, flangerAuto = true;
 };
 
 // DAW に伝える余韻の長さ (秒): ディレイの返りが −60 dB になるまでと、リバーブの残響

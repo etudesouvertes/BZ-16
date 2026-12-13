@@ -76,6 +76,13 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         delayPingPong.setWantsKeyboardFocus(false);
         addChildComponent(delayPingPong);
         delayPingPongAttachment = std::make_unique<ButtonAttachment>(p.apvts, "delaypingpong", delayPingPong);
+        const char* agIds[] = {"chorusautogain", "flangerautogain"};
+        for (size_t i = 0; i < autoGain.size(); ++i) {
+            autoGain[i].setButtonText("Auto Gain");
+            autoGain[i].setWantsKeyboardFocus(false);
+            addChildComponent(autoGain[i]);
+            autoGainAttachment[i] = std::make_unique<ButtonAttachment>(p.apvts, agIds[i], autoGain[i]);
+        }
     }
     const char* choiceIds[] = {"surface", "edge", "exciter", "bowmode", "mallet", "material"};
     const char* choiceNames[] = {"Surface", "Edge", "Exciter", "Bow mode", "Mallet", "Material"};
@@ -277,6 +284,9 @@ void BZ16Editor::applyLanguage()
     delaySync.setTooltip(tr("DAW のテンポに合わせた長さ（拍）。Off なら Time の長さ。D は付点、T は 3 連符",
                             "Delay length in beats of the DAW tempo. Off uses Time. D is dotted, T is triplet"));
     delayPingPong.setTooltip(tr("繰り返しを左右に交互に返します", "Bounces the repeats between left and right"));
+    for (auto& b : autoGain)
+        b.setTooltip(tr("かけて下がった音量を自動で補います（約 2 秒の平均。うねりの上下は残ります）。Off なら補いません",
+                        "Makes up the level lost by the effect (averaged over about 2 s, so the sweep still rises and falls). Off: no make-up"));
     choices[0].box.setTooltip(tr("板の形。Dome・Saddle・Gutter・Free: Shape で曲げる。Custom: 描いた形。Drumhead: 縁を固定した平らな膜で、Shape は張力（0 で固定した板、1 で膜）",
                                  "Plate shape. Dome, Saddle, Gutter, Free: Shape bends the plate. Custom: the drawn shape. Drumhead: a flat membrane with a clamped edge; Shape is the tension (0: clamped plate, 1: membrane)"));
     choices[1].box.setTooltip(tr("板の縁。Free: 縁が自由に動く。Clamped: 縁を枠に固定（曲げると音程が大きく上がる。描いた形は計算し直す）",
@@ -383,7 +393,8 @@ void BZ16Editor::setPage(int p)
             s.on.setVisible(f);
             for (auto& k : s.knobs) { k->slider.setVisible(f); k->label.setVisible(f); }
         }
-        for (juce::Component* c : std::initializer_list<juce::Component*> {&fxEnable, &fxTitle, &delaySync, &delaySyncLabel, &delayPingPong})
+        for (juce::Component* c : std::initializer_list<juce::Component*> {&fxEnable, &fxTitle, &delaySync, &delaySyncLabel, &delayPingPong,
+                                                                           &autoGain[0], &autoGain[1]})
             c->setVisible(f);
         repaint();  // 区画の枠
     }
@@ -447,6 +458,10 @@ void BZ16Editor::timerCallback()
         const bool delayOn = all && fx[2].on.getToggleState();
         setActive(delaySync, delaySyncLabel, delayOn);
         setActive(delayPingPong, delayPingPong, delayOn);
+        for (size_t i = 0; i < autoGain.size(); ++i) {
+            const bool on = all && fx[i].on.getToggleState();
+            setActive(autoGain[i], autoGain[i], on);
+        }
     }
     if (proc.miniKeyboardShown.load() != miniKeyboardButton.getToggleState())  // プロジェクトを読み込んだとき
         setMiniKeyboardShown(proc.miniKeyboardShown.load());
@@ -691,7 +706,11 @@ void BZ16Editor::layoutEffects(juce::Rectangle<int> r)
         r.removeFromLeft(kGap);
         sec.bounds = box;
         auto in = box.reduced(8, 4);
-        sec.on.setBounds(in.removeFromTop(26).removeFromLeft(120));
+        {
+            auto headRow = in.removeFromTop(26);
+            sec.on.setBounds(headRow.removeFromLeft(120));
+            if (s < 2) autoGain[s].setBounds(headRow.removeFromRight(110));  // Chorus・Flanger: 名前の行の右に Auto Gain
+        }
         for (int row = 0; row < 2; ++row) {
             auto line = in.removeFromTop(kRowH);
             for (int c = 0; c < sec.cols; ++c) {

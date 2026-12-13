@@ -176,12 +176,14 @@ int main(int argc, char** argv)
             fp.chorusRate = v("chorusrate", fp.chorusRate);
             fp.chorusDepth = v("chorusdepth", fp.chorusDepth * 100) * 0.01f;
             fp.chorusMix = v("chorusmix", fp.chorusMix * 100) * 0.01f;
+            fp.chorusAutoGain = !(has(s, "chorusautogain") && str(s, "chorusautogain") == "Off");
             fp.flangerOn = on("flanger");
             fp.flangerRate = v("flangerrate", fp.flangerRate);
             fp.flangerDepth = v("flangerdepth", fp.flangerDepth * 100) * 0.01f;
             fp.flangerManual = v("flangermanual", fp.flangerManual);
             fp.flangerFeedback = v("flangerfeedback", fp.flangerFeedback * 100) * 0.01f;
             fp.flangerMix = v("flangermix", fp.flangerMix * 100) * 0.01f;
+            fp.flangerAutoGain = !(has(s, "flangerautogain") && str(s, "flangerautogain") == "Off");
             fp.delayOn = on("delay");
             fp.delaySeconds = v("delaytime", float(fp.delaySeconds * 1000)) * 0.001;
             if (has(s, "delaysync"))

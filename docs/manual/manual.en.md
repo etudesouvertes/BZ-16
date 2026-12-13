@@ -313,6 +313,7 @@ Adds a slightly delayed, wavering copy to widen the sound. The left and right co
 - **Rate:** speed of the wavering (Hz).
 - **Depth:** depth of the wavering. At 100% the delay moves by ±5 ms.
 - **Mix:** how much of the wavering copy to mix in. Strongest at 50%.
+- **Auto Gain:** the switch at the right of the name. It makes up the level lost by the effect (on by default). It matches the louder parts, so the sweep still rises and falls. The make-up is limited to −12 to +12 dB. Off: no make-up.
 
 ### Flanger
 
@@ -323,8 +324,9 @@ Sweeps a very short delay, which moves a comb of peaks and notches across the sp
 - **Manual:** centre delay (ms). Shorter values space the notches wider, higher up the spectrum.
 - **Feedback:** amount fed back. Higher values sound more resonant. Negative values swap peaks and notches for a hollow sound.
 - **Mix:** how much flanged sound to mix in. The notches are deepest at 50%.
+- **Auto Gain:** the switch at the right of the name. It makes up the level lost by the effect (on by default). It matches the louder parts, so the sweep still rises and falls. The make-up is limited to −12 to +12 dB. Off: no make-up.
 
-The notches remove part of the sound, so the level drops (with a sustained bowed note it also rises and falls with the sweep). Make up for it with Volume.
+The notches remove part of the sound, so the level drops (with a sustained bowed note it also rises and falls with the sweep). Auto Gain makes up most of the drop, but since it matches the louder parts, the sound may still be slightly quieter in the notches.
 
 ### Delay
 

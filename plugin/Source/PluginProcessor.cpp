@@ -248,12 +248,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
         fl("chorusrate", "Chorus rate", {0.05f, 5.f, 0.f, 0.5f}, d.chorusRate, unit("Hz", 2));
         fl("chorusdepth", "Chorus depth", {0.f, 100.f}, d.chorusDepth * 100, unit("%", 0));
         fl("chorusmix", "Chorus mix", {0.f, 100.f}, d.chorusMix * 100, unit("%", 0));
+        sw("chorusautogain", "Chorus auto gain", d.chorusAutoGain);
         sw("flanger", "Flanger", false);
         fl("flangerrate", "Flanger rate", {0.02f, 5.f, 0.f, 0.4f}, d.flangerRate, unit("Hz", 2));
         fl("flangerdepth", "Flanger depth", {0.f, 100.f}, d.flangerDepth * 100, unit("%", 0));
         fl("flangermanual", "Flanger manual", {0.5f, 10.f, 0.f, 0.5f}, d.flangerManual, unit("ms", 2));
         fl("flangerfeedback", "Flanger feedback", {-95.f, 95.f}, d.flangerFeedback * 100, unit("%", 0));
         fl("flangermix", "Flanger mix", {0.f, 100.f}, d.flangerMix * 100, unit("%", 0));
+        sw("flangerautogain", "Flanger auto gain", d.flangerAutoGain);
         sw("delay", "Delay", false);
         fl("delaytime", "Delay time", {1.f, 2000.f, 0.f, 0.4f}, float(d.delaySeconds * 1000), unit("ms", 0));
         {
@@ -299,12 +301,14 @@ bz16::fx::Params BZ16Processor::fxParams() const
     p.chorusRate = v("chorusrate");
     p.chorusDepth = v("chorusdepth") * 0.01f;
     p.chorusMix = v("chorusmix") * 0.01f;
+    p.chorusAutoGain = on("chorusautogain");
     p.flangerOn = on("flanger");
     p.flangerRate = v("flangerrate");
     p.flangerDepth = v("flangerdepth") * 0.01f;
     p.flangerManual = v("flangermanual");
     p.flangerFeedback = v("flangerfeedback") * 0.01f;
     p.flangerMix = v("flangermix") * 0.01f;
+    p.flangerAutoGain = on("flangerautogain");
     p.delayOn = on("delay");
     const int sync = int(std::lround(v("delaysync")));
     p.delaySeconds = sync > 0 ? bz16::fx::delaySyncBeats(sync) * 60.0 / hostBpm : v("delaytime") * 0.001;

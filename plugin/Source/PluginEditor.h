@@ -88,6 +88,8 @@ private:
     std::unique_ptr<ComboAttachment> delaySyncAttachment;
     juce::ToggleButton delayPingPong {"Ping-Pong"};
     std::unique_ptr<ButtonAttachment> delayPingPongAttachment;
+    std::array<juce::ToggleButton, 2> autoGain;  // Chorus・Flanger の Auto Gain (かけて下がった音量を自動で補う)
+    std::array<std::unique_ptr<ButtonAttachment>, 2> autoGainAttachment;
     void layoutEffects(juce::Rectangle<int> r);
     // ページ (AD-6 と同じく、操作する対象ごとのタブ)。1 = Shape、2 = Modulation、3 = Position、4 = Scope、5 = Effects (0 は廃止した Main。Position として開く)
     juce::TextButton shapeTab {"Shape"}, modTab {"Modulation"}, positionTab {"Position"}, scopeTab {"Scope"}, fxTab {"Effects"};
