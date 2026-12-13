@@ -2,6 +2,7 @@
 #include "Lang.h"
 #include "CustomShape.h"
 #include "BarBuilder.h"
+#include "RodBuilder.h"
 #include "TablesData.h"
 #include "TablesClampedData.h"
 #include "TablesRodData.h"
@@ -62,6 +63,8 @@ BZ16Processor::BZ16Processor()
         engine.loadRodBowMap(std::string(mapR, size_t(size)));
         barBuilder = std::make_unique<bz16::BarBuilder>(engine, tablesJsonR);
         barBuilder->request(bz16::barDefaultCtrl());  // 計算は Bar profile: Custom を使うまで待つ
+        rodBuilder = std::make_unique<bz16::RodBuilder>(engine, tablesJsonR);
+        rodBuilder->request(bz16::rodcurve::preset(bz16::rodcurve::Preset::Fork));  // 計算は Rod shape: Custom を使うまで待つ
     }
 
     int flatSize = 0, meshSize = 0;
@@ -105,6 +108,7 @@ BZ16Processor::~BZ16Processor()
 {
     builder.reset();  // 計算中なら終わるまで待つ (Engine より先に止める)
     barBuilder.reset();
+    rodBuilder.reset();
 }
 
 bz16::CustomStatus BZ16Processor::customStatus() const { return builder->status(); }
@@ -134,6 +138,37 @@ void BZ16Processor::requestBar()
     // 保存した (丸めた) 値で計算する。音を作るスレッドが動いていなくても、Custom なら計算する
     if (apvts.getRawParameterValue("barprofile")->load() > 0.5f) barBuilder->setWanted(true);
     barBuilder->request(getBarCtrl());
+}
+
+bz16::RodStatus BZ16Processor::rodStatus() const { return rodBuilder ? rodBuilder->status() : bz16::RodStatus {}; }
+
+bz16::RodCtrl BZ16Processor::getRodCtrl() const
+{
+    const auto tok = juce::StringArray::fromTokens(apvts.state.getProperty("rodcustom").toString(), " ", "");
+    if (tok.size() != 2 * bz16::kRodCtrl) return bz16::rodcurve::preset(bz16::rodcurve::Preset::Fork);
+    bz16::RodCtrl c;
+    for (int i = 0; i < bz16::kRodCtrl; ++i) {
+        c.kappa[size_t(i)] = juce::jlimit(-bz16::kRodKappaMax, bz16::kRodKappaMax, tok[i].getDoubleValue());
+        c.tau[size_t(i)] = juce::jlimit(-bz16::kRodTauMax, bz16::kRodTauMax, tok[bz16::kRodCtrl + i].getDoubleValue());
+    }
+    return c;
+}
+
+void BZ16Processor::setRodCtrl(const bz16::RodCtrl& c)
+{
+    juce::StringArray tok;
+    for (double x : c.kappa) tok.add(juce::String(juce::jlimit(-bz16::kRodKappaMax, bz16::kRodKappaMax, x), 2));
+    for (double x : c.tau) tok.add(juce::String(juce::jlimit(-bz16::kRodTauMax, bz16::kRodTauMax, x), 2));
+    apvts.state.setProperty("rodcustom", tok.joinIntoString(" "), nullptr);
+    requestRod();
+}
+
+void BZ16Processor::requestRod()
+{
+    if (!rodBuilder) return;
+    // 保存した (丸めた) 値で計算する。音を作るスレッドが動いていなくても、Custom なら計算する
+    if (int(apvts.getRawParameterValue("rodshape")->load()) == bz16::kNumRodShapes) rodBuilder->setWanted(true);
+    rodBuilder->request(getRodCtrl());
 }
 
 void BZ16Processor::requestBarTune(double r2, double r3)
@@ -203,7 +238,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"edge", 1}, "Edge", StringArray {"Free", "Clamped"}, 0));
     // Surface が Rod のときの棒の形 (発音時に決まる。形は固定)
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"rodshape", 1}, "Rod shape",
-                                                 StringArray {"Straight", "Fork", "Triangle", "Helix", "Wire"}, 0));
+                                                 StringArray {"Straight", "Fork", "Triangle", "Helix", "Wire", "Custom"}, 0));
     // Surface が Bar のときの裏の削り。Standard: 既存の Bar、Custom: Custom ページで描いた削り (Morph 0 は削らない棒、1 で描いた形)
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"barprofile", 1}, "Bar profile", StringArray {"Standard", "Custom"}, 0));
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"exciter", 1}, "Exciter",
@@ -413,6 +448,7 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     p.rodShape = int(apvts.getRawParameterValue("rodshape")->load());
     p.barCustom = apvts.getRawParameterValue("barprofile")->load() > 0.5f;
     if (barBuilder) barBuilder->setWanted(p.barCustom);
+    if (rodBuilder) rodBuilder->setWanted(p.rodShape == bz16::kNumRodShapes);
     p.drumCustom = outlineCustom.load();
     p.wheel = wheel.load();
     p.envAmount = apvts.getRawParameterValue("envamount")->load();
@@ -524,6 +560,7 @@ void BZ16Processor::setStateInformation(const void* data, int sizeInBytes)
             builder->setNeedBowMap(int(apvts.getRawParameterValue("exciter")->load()) != int(bz16::Exciter::Mallet));
             builder->request(getCustomHeights(), getCustomOutline());
             requestBar();
+            requestRod();
         }
 }
 
@@ -555,6 +592,11 @@ juce::String BZ16Processor::savePreset(const juce::File& f) const
     juce::Array<juce::var> bc;
     for (double x : getBarCtrl()) bc.add(x);
     root->setProperty("barcustom", bc);
+    juce::Array<juce::var> rc;
+    const auto rod = getRodCtrl();
+    for (double x : rod.kappa) rc.add(x);
+    for (double x : rod.tau) rc.add(x);
+    root->setProperty("rodcustom", rc);
     f.getParentDirectory().createDirectory();
     if (!f.replaceWithText(juce::JSON::toString(juce::var(root)))) return Lang::tr("書き込めませんでした: ", "Could not write ") + f.getFullPathName();
     return {};
@@ -612,6 +654,16 @@ juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce:
         if (const auto* bc = v.getProperty("barcustom", {}).getArray(); bc && bc->size() == bz16::kBarCtrl)
             for (int i = 0; i < bz16::kBarCtrl; ++i) c[size_t(i)] = double((*bc)[i]);
         setBarCtrl(c);
+    }
+    // 描いた Rod の曲げ・ねじれ (ない古いファイルは初期値 = Fork)
+    {
+        bz16::RodCtrl c = bz16::rodcurve::preset(bz16::rodcurve::Preset::Fork);
+        if (const auto* rc = v.getProperty("rodcustom", {}).getArray(); rc && rc->size() == 2 * bz16::kRodCtrl)
+            for (int i = 0; i < bz16::kRodCtrl; ++i) {
+                c.kappa[size_t(i)] = double((*rc)[i]);
+                c.tau[size_t(i)] = double((*rc)[bz16::kRodCtrl + i]);
+            }
+        setRodCtrl(c);
     }
     return {};
 }

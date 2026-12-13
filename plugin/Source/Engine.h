@@ -8,6 +8,7 @@
 #include "Decimator.h"
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <cmath>
 #include <cstdio>
 #include <sstream>
@@ -26,13 +27,13 @@ constexpr int kDrumSurface = int(Surface::Drumhead);
 constexpr int kBarSurface = int(Surface::Bar);
 constexpr int kRodSurface = int(Surface::Rod);
 inline bool isRodSurface(int s) { return s == kBarSurface || s == kRodSurface; }
-constexpr int kNumAxes = 10;  // 表の組ごとの軸の数の上限: 板は 4 曲面 + ドラムヘッド (5〜9 番は使わない)、棒は Bar + 丸い棒 5 + 描いた Bar 4 (順に使う)
+constexpr int kNumAxes = 14;  // 表の組ごとの軸の数の上限: 板は 4 曲面 + ドラムヘッド (5〜13 番は使わない)、棒は Bar + 丸い棒 5 + 描いた Bar 4 + 描いた Rod 4
 // 曲面 (パラメーターの番号、Custom・棒以外) → 表の軸の番号
 inline int axisIndex(int surface) { return surface == kDrumSurface ? 4 : surface; }
 // 表の軸の名前 (軸の番号)。板の 5 番は表にないので dome で埋める
 inline const char* surfaceKey(int a)
 {
-    static const char* keys[] = {"dome", "saddle", "gutter", "free", "drum", "-", "-", "-", "-", "-"};
+    static const char* keys[] = {"dome", "saddle", "gutter", "free", "drum", "-", "-", "-", "-", "-", "-", "-", "-", "-"};
     return keys[a];
 }
 // 棒の表の組 (縁の番号の代わり) と軸: 0 = Bar、1〜5 = 丸い棒 (Rod shape の順)、6〜9 = 描いた Bar (Bar profile: Custom。
@@ -40,15 +41,17 @@ inline const char* surfaceKey(int a)
 constexpr int kRodEdge = 2;
 constexpr int kNumRodShapes = 5;
 constexpr int kBarCustomAxis = 6;  // 描いた Bar の 1 つ目の軸 (6〜9)。弓で押さえたままの音が古い軸を使っていても、次の形を渡せるよう 4 つ
-inline bool isBarAxis(int a) { return a == 0 || a >= kBarCustomAxis; }
+constexpr int kRodCustomAxis = 10;  // 描いた Rod (Rod shape: Custom) の 1 つ目の軸 (10〜13)
+constexpr int kCustomPerPool = 4;   // 描いた Bar・描いた Rod の軸の数
+inline bool isBarAxis(int a) { return a == 0 || (a >= kBarCustomAxis && a < kRodCustomAxis); }
 inline const char* rodKey(int a)
 {
-    static const char* keys[] = {"bar", "straight", "fork", "triangle", "helix", "wire", "barc0", "barc1", "barc2", "barc3"};
+    static const char* keys[] = {"bar", "straight", "fork", "triangle", "helix", "wire", "barc0", "barc1", "barc2", "barc3", "rodc0", "rodc1", "rodc2", "rodc3"};
     return keys[a];
 }
 // 棒の Low・Mid・High で鳴らすモード (bowmap の地図 data/bowmap/bowmap_rod.txt で近傍の成功が多いもの。2026-12-14)。
 // Helix はいちばん低いモードが弓の位置で鳴らない (近傍 0) ので Low は 1 番。Triangle の Mid (2 番) は近傍 4 で弱い
-constexpr int kBowModesRod[kNumAxes][3] = {{0, 1, 2}, {0, 2, 5}, {0, 1, 4}, {0, 3, 5}, {1, 10, 14}, {0, 4, 6}, {0, 1, 2}, {0, 1, 2}, {0, 1, 2}, {0, 1, 2}};
+constexpr int kBowModesRod[kNumAxes][3] = {{0, 1, 2}, {0, 2, 5}, {0, 1, 4}, {0, 3, 5}, {1, 10, 14}, {0, 4, 6}, {0, 1, 2}, {0, 1, 2}, {0, 1, 2}, {0, 1, 2}, {0, 2, 5}, {0, 2, 5}, {0, 2, 5}, {0, 2, 5}};
 // 棒の上の位置 (表の仮の座標 x: 棒の長さを −0.12〜0.12 m に写したもの、y は使わない)。位置は固定 (2026-12-14 ユーザー決定)。
 // 棒の端はどの曲げのモードも腹なので、弓は端の近く、収音点は両端 (左は終わりの端、右は始まりの端。Wire の左だけ 0.175)。
 // 収音点を端から離すと弓で鳴らすモードの節にかかり、形によって音量が 20dB 以上変わった (edgecheck rodgain)。
@@ -176,7 +179,12 @@ public:
         {{0.661f, 0.661f, 0.661f}, {1.023f, 1.841f, 1.148f}, {1.365f, 2.113f, 2.483f}},
         {{0.661f, 0.661f, 0.661f}, {1.023f, 1.841f, 1.148f}, {1.365f, 2.113f, 2.483f}},
         {{0.661f, 0.661f, 0.661f}, {1.023f, 1.841f, 1.148f}, {1.365f, 2.113f, 2.483f}},
-        {{0.661f, 0.661f, 0.661f}, {1.023f, 1.841f, 1.148f}, {1.365f, 2.113f, 2.483f}}};
+        {{0.661f, 0.661f, 0.661f}, {1.023f, 1.841f, 1.148f}, {1.365f, 2.113f, 2.483f}},
+        // 描いた Rod (10〜13) はマレット・弓が Straight、フィードバックが Fork の値 (writeCustomAxis の倍率をさらにかける)
+        {{0.343f, 0.343f, 0.343f}, {0.842f, 1.396f, 0.767f}, {0.822f, 0.708f, 0.955f}},
+        {{0.343f, 0.343f, 0.343f}, {0.842f, 1.396f, 0.767f}, {0.822f, 0.708f, 0.955f}},
+        {{0.343f, 0.343f, 0.343f}, {0.842f, 1.396f, 0.767f}, {0.822f, 0.708f, 0.955f}},
+        {{0.343f, 0.343f, 0.343f}, {0.842f, 1.396f, 0.767f}, {0.822f, 0.708f, 0.955f}}};
     static constexpr float kRodRight[kNumAxes][3][3] = {
         {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
         {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
@@ -184,6 +192,10 @@ public:
         {{1.001f, 1.001f, 1.001f}, {0.999f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
         {{1.109f, 1.109f, 1.109f}, {0.912f, 0.989f, 1.023f}, {0.912f, 0.977f, 1.023f}},
         {{0.495f, 0.495f, 0.495f}, {0.508f, 0.525f, 0.568f}, {0.508f, 0.525f, 0.568f}},
+        {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
+        {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
+        {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
+        {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
         {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
         {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
         {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
@@ -367,7 +379,7 @@ public:
             if (fb <= 0) continue;
             const int ki = int(std::lround(k * 4));
             for (int s = 0; s < kNumAxes; ++s) {
-                if (std::string(ax) != rodKey(s) && !(s >= kBarCustomAxis && std::string(ax) == rodKey(0))) continue;
+                if (std::string(ax) != rodKey(s) && !(s >= kBarCustomAxis && s < kRodCustomAxis && std::string(ax) == rodKey(0))) continue;
                 for (int i = 0; i < 3; ++i)
                     if (es.targets[s][i] == T) es.bowMap[i][s][ki] = {float(fb), float(vb)};
             }
@@ -375,52 +387,109 @@ public:
     }
     struct BowPoint { float fb = 0.35f, vb = 0.15f; };
     bool rodsAvailable() const { return rodsReady; }
-    // ---- 描いた Bar (Bar profile: Custom) の受け渡し。作る側 (別スレッド) と音を作るスレッドの間でロックを使わない ----
-    // 作る側: freeBarAxis() で空いた軸 (kBarCustomAxis〜) を得て writeBarAxis() で書く。次のブロックから新しい打鍵はその軸で鳴る。
+    // ---- 描いた Bar (Bar profile: Custom)・描いた Rod (Rod shape: Custom) の受け渡し。作る側 (別スレッド) と音を作るスレッドの間でロックを使わない ----
+    // pool: 0 = 描いた Bar (軸 kBarCustomAxis〜)、1 = 描いた Rod (軸 kRodCustomAxis〜)。
+    // 作る側: freeCustomAxis() で空いた軸を得て writeCustomAxis() で書く。次のブロックから新しい打鍵はその軸で鳴る。
     // 発音中のボイスは発音時の軸を使い続ける。空きがなければ -1 (少し待って聞き直す)
-    int freeBarAxis() const
+    static constexpr int poolFirst(int pool) { return pool == 0 ? kBarCustomAxis : kRodCustomAxis; }
+    int freeCustomAxis(int pool) const
     {
         if (!rodsReady) return -1;
-        const unsigned b = barBusy.load();
-        const int cur = curBarShared.load();
-        for (int a = kBarCustomAxis; a < kNumAxes; ++a)
-            if (!(b & (1u << a)) && a != lastBarPublished && a != cur) return a;
+        const unsigned b = poolBusy[pool].load();
+        const int cur = curPoolShared[pool].load();
+        for (int a = poolFirst(pool); a < poolFirst(pool) + kCustomPerPool; ++a)
+            if (!(b & (1u << a)) && a != lastPoolPublished[pool] && a != cur) return a;
         return -1;
     }
-    // t の軸 name (data/tables_rod と同じ形式の Bar の表) を軸 a に書いて渡す。bow: 弓の動作点 [Bow mode][k=0,0.25,…,1]
-    void writeBarAxis(int a, const ShapeTable& t, const std::string& name, const BowPoint (&bow)[3][5])
+    int freeBarAxis() const { return freeCustomAxis(0); }
+    // t の軸 name (data/tables_rod と同じ形式の表) を軸 a に書いて渡す。bow: 弓の動作点 [Bow mode][k=0,0.25,…,1]、
+    // targets: Low・Mid・High で鳴らすモード (描いた Bar は kBowModesRod[0] のまま)
+    void writeCustomAxis(int pool, int a, const ShapeTable& t, const std::string& name, const BowPoint (&bow)[3][5], const int (&targets)[3])
     {
         auto& es = edges[size_t(kRodEdge)];
+        for (int i = 0; i < 3; ++i) es.targets[a][i] = targets[i];
         fillSpots(es.cache[size_t(a)], t, name, es.def[size_t(a)]);
         for (int i = 0; i < 3; ++i)
             for (int k = 0; k < 5; ++k) es.bowMap[i][a][k] = bow[i][k];
-        // 音量: 同じ Morph の標準の Bar にそろえる倍率 [励振][Bow mode][段]。削りで端 (収音点) や弓の点の揺れの大きさが変わるため
-        // (深く削ると端が薄くなり、そのままではフィードバックが約 +6dB、マレットが約 +3dB 大きくなった。edgecheck barcustom)
-        const auto& c0 = es.cache[0];
+        // 音量: 基準の軸 (描いた Bar は標準の Bar、描いた Rod は Straight) にそろえる倍率 [励振][Bow mode][段]。
+        // 削りや曲げで端 (収音点) や弓の点の揺れの大きさが変わるため
+        // (深く削ると端が薄くなり、そのままではフィードバックが約 +6dB、マレットが約 +3dB 大きくなった。edgecheck barcustom)。
+        // 描いた Rod は右の収音点も左にそろえる (形によって右の拾いが違う。kRodRight の代わり)
+        const int ref = pool == 0 ? 0 : 1;
+        const auto& c0 = es.cache[size_t(ref)];
         const auto& ca = es.cache[size_t(a)];
-        auto& tr = barTrim[a - kBarCustomAxis];
+        auto& tr = customTrim[a - kBarCustomAxis];
+        auto& trR = customTrimR[a - kBarCustomAxis];
+        auto ratio = [](double r0, double ra) { return float(std::clamp(r0 / std::max(ra, 1e-12), 0.25, 4.0)); };
         for (int s = 0; s < nSteps && s < kMaxSteps; ++s) {
             const size_t o = size_t(s) * nm;
-            auto mallet = [&](const AxisCache& c) {
+            auto mallet = [&](const AxisCache& c, const std::vector<float>& pick) {
                 double e = 0;
-                for (int m = 0; m < 3; ++m) e += std::pow(double(c.ps[o + m]) * c.pp[o + m], 2);
+                if (pool == 0) {  // 描いた Bar: 低い 3 モード
+                    for (int m = 0; m < 3; ++m) e += std::pow(double(c.ps[o + m]) * pick[o + m], 2);
+                    return std::sqrt(e);
+                }
+                // 描いた Rod: 0.1〜0.4 秒の速さのエネルギー (C4)。打鍵でモード m の速さ ≈ a_m cos(ω_m t) e^{-σ_m t}、
+                // a_m = 打点×収音点×力の形 (1ms のハン窓)、σ = 1.2 + 1.75e-6 f²。モードどうしの干渉 (曲げの対のうなり) も積分に入れる。
+                // 低い 3 モードだけ・各モードを別々に足す方法では、曲げの対の多い形で左右・形の差が合わなかった (edgecheck rodcustom)
+                double am[64], wm[64], sm[64];
+                int nn = 0;
+                for (int m = 0; m < nm && nn < 64; ++m) {
+                    const double f = c.f[o + m];
+                    if (f <= 0 || f > 20000) continue;
+                    const double x = f * 1e-3;
+                    const double h = std::abs(x - 1.0) < 1e-6 ? 0.5 : std::sin(3.14159265358979 * x) / (3.14159265358979 * x * (1 - x * x));
+                    am[nn] = double(c.ps[o + m]) * pick[o + m] * h;
+                    wm[nn] = 6.28318530717959 * f;
+                    sm[nn] = 1.2 + 1.75e-6 * f * f;
+                    ++nn;
+                }
+                // ∫_{t0}^{t1} e^{-st} cos(dt) dt
+                auto I = [](double sg, double d, double t0, double t1) {
+                    auto F = [&](double t) { return std::exp(-sg * t) * (d * std::sin(d * t) - sg * std::cos(d * t)) / (sg * sg + d * d); };
+                    return F(t1) - F(t0);
+                };
+                for (int m = 0; m < nn; ++m)
+                    for (int n = 0; n < nn; ++n) {
+                        const double d = wm[m] - wm[n];
+                        if (std::abs(d) > 6.28318530717959 * 50) continue;  // 離れたモードどうしは窓の中で打ち消し合う
+                        e += 0.5 * am[m] * am[n] * I(sm[m] + sm[n], d, 0.1, 0.4);
+                    }
+                e = std::max(e, 0.0);
                 return std::sqrt(e);
             };
             for (int i = 0; i < 3; ++i) {
-                const size_t T = o + size_t(kBowModesRod[0][i]);
-                auto bowM = [&](const AxisCache& c) { return std::abs(double(c.pq[T]) / (std::abs(double(c.pb[i][T])) + 1e-12)); };
-                auto fbM = [&](const AxisCache& c) { return std::abs(double(c.pq[T]) * c.pb[i][T]); };
-                auto ratio = [](double r0, double ra) { return float(std::clamp(r0 / std::max(ra, 1e-12), 0.25, 4.0)); };
-                tr[0][i][s] = ratio(mallet(c0), mallet(ca));
-                tr[1][i][s] = ratio(bowM(c0), bowM(ca));
-                tr[2][i][s] = ratio(fbM(c0), fbM(ca));
+                const size_t T0 = o + size_t(es.targets[ref][i]), Ta = o + size_t(targets[i]);
+                auto bowM = [&](const AxisCache& c, size_t T) { return std::abs(double(c.pq[T]) / (std::abs(double(c.pb[i][T])) + 1e-12)); };
+                auto fbM = [&](const AxisCache& c, size_t T) { return std::abs(double(c.pq[T]) * c.pb[i][T]); };
+                tr[0][i][s] = ratio(mallet(c0, c0.pp), mallet(ca, ca.pp));
+                tr[1][i][s] = ratio(bowM(c0, T0), bowM(ca, Ta));
+                if (pool == 0) {
+                    tr[2][i][s] = ratio(fbM(c0, T0), fbM(ca, Ta));
+                } else {
+                    // フィードバックは Fork を基準にする (Straight は曲げの対のため、弓の点×収音点から見込むより約 4dB 小さく鳴り、
+                    // ほかの形が一様に約 +4dB 大きくなった。edgecheck rodcustom)。kRodTrim の描いた Rod の行のフィードバックも Fork の値
+                    const auto& cf = es.cache[2];
+                    tr[2][i][s] = ratio(fbM(cf, o + size_t(es.targets[2][i])), fbM(ca, Ta));
+                }
+                if (pool == 0) {
+                    trR[0][i][s] = trR[1][i][s] = trR[2][i][s] = 1.f;
+                } else {
+                    trR[0][i][s] = ratio(mallet(ca, ca.pp), mallet(ca, ca.ppR));
+                    trR[1][i][s] = trR[2][i][s] = ratio(std::abs(double(ca.pq[Ta])), std::abs(double(ca.pqR[Ta])));
+                }
             }
         }
-        lastBarPublished = a;
-        barPending.store(a);
+        lastPoolPublished[pool] = a;
+        poolPending[pool].store(a);
     }
-    // 描いた Bar を渡したことがあるか (作る側・画面用)
-    bool barPublished() const { return curBarShared.load() >= 0 || lastBarPublished >= 0; }
+    void writeBarAxis(int a, const ShapeTable& t, const std::string& name, const BowPoint (&bow)[3][5])
+    {
+        writeCustomAxis(0, a, t, name, bow, kBowModesRod[0]);
+    }
+    // 描いた Bar・Rod を渡したことがあるか (作る側・画面用)
+    bool poolPublished(int pool) const { return curPoolShared[pool].load() >= 0 || lastPoolPublished[pool] >= 0; }
+    bool barPublished() const { return poolPublished(0); }
     // ---- 描いた形 (Custom) の受け渡し。作る側 (別スレッド) と音を作るスレッドの間でロックを使わない ----
     // 作る側: freeSlot() で空いた枠を得て writeSlot() で書き、publish() で渡す。音を作る側は次のブロックで切り替える。
     // 発音中のボイスは発音時の枠を使い続ける。枠が空いているかは、音を作る側が毎ブロック busy に書く
@@ -1130,25 +1199,30 @@ private:
     std::array<std::atomic<float>, 3> edgeCouplingShared {1.f, 1.f, 1.f};
     std::atomic<int> sustainCountShared {0}, sustainNoteShared {-1}, sustainModeShared {0};
     int lastPublished = 0;                 // 作る側だけが読み書き
-    // 描いた Bar: 音を作る側の今の軸 (-1 = まだない)、作る側が最後に渡した軸、渡した軸 (音を作る側が次のブロックで取る)、使っている軸のビット
-    int curBarAxis = -1;
+    // 描いた Bar・Rod [pool]: 音を作る側の今の軸 (-1 = まだない)、作る側が最後に渡した軸、渡した軸 (音を作る側が次のブロックで取る)、使っている軸のビット
+    int curPoolAxis[2] = {-1, -1};
     static constexpr int kMaxSteps = 32;
-    float barTrim[kNumAxes - kBarCustomAxis][3][3][kMaxSteps] {};  // 描いた Bar の音量合わせ [軸][励振][Bow mode][段] (writeBarAxis)
-    // 描いた Bar の音量を同じ Morph の標準の Bar にそろえる (applyRodTrim の後に。k は今の Morph とホイール)
+    // 描いた Bar・Rod の音量合わせ [軸 − kBarCustomAxis][励振][Bow mode][段] (writeCustomAxis)。R は右の収音点に追加でかける
+    float customTrim[2 * kCustomPerPool][3][3][kMaxSteps] {};
+    float customTrimR[2 * kCustomPerPool][3][3][kMaxSteps] {};
+    // 描いた Bar・Rod の音量を基準の軸にそろえる (applyRodTrim の後に。k は今の Morph とホイール。Rod は全段同じ)
     template <class V> void applyBarTrim(V& v, int exciter, int mode) const
     {
         if (v.edge != kRodEdge || v.axis < kBarCustomAxis) return;
         const float k = std::clamp(params.shape + params.wheel * (1.f - params.shape), 0.f, 1.f) * float(nSteps - 1);
         const int s0 = std::clamp(int(k), 0, std::min(nSteps, kMaxSteps) - 1), s1 = std::min(s0 + 1, std::min(nSteps, kMaxSteps) - 1);
-        const auto& t = barTrim[v.axis - kBarCustomAxis][std::clamp(exciter, 0, 2)][std::clamp(mode, 0, 2)];
-        const float g = t[s0] + (k - float(s0)) * (t[s1] - t[s0]);
+        const int ai = std::clamp(v.axis - kBarCustomAxis, 0, 2 * kCustomPerPool - 1), e = std::clamp(exciter, 0, 2), m = std::clamp(mode, 0, 2);
+        const auto& t = customTrim[ai][e][m];
+        const auto& tR = customTrimR[ai][e][m];
+        const float f = k - float(s0);
+        const float g = t[s0] + f * (t[s1] - t[s0]);
         v.gain *= g;
-        v.gainR *= g;
+        v.gainR *= g * (tR[s0] + f * (tR[s1] - tR[s0]));
     }
-    std::atomic<int> curBarShared {-1};
-    int lastBarPublished = -1;
-    std::atomic<int> barPending {-1};
-    std::atomic<unsigned> barBusy {0u};
+    std::atomic<int> curPoolShared[2] {{-1}, {-1}};
+    int lastPoolPublished[2] = {-1, -1};
+    std::atomic<int> poolPending[2] {{-1}, {-1}};
+    std::atomic<unsigned> poolBusy[2] {{0u}, {0u}};
     int curSlotForBuilder() const { return curSlotShared.load(); }
 
     const AxisCache& axisOf(const Voice& v) const
@@ -1158,8 +1232,11 @@ private:
     // 曲面 surf で鳴らすときの、表の組の中の軸 (棒は Bar = 0、Rod は 1 + Rod shape)
     int axisFor(int surf) const
     {
-        if (surf == kBarSurface) return params.barCustom && curBarAxis >= 0 ? curBarAxis : 0;
-        if (surf == kRodSurface) return 1 + std::clamp(params.rodShape, 0, kNumRodShapes - 1);
+        if (surf == kBarSurface) return params.barCustom && curPoolAxis[0] >= 0 ? curPoolAxis[0] : 0;
+        if (surf == kRodSurface) {
+            if (params.rodShape >= kNumRodShapes) return curPoolAxis[1] >= 0 ? curPoolAxis[1] : 1;  // Custom (渡されるまでは Straight)
+            return 1 + std::clamp(params.rodShape, 0, kNumRodShapes - 1);
+        }
         return axisIndex(surf);
     }
     // 鳴らす曲面。Drumhead で輪郭を変えていて、その輪郭のドラムヘッドを計算し終えていれば、描いた形の枠 (Custom と同じ扱い)
@@ -1308,13 +1385,14 @@ private:
     {
         const int p = pending.exchange(-1);
         if (p >= 0) { curSlot = p; curSlotShared.store(p); }
-        {
-            const int pb = barPending.exchange(-1);
-            if (pb >= 0) { curBarAxis = pb; curBarShared.store(pb); }
-            unsigned bb = curBarAxis >= 0 ? 1u << curBarAxis : 0u;
+        for (int pool = 0; pool < 2; ++pool) {
+            const int pb = poolPending[pool].exchange(-1);
+            if (pb >= 0) { curPoolAxis[pool] = pb; curPoolShared[pool].store(pb); }
+            const int lo = poolFirst(pool), hi = lo + kCustomPerPool;
+            unsigned bb = curPoolAxis[pool] >= 0 ? 1u << curPoolAxis[pool] : 0u;
             for (const auto& v : voices)
-                if (v.active && v.edge == kRodEdge && v.axis >= kBarCustomAxis) bb |= 1u << v.axis;
-            barBusy.store(bb);
+                if (v.active && v.edge == kRodEdge && v.axis >= lo && v.axis < hi) bb |= 1u << v.axis;
+            poolBusy[pool].store(bb);
         }
         unsigned b = 1u << curSlot;
         for (const auto& v : voices)
@@ -1326,12 +1404,14 @@ private:
         {
             // ビット: 縁×kNumAxes + 軸
             const int ps = playSurface();
-            unsigned used = ps != kCustomSurface ? 1u << (edgeOf(ps) * kNumAxes + axisFor(ps)) : 0u;
+            static_assert(3 * kNumAxes <= 64);
+            using U = std::uint64_t;
+            U used = ps != kCustomSurface ? U(1) << (edgeOf(ps) * kNumAxes + axisFor(ps)) : U(0);
             for (const auto& v : voices)
-                if (v.active && v.surface != kCustomSurface) used |= 1u << (v.edge * kNumAxes + v.axis);
+                if (v.active && v.surface != kCustomSurface) used |= U(1) << (v.edge * kNumAxes + v.axis);
             for (int e = 0; e < 2; ++e)
                 for (int s = 0; s < kNumAxes; ++s)
-                    if (used & (1u << (e * kNumAxes + s))) refreshAxis(e, s);
+                    if (used & (U(1) << (e * kNumAxes + s))) refreshAxis(e, s);
         }
         for (int i = 0; i < kSlots; ++i)
             if (b & (1u << i)) refreshSlot(slots[size_t(i)]);

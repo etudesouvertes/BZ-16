@@ -21,12 +21,16 @@
 //   edgecheck <data> shell  : Shell (胴の鳴り) の大きさ (膜に対する dB)・ピーク・NaN。Shell tune −12・0・12 × Shape 0・0.5・1
 //   edgecheck <data> snare  : 響き線。Snare 1 と 0 の高い帯域・全体の RMS の差を、強さ・励振・Shape・音域ごとに。NaN・ピーク
 //   edgecheck <data> bench  : ドラムヘッドの負荷 (Air・Kettle・Shell・Snare それぞれと全部、マレット 16 音・弓・フィードバック 16 音)
+//   edgecheck <data> rodcustom : 描いた Rod (Rod shape: Custom)。初期値 5 つを RodBuilder で計算して渡し、選んだモード・時間、
+//                             決まった形 (Straight〜Helix) との音量の差 (C4・強さ 0.6、L と R−L)、励振 × ノート 36〜96 の音程・知らせ・NaN、
+//                             弓で鳴らしたままの差し替え
 //   edgecheck <data> barcustom : 描いた Bar (Bar profile: Custom)。初期値・マリンバ (1:4:10)・シロフォン (1:3:6)・深い削り (1:2:4) を
 //                             BarBuilder で計算して渡し、Morph 0・0.5・1 × 励振 × ノート 36〜96 の音程・知らせ・NaN と、
 //                             標準の Bar との音量の差 (C4・強さ 0.6)。弓で鳴らしたまま削りを差し替えても跳び・NaN がないか
 //   edgecheck <data> mute   : Release mute。離鍵後に 40dB 下がるまでの時間 (秒) を、曲面・励振・Mute ごとに
 #include "../../plugin/Source/CustomShape.h"
 #include "../../plugin/Source/BarBuilder.h"
+#include "../../plugin/Source/RodBuilder.h"
 #include "../../plugin/Source/Effects.h"
 
 #include <chrono>
@@ -244,6 +248,87 @@ int main(int argc, char** argv)
                     bad += report(tk, c, note);
                     warns += tk.warned;
                 }
+        }
+        std::printf("音程のずれ・NaN %d、持続しなかった知らせ %d\n", bad, warns);
+        return 0;
+    }
+
+    if (mode == "rodcustom") {
+        const auto js = readAll(dir + "/tables_rod/tables.json");
+        RodBuilder rb(eng, std::string(js.begin(), js.end()));
+        rb.setWanted(true);
+        auto waitBuilt = [&](const RodCtrl& c) {
+            std::vector<float> l(BLOCK), r(BLOCK);
+            for (int i = 0; i < 6000; ++i) {
+                const auto st = rb.status();
+                if (st.ready && !st.busy && st.ctrl == c) break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+            eng.render(l.data(), r.data(), BLOCK);
+        };
+        Engine::Params pr;
+        pr.surface = kRodSurface;
+        pr.rodShape = kNumRodShapes;  // Custom
+        eng.setParams(pr);
+        const Case all[] = {{"Classic", 0, 0, 0}, {"Felt", 0, 0, 1}, {"Metal", 0, 0, 4},
+                            {"Bow Low", 1, 0, 0}, {"Bow Mid", 1, 1, 0}, {"Bow High", 1, 2, 0},
+                            {"FB Low", 2, 0, 0}, {"FB Mid", 2, 1, 0}, {"FB High", 2, 2, 0}};
+        int bad = 0, warns = 0;
+        for (int pi = 0; pi < rodcurve::kNumRodPresets; ++pi) {
+            const auto pre = rodcurve::Preset(pi);
+            const RodCtrl c = rodcurve::preset(pre);
+            const auto t0 = std::chrono::steady_clock::now();
+            rb.request(c);
+            waitBuilt(c);
+            const auto st = rb.status();
+            std::printf("== %s: modes %d/%d/%d (ratio %.3f/%.3f/%.3f)  bowable %d%d%d  %.2f s (build %.2f s)\n", rodcurve::presetName(pre),
+                        st.targets[0], st.targets[1], st.targets[2], st.freqs[size_t(st.targets[0])] / st.freqs[0],
+                        st.freqs[size_t(st.targets[1])] / st.freqs[0], st.freqs[size_t(st.targets[2])] / st.freqs[0], st.bowable[0],
+                        st.bowable[1], st.bowable[2], std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), st.seconds);
+            // 決まった形との音量の差 (Free は Straight と比べる)
+            std::printf("  level vs fixed %s (C4, L / R-L of each):", pi < 4 ? rodcurve::presetName(pre) : "Straight");
+            for (const auto& cs : all) {
+                Engine::Params p = pr;
+                p.exciter = cs.exciter; p.bowMode = cs.mode; p.mallet = cs.mallet;
+                const double a = cs.exciter == 0 ? 0.1 : 1.2, b = cs.exciter == 0 ? 0.4 : 1.7;
+                const auto tc = play(eng, p, 60, 0.6f);
+                p.rodShape = pi < 4 ? pi : 0;
+                const auto ts = play(eng, p, 60, 0.6f);
+                const double Lc = rmsDb(tc.l, a, b), Ls = rmsDb(ts.l, a, b);
+                std::printf(" %s %+.1f(%+.1f/%+.1f)", cs.name, Lc - Ls, rmsDb(tc.r, a, b) - Lc, rmsDb(ts.r, a, b) - Ls);
+            }
+            std::printf("\n");
+            for (const auto& cs : all)
+                for (int note = 36; note <= 96; note += 12) {
+                    Engine::Params p = pr;
+                    p.exciter = cs.exciter; p.bowMode = cs.mode; p.mallet = cs.mallet;
+                    const auto tk = play(eng, p, note, 0.6f);
+                    bad += report(tk, cs, note);
+                    warns += tk.warned;
+                }
+        }
+        {  // 弓 (Low) で鳴らしたまま形を差し替える
+            Engine::Params p = pr;
+            p.exciter = 1;
+            eng.setParams(p);
+            eng.prepare(SR);
+            const int n = 6 * SR;
+            std::vector<float> l(static_cast<size_t>(n)), r(static_cast<size_t>(n));
+            int nan = 0;
+            for (int i = 0; i < n; i += BLOCK) {
+                if (i == 0) eng.noteOn(60, 0.6f);
+                if (i == 2 * SR / BLOCK * BLOCK) rb.request(rodcurve::preset(rodcurve::Preset::Helix));
+                if (i == 3 * SR / BLOCK * BLOCK) rb.request(rodcurve::preset(rodcurve::Preset::Triangle));
+                if (i == 4 * SR / BLOCK * BLOCK) eng.noteOn(64, 0.6f);
+                eng.render(l.data() + i, r.data() + i, BLOCK);
+                std::this_thread::sleep_for(std::chrono::microseconds(200));
+            }
+            double jump = 0;
+            for (int i = 1; i < n; ++i) {
+                if (!std::isfinite(l[size_t(i)])) ++nan;
+                else jump = std::max(jump, double(std::abs(l[size_t(i)] - l[size_t(i - 1)])));
+            }
+            std::printf("hot swap: NaN %d, max step %.4f, rms 1.2-1.7 s %.1f dB, 5.0-5.5 s %.1f dB\n", nan, jump, rmsDb(l, 1.2, 1.7), rmsDb(l, 5.0, 5.5));
         }
         std::printf("音程のずれ・NaN %d、持続しなかった知らせ %d\n", bad, warns);
         return 0;

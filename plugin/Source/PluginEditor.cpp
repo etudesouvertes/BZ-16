@@ -321,9 +321,9 @@ void BZ16Editor::applyLanguage()
                                  "Bar: a straight rectangular bar; Morph is the undercut (1: marimba-like 1:4:10 overtones). Rod: a bent round rod (shape set by Rod shape)"));
     knobs[0].slider.setTooltip(tr("変形の量（0〜1）。Surface によって意味が変わります（下に表示）。Dome・Saddle・Gutter・Free・Custom: 平らな板から選んだ形への曲げ。Drumhead: 膜の張力。Bar: 裏の削り。Rod: 効きません",
                                   "Amount of morph (0 to 1). Its meaning depends on Surface (shown below the knob). Dome, Saddle, Gutter, Free, Custom: bending from a flat plate to the selected shape. Drumhead: membrane tension. Bar: undercut. Rod: no effect"));
-    rodShape.box.setTooltip(tr("Rod の形（鋼の丸い棒、長さ 60cm）。Straight: まっすぐ。Fork: U 字（音叉）。Triangle: 三角形（トライアングル）。Helix: らせん。Wire: 自由に曲げた針金。"
+    rodShape.box.setTooltip(tr("Rod の形（鋼の丸い棒、長さ 60cm）。Straight: まっすぐ。Fork: U 字（音叉）。Triangle: 三角形（トライアングル）。Helix: らせん。Wire: 自由に曲げた針金。Custom: Custom ページで曲げ・ねじれを描いた形。"
                                "音程はいちばん低いモードを鍵盤に合わせ、形で倍音の並びが変わります",
-                               "Rod shape (round steel rod, 60 cm long). Straight. Fork: a U bend (tuning fork). Triangle. Helix: a coil. Wire: a freely bent wire. "
+                               "Rod shape (round steel rod, 60 cm long). Straight. Fork: a U bend (tuning fork). Triangle. Helix: a coil. Wire: a freely bent wire. Custom: the bend and twist drawn on the Custom page. "
                                "The lowest mode is tuned to the key; the shape changes the overtone series"));
     barProfile.box.setTooltip(tr("Bar の裏の削り。Standard: 標準の削り（Morph 1 で 1:4.23:10.0）。Custom: Custom ページで描いた削り（Morph 0 は削らない棒、1 で描いた形）",
                                  "Undercut of the Bar. Standard: the built-in undercut (1:4.23:10.0 at Morph 1). Custom: the undercut drawn on the Custom page (Morph 0: uncut bar, 1: the drawn profile)"));

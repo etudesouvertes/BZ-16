@@ -122,7 +122,10 @@ int PositionView::rodAxis() const
 {
     const int s = int(param("surface"));
     if (s == bz16::kBarSurface) return 0;
-    if (s == bz16::kRodSurface) return 1 + juce::jlimit(0, bz16::kNumRodShapes - 1, int(param("rodshape")));
+    if (s == bz16::kRodSurface) {
+        const int r = int(param("rodshape"));
+        return r >= bz16::kNumRodShapes ? bz16::kRodCustomAxis : 1 + juce::jlimit(0, bz16::kNumRodShapes - 1, r);
+    }
     return -1;
 }
 
@@ -433,7 +436,8 @@ void PositionView::paintRod(juce::Graphics& g, int axis)
         for (int i = 0; i < 4; ++i) at[size_t(i)] = {x0 + L * sc * sPts[i], yTop};
         name = juce::String("Bar  -  Morph ") + juce::String(k, 2) + Lang::tr("（裏の削り）", " (undercut)");
     } else {  // Rod: 斜め上から見た図 (中心線を太い線で)
-        const auto& pts = RodGeometry::get().rodPoints[size_t(axis - 1)];
+        // 描いた Rod は今の曲げ・ねじれの中心線
+        const auto pts = axis >= bz16::kRodCustomAxis ? bz16::rodcurve::centreline(proc.getRodCtrl()) : RodGeometry::get().rodPoints[size_t(axis - 1)];
         const float az = juce::degreesToRadians(35.f), el = juce::degreesToRadians(28.f);
         auto proj = [&](const std::array<float, 3>& q) {
             const float x = std::cos(az) * q[0] - std::sin(az) * q[1];
@@ -473,8 +477,8 @@ void PositionView::paintRod(juce::Graphics& g, int axis)
             };
             for (int i = 0; i < 4; ++i) at[size_t(i)] = along(sPts[i]);
         }
-        static const char* names[] = {"Straight", "Fork", "Triangle", "Helix", "Wire"};
-        name = juce::String("Rod  -  ") + names[juce::jlimit(0, 4, axis - 1)];
+        static const char* names[] = {"Straight", "Fork", "Triangle", "Helix", "Wire", "Custom"};
+        name = juce::String("Rod  -  ") + names[axis >= bz16::kRodCustomAxis ? 5 : juce::jlimit(0, 4, axis - 1)];
     }
 
     // 印 (L・R は両端、B は端の近くで重なりやすいので、少しずらして描く)

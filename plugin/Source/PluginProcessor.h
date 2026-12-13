@@ -1,11 +1,12 @@
 #pragma once
 #include "AudioTap.h"
 #include "BarStatus.h"
+#include "RodStatus.h"
 #include "CustomStatus.h"
 #include "Effects.h"
 #include "Engine.h"
 
-namespace bz16 { class CustomBuilder; class BarBuilder; }
+namespace bz16 { class CustomBuilder; class BarBuilder; class RodBuilder; }
 #include <juce_audio_processors/juce_audio_processors.h>
 
 class BZ16Processor : public juce::AudioProcessor {
@@ -56,6 +57,10 @@ public:
     void setBarCtrl(const bz16::BarCtrl& c);   // 保存して計算を頼む (メッセージスレッドから)
     void requestBarTune(double r2, double r3); // 倍音の比から削りを求める (結果は barStatus().tunedCtrl)
     bz16::BarStatus barStatus() const;
+    // 描いた Rod の曲げ・ねじれ (Rod shape: Custom)。apvts.state のプロパティ "rodcustom" に 26 の数 (κ 13 個、τ 13 個) で保存する
+    bz16::RodCtrl getRodCtrl() const;          // 保存がなければ初期値 (Fork)
+    void setRodCtrl(const bz16::RodCtrl& c);  // 保存して計算を頼む (メッセージスレッドから)
+    bz16::RodStatus rodStatus() const;
 
     // 設定ファイル (JSON): 全パラメーターと描いた形の高さ。失敗したら理由を返す (成功は空)
     juce::String savePreset(const juce::File& f) const;
@@ -88,6 +93,8 @@ private:
     std::unique_ptr<bz16::CustomBuilder> builder;
     std::unique_ptr<bz16::BarBuilder> barBuilder;
     void requestBar();
+    std::unique_ptr<bz16::RodBuilder> rodBuilder;
+    void requestRod();
     std::atomic<bool> outlineCustom {false};  // 描いた輪郭が今のもの (角の丸い正方形) と違う (Drumhead の枠を使うか)
     std::vector<float> mono, right;
     juce::Array<FactoryPreset> factory;

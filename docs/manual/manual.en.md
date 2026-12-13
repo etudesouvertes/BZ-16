@@ -86,7 +86,7 @@ The **Bar** and **Rod** surfaces play a bar or a rod instead of a plate. Both en
 
 - **Bar:** a straight rectangular aluminium bar, 40 cm long. **Morph** is the depth of the undercut. At 0 the bar is uncut (overtone ratios 1 : 2.76 : 5.40, a plain bar); at 1 the middle is cut deep like a marimba or vibraphone bar, and the ratios become about 1 : 4 : 10. Turning Morph changes only the overtone series, not the pitch.
   - **Bar profile** (in place of Edge) selects the undercut. **Standard** is the built-in undercut above; **Custom** is the undercut drawn on the Custom page (chapter 5). With Custom, Morph 0 is the uncut bar and 1 the drawn profile.
-- **Rod:** a round steel rod (60 cm long, 8 mm across) bent into a shape. **Rod shape** selects the shape (it appears in place of Edge). The shape is fixed; Morph has no effect.
+- **Rod:** a round steel rod (60 cm long, 8 mm across) bent into a shape. **Rod shape** selects the shape (it appears in place of Edge). Morph has no effect.
 
 | Rod shape | Form |
 |---|---|
@@ -95,6 +95,7 @@ The **Bar** and **Rod** surfaces play a bar or a rod instead of a plate. Both en
 | Triangle | A rod bent into a triangle |
 | Helix | A coil of three turns |
 | Wire | A freely bent wire |
+| Custom | The bend and twist drawn on the Custom page (chapter 5) |
 
 - Every shape has its lowest mode tuned to the key; the shape changes the overtone series.
 - The strike, bow and pickup points are fixed and cannot be moved (chapter 7).
@@ -134,7 +135,7 @@ Settings that have no effect with the current choices are greyed out and cannot 
 |---|---|
 | Surface | Kind of surface (Dome / Saddle / Gutter / Free / Custom / Drumhead / Bar / Rod). Set when a note starts; sounding notes keep their surface |
 | Bar profile | The undercut when Surface is Bar (Standard: the built-in undercut / Custom: the undercut drawn on the Custom page, chapter 5). Appears in place of Edge |
-| Rod shape | The rod shape when Surface is Rod (Straight / Fork / Triangle / Helix / Wire, chapter 3). Appears in place of Edge. Set when a note starts |
+| Rod shape | The rod shape when Surface is Rod (Straight / Fork / Triangle / Helix / Wire / Custom, chapter 3). Appears in place of Edge. Set when a note starts |
 | Edge | The plate edge (Free / Clamped, chapter 3). Fixed when you play a note. With Clamped, the plate on the Position page shows the edge as a frame. No effect with Drumhead (always clamped) |
 | Exciter | How the plate is played (Mallet / Bow / Feedback). Set when a note starts |
 | Bow mode | Mode played by the bow and feedback (Low / Mid / High). Set when a note starts |
@@ -198,6 +199,20 @@ When Surface is Bar, an undercut editor appears in the middle. It shows the bar 
 - The calculation runs when you release the mouse (about 1 second, Tune about 3 seconds). Until it finishes, the previous undercut plays. When done it shows "Ready (s) at Morph 1: 1 : x : y".
 - The level is matched to the Standard bar at the same Morph. With deep undercuts, bow Mid and High may not sustain in the high range (shown on screen; chapter 12).
 - The drawn undercut is saved with the project and in presets (`"barcustom"`).
+
+**Drawing the rod shape (Rod shape: Custom)**
+
+When Surface is Rod, a bend and twist editor appears in the middle. Draw the **bend** (curvature, upper graph) and the **twist** (torsion, lower graph) along the length of the rod, and the rod takes that shape. The 3D view on the left follows the shape even while you drag.
+
+- Left is the start of the rod and right the end. Drag the 13 points of each graph up or down (bend ±100, twist ±60, in 1/m). Double-click a point to set it to 0. Bend alone gives a shape in a plane; adding twist makes it three-dimensional.
+- The length always stays 60 cm; only the shape changes, like bending a wire. A bend of 100 is a curve with a 1 cm radius.
+- Moving a point switches Rod shape to Custom. While Rod shape is not Custom, the right of the heading shows the shape that is playing (for example "Fork is playing").
+- **Preset...** loads a starting shape. Straight, Fork, Triangle and Helix approximate the fixed shapes (Fork and Helix have almost the same overtone ratios; Triangle has rounded corners and its 4th ratio is about 5% lower). Wire cannot be drawn with 13 points, so **Free** (a freely bent curve) is offered instead.
+- The calculation runs when you release the mouse (0.3 to 1 second). Until it finishes, the previous shape plays (Straight at first).
+- The modes played by the bow and feedback (Low, Mid, High) are chosen for each shape: the mode that bows most stably among ratios to the lowest mode below 1.5 (Low), 1.5 to 5 (Mid) and 5 to 12 (High). Their ratios are shown on the right. If one does not bow well, the page says it may not sustain.
+- The strike, bow and pickup points are the same as on Straight; the pickup directions are chosen per shape.
+- The level is matched by calculation to Straight (mallet, bow) and Fork (feedback). Shapes with near-equal pairs of modes (Straight, the rounded Triangle and so on) may differ from the fixed shapes by about ±5 dB.
+- The drawn shape is saved with the project and in presets (`"rodcustom"`, 13 bend and 13 twist values).
 
 ### Height
 
@@ -320,7 +335,7 @@ The plate shows the current shape seen from above, coloured by height (blue is l
 When Surface is Bar or Rod, the page draws the bar or rod instead of the plate (Figure 5). Bar is seen from the side (thickness exaggerated three times), and its undercut follows Morph. Rod is seen from above at an angle.
 
 - The strike, bow and pickup points are fixed and cannot be moved (dragging, the knobs and Pickup have no effect).
-- The pickups L and R are at the two ends of the rod (except Wire L, at 0.175 of the length). Each pickup senses the vibration in a direction chosen per shape so that every mode is picked up well. The bow (B) is near one end, except that Triangle Mid and High bow at 1/5 of the length (High barely bows near the end).
+- The pickups L and R are at the two ends of the rod (except Wire L, at 0.175 of the length). With Rod shape Custom the drawn shape is shown and the points are the same as on Straight. Each pickup senses the vibration in a direction chosen per shape so that every mode is picked up well. The bow (B) is near one end, except that Triangle Mid and High bow at 1/5 of the length (High barely bows near the end).
 
 ![Figure 5 Position page (Surface Rod, Rod shape Triangle)](images/en/rod.png)
 
@@ -476,7 +491,7 @@ On a flat plate (Morph 0), every surface plays at the intended pitch over the fu
 | Gutter | Mid: B8 (note 119), High: G#6 (note 92) |
 | Free | None |
 
-With bars and rods, High on Bar at Morph 1 and on the Helix rod may fail to bow at C7 (note 96) (checked once per octave over notes 36–96; everything else kept sounding). With a deep undercut drawn in Bar profile: Custom (overtone ratios such as 1 : 2 : 4), Mid and High may drop to a lower mode at notes 84–96.
+With bars and rods, High on Bar at Morph 1 and on the Helix rod may fail to bow at C7 (note 96) (checked once per octave over notes 36–96; everything else kept sounding). With a deep undercut drawn in Bar profile: Custom (overtone ratios such as 1 : 2 : 4), Mid and High may drop to a lower mode at notes 84–96. With Rod shape: Custom, some shapes may not sustain in the low or high range (with the Free preset, Low at notes 36 and 48; with Triangle, Mid and High at notes 84–96).
 
 With Edge set to Clamped, the bow and feedback keep sounding in the high range as well (checked on all surfaces at Morph 0 and 1). Drumhead also kept sounding at Morph 0, 0.5 and 1 over notes 36–96.
 
