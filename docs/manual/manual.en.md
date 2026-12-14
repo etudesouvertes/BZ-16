@@ -117,11 +117,12 @@ The **Bar** and **Rod** surfaces play a bar or a rod instead of a plate. Both en
 
 ## 4. Common settings (the strip below the top row)
 
-The strip below the top row is shown on every page. From left to right it has three groups:
+The strip below the top row is shown on every page. From left to right it has four groups:
 
 - **Body:** Body, Shape, Edge (Plate only), Material, Morph, Decay
 - **Exciter:** Exciter, Mallet, Bow mode, Hardness, Pressure, Speed
 - **Output:** Width, Volume
+- **Unison:** Unison, Detune, Spread
 
 Settings that have no effect with the current choices are greyed out and cannot be changed.
 
@@ -160,6 +161,9 @@ The Shape slot shows the one shape choice for the current Body. Edge appears onl
 | Decay | Length of the ring (×0.25 to ×4) |
 | Width | Stereo width. 0 gives the same sound in both channels; 1 uses the left and right pickups as they are |
 | Volume | Overall volume (−36 to +12 dB). The factory presets are matched in loudness (about −30 LUFS) |
+| Unison | Number of voices stacked per note (1 to 8). Each note uses this many of the 16 voices, so Unison 4 allows 4 notes at once. The stacked voices are slightly detuned and panned, which adds beating and width. The volume stays about the same as with one voice |
+| Detune | Pitch spread of the stacked voices (0 to 50 cents, half the difference between the outermost). It also affects notes already playing. Bowed and feedback sounds are close to pure tones, so their beating is deep |
+| Spread | Stereo spread of the stacked voices (0 to 100%) |
 
 **Mallets**
 

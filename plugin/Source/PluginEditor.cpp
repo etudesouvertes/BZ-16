@@ -3,7 +3,7 @@
 
 namespace {
 constexpr int kStripH = 104;   // 共通の帯 (選択とつまみ)。つまみは以前の Main の約 8 割の大きさ
-constexpr int kWidth = 1200, kFullHeight = 470 + kStripH + 8;
+constexpr int kWidth = 1280, kFullHeight = 470 + kStripH + 8;
 constexpr int kKeyboardH = 64;  // 鍵盤の高さ (AD-6 と同じ)
 constexpr int kKeysH = 26 + 6 + kKeyboardH + 6;  // 鍵盤の行・鍵盤・その上の隙間 (Mini Keyboard を隠すと、この分だけ窓が低くなる)
 constexpr int kMiniScopeH = 120 + 6;     // Mini Scope の帯とその下の隙間 (出すと、この分だけ窓が高くなる)
@@ -129,13 +129,29 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     for (int i = 0; i < 7; ++i) {
         auto& k = knobs[size_t(i)];
         k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-        k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 64, 16);
+        k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 56, 16);
         k.slider.setWantsKeyboardFocus(false);
         addAndMakeVisible(k.slider);
         k.attachment = std::make_unique<SliderAttachment>(p.apvts, ids[i], k.slider);
         k.label.setText(names[i], juce::dontSendNotification);
         k.label.setJustificationType(juce::Justification::centred);
         addAndMakeVisible(k.label);
+    }
+    // ユニゾン (AD-6 と同じ。共通の帯の右)
+    {
+        const char* uids[] = {"unison", "unidetune", "unispread"};
+        const char* unames[] = {"Unison", "Detune", "Spread"};
+        for (size_t i = 0; i < uniKnobs.size(); ++i) {
+            auto& k = uniKnobs[i];
+            k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+            k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 56, 16);
+            k.slider.setWantsKeyboardFocus(false);
+            addAndMakeVisible(k.slider);
+            k.attachment = std::make_unique<SliderAttachment>(p.apvts, uids[i], k.slider);
+            k.label.setText(unames[i], juce::dontSendNotification);
+            k.label.setJustificationType(juce::Justification::centred);
+            addAndMakeVisible(k.label);
+        }
     }
     // Morph の下に、今の Surface での意味 (Bend・Tension・Undercut)
     morphCaption.setJustificationType(juce::Justification::centred);
@@ -344,6 +360,11 @@ void BZ16Editor::applyLanguage()
                                  "Bar: まっすぐな長方形の棒（Morph は裏の削り）。Rod: 曲がった丸い棒（形は Shape）",
                                  "What is played. Plate: a metal plate (Shape selects the bent shape). Drum: a membrane with a clamped edge (Morph is the tension). "
                                  "Bar: a straight rectangular bar (Morph is the undercut). Rod: a bent round rod (shape set by Shape)"));
+    uniKnobs[0].slider.setTooltip(tr("1 音に重ねる声の数。同時に鳴らせる 16 声のうちからこの数ずつ使います（Unison 4 なら同時に 4 音まで）",
+                                     "Number of voices stacked per note. Each note uses this many of the 16 voices (Unison 4 allows 4 notes at once)"));
+    uniKnobs[1].slider.setTooltip(tr("重ねた声の音程の開き（セント、両端の差の半分）。鳴っている音にもかかります",
+                                     "Pitch spread of the stacked voices (cents, half the difference between the outermost). Also affects notes already playing"));
+    uniKnobs[2].slider.setTooltip(tr("重ねた声の左右の広がり", "Stereo spread of the stacked voices"));
     knobs[0].slider.setTooltip(tr("変形の量（0〜1）。Body によって意味が変わります（下に表示）。Plate: 平らな板から選んだ形への曲げ。Drum: 膜の張力。Bar: 裏の削り。Rod: 効きません",
                                   "Amount of morph (0 to 1). Its meaning depends on Body (shown below the knob). Plate: bending from a flat plate to the selected shape. Drum: membrane tension. Bar: undercut. Rod: no effect"));
     shapes[0].box.setTooltip(tr("板の形。Dome・Saddle・Gutter・Free: Morph で平らな板からこの形へ曲げる。Custom: Shape ページで描いた高さと輪郭",
@@ -593,6 +614,11 @@ void BZ16Editor::timerCallback()
         setActive(choices[3].box, choices[3].label, !mallet);    // Bow mode (弓・フィードバック)
         setActive(knobs[2].slider, knobs[2].label, !mallet);     // Pressure (弓圧・フィードバックの強さ)
         setActive(knobs[3].slider, knobs[3].label, bow);         // Speed (弓速。フィードバックでは使わない)
+        {
+            const bool uni = proc.apvts.getRawParameterValue("unison")->load() > 1.5f;
+            setActive(uniKnobs[1].slider, uniKnobs[1].label, uni);  // Detune・Spread (Unison 2 以上)
+            setActive(uniKnobs[2].slider, uniKnobs[2].label, uni);
+        }
         setActive(strikeKnobs[0].slider, strikeKnobs[0].label, mallet && drum);  // Tension bend (ドラムヘッドのマレット)
         setActive(strikeKnobs[1].slider, strikeKnobs[1].label, drum);            // Air (ドラムヘッド)
         setActive(strikeKnobs[2].slider, strikeKnobs[2].label, drum);            // Kettle (ドラムヘッド)
@@ -761,12 +787,12 @@ void BZ16Editor::layoutContent()
         auto strip = r.removeFromTop(kStripH);
         r.removeFromTop(8);
         auto comboColumn = [&](std::initializer_list<int> idx) {
-            auto col = strip.removeFromLeft(188);
+            auto col = strip.removeFromLeft(172);
             const int rowH = kStripH / 3;
             for (int i : idx) {
-                auto row = col.removeFromTop(rowH).withSizeKeepingCentre(188, 26);
+                auto row = col.removeFromTop(rowH).withSizeKeepingCentre(172, 26);
                 juce::Label& label = i < 0 ? shapes[0].label : choices[size_t(i)].label;
-                label.setBounds(row.removeFromLeft(66));
+                label.setBounds(row.removeFromLeft(62));
                 row.removeFromLeft(6);
                 if (i >= 0) {
                     choices[size_t(i)].box.setBounds(row.withTrimmedRight(8));
@@ -784,7 +810,7 @@ void BZ16Editor::layoutContent()
             }
         };
         auto knob = [&](int i) {
-            auto c = strip.removeFromLeft(72).reduced(2, 0);
+            auto c = strip.removeFromLeft(62).reduced(1, 0);
             knobs[size_t(i)].label.setBounds(c.removeFromTop(16));
             if (i == 0) morphCaption.setBounds(c.removeFromBottom(13));
             knobs[size_t(i)].slider.setBounds(c);
@@ -806,6 +832,12 @@ void BZ16Editor::layoutContent()
         gap(1);
         knob(5);
         knob(6);
+        gap(2);
+        for (auto& k : uniKnobs) {
+            auto c = strip.removeFromLeft(62).reduced(1, 0);
+            k.label.setBounds(c.removeFromTop(16));
+            k.slider.setBounds(c);
+        }
         strip.removeFromLeft(12);
         sustainLabel.setBounds(strip);
     }

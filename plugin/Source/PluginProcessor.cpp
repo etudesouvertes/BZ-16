@@ -389,6 +389,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
         fl("reverblowcut", "Reverb low cut", {20.f, 1000.f, 0.f, 0.4f}, d.reverbLowCut, unit("Hz", 0));
         fl("reverbwidth", "Reverb width", {0.f, 100.f}, d.reverbWidth * 100, unit("%", 0));
         fl("reverbmix", "Reverb mix", {0.f, 100.f}, d.reverbMix * 100, unit("%", 0));
+        // ユニゾン (共通の帯の右、AD-6 と同じ範囲)。後から足したので DAW のパラメーターの並びの最後に置く
+        l.add(std::make_unique<AudioParameterInt>(ParameterID {"unison", 1}, "Unison", 1, bz16::Engine::kMaxUnison, 1));
+        fl("unidetune", "Unison detune", {0.f, 50.f}, 10.f, unit("ct", 1));
+        fl("unispread", "Unison spread", {0.f, 100.f}, 50.f, unit("%", 0));
     }
     return l;
 }
@@ -488,6 +492,10 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     p.shell = apvts.getRawParameterValue("shell")->load();
     p.shellTune = apvts.getRawParameterValue("shelltune")->load();
     p.snare = apvts.getRawParameterValue("snare")->load();
+    p.unison = int(apvts.getRawParameterValue("unison")->load());
+    p.uniDetune = apvts.getRawParameterValue("unidetune")->load();
+    p.uniSpread = apvts.getRawParameterValue("unispread")->load() * 0.01f;
+    p.width = apvts.getRawParameterValue("width")->load();  // 声ごとに混ぜる (ユニゾンの定位の前)
     {
         auto cm = [&](const char* id) { return apvts.getRawParameterValue(id)->load() * 0.01f; };
         p.strikeX = cm("strikex"); p.strikeY = cm("strikey");
@@ -501,7 +509,6 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     builder->setClamped(p.edge == int(bz16::Edge::Clamped));  // 変わったら描いた形を計算し直す
     builder->setDrum(drumOutlineCustom());                      // Plate の Custom と Drum の Custom を切り替えても計算し直す
     engine.setChannelPressure(channelPressure.load());
-    const float w = apvts.getRawParameterValue("width")->load();
     volume.setTargetValue(juce::Decibels::decibelsToGain(apvts.getRawParameterValue("volume")->load()));
 
     keyboardState.processNextMidiBuffer(midi, 0, n, true);  // 画面の鍵盤の操作を MIDI に混ぜる
@@ -531,13 +538,12 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     }
     if (pos < n) engine.render(mono.data() + pos, right.data() + pos, n - pos);
 
-    // 左 = 左の収音点、右 = 左と右の収音点を Width で混ぜる (Width 0 なら左右同じ = 以前の音)
+    // 左 = 左の収音点、右 = 左と右の収音点を Width で混ぜたもの (エンジンの中で声ごとに混ぜてある)
     const bool stereo = buffer.getNumChannels() > 1;
     for (int i = 0; i < n; ++i) {
         const float g = volume.getNextValue();
-        const float l = mono[size_t(i)], r = right[size_t(i)];
-        mono[size_t(i)] = l * g;
-        right[size_t(i)] = ((1 - w) * l + w * r) * g;
+        mono[size_t(i)] *= g;
+        right[size_t(i)] *= g;
     }
     // エフェクト (Volume の後)。全部 Off でフェードが終わっていれば通さない (今までと同じ音)
     fxChain.set(fxParams());
@@ -675,7 +681,8 @@ juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce:
         if (!params.hasProperty(rp->getParameterID())) {
             // ないものは今の値のまま。ただし後から足したマレットの種類・縁・位置は、ない古いファイルでは既定 (以前の音) にする
             static const juce::StringArray resetIfMissing {"mallet", "edge", "rodshape", "barprofile", "drumshape", "strikex", "strikey", "bowx", "bowy", "pickup",
-                                                           "pickuplx", "pickuply", "pickuprx", "pickupry", "tensionbend", "releasemute", "air", "kettle", "shell", "shelltune", "snare"};
+                                                           "pickuplx", "pickuply", "pickuprx", "pickupry", "tensionbend", "releasemute", "air", "kettle", "shell", "shelltune", "snare",
+                                                           "unison", "unidetune", "unispread"};
             // エフェクトがない古いファイルは、エフェクトを全部既定 (Off) にする
             const bool fx = rp->getParameterID().startsWith("chorus") || rp->getParameterID().startsWith("flanger")
                             || rp->getParameterID().startsWith("delay") || rp->getParameterID().startsWith("reverb");

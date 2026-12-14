@@ -11,6 +11,7 @@
 // 台本: 環境変数 BZ_SCRIPT=<ファイル> で、試し弾きの代わりに台本どおり鳴らす (紹介動画の音)。1 行 1 命令 (# 以降は無視):
 //   dur <秒>                          書き出す長さ
 //   <秒> on <ノート> <強さ 0〜1>       / <秒> off <ノート>
+// 環境変数 BZ_SR=<Hz>: エンジンだけそのサンプルレートで動かし、音程を 48000/BZ_SR 倍にずらす (ユニゾンの試作用)
 //   <秒> ramp <名前> <始め> <終わり> <かける秒>   名前 = shape・strikex・strikey・bowx・bowy・pressure・speed・hardness
 //                                     (位置は 0〜1。ramp の前と後は、始めと終わりの値のまま)
 #include "../../plugin/Source/CustomShape.h"
@@ -206,7 +207,11 @@ int main(int argc, char** argv)
             cm("pickuplx", p.pickLX); cm("pickuply", p.pickLY); cm("pickuprx", p.pickRX); cm("pickupry", p.pickRY);
             if (has(s, "pickup")) p.pickupManual = str(s, "pickup") == "Manual";
         }
-        const float width = has(s, "width") ? float(num(s, "width")) : 0.7f;
+        // Width はエンジンの中で声ごとに混ぜる (ユニゾンの定位の前。プラグインと同じ)
+        p.width = has(s, "width") ? float(num(s, "width")) : 0.7f;
+        if (has(s, "unison")) p.unison = int(num(s, "unison"));
+        if (has(s, "unidetune")) p.uniDetune = float(num(s, "unidetune"));
+        if (has(s, "unispread")) p.uniSpread = float(num(s, "unispread")) * 0.01f;
         if (has(s, "envamount")) p.envAmount = float(num(s, "envamount"));
         if (has(s, "envattack")) p.envAttack = float(num(s, "envattack"));
         if (has(s, "envdecay")) p.envDecay = float(num(s, "envdecay"));
@@ -324,7 +329,8 @@ int main(int argc, char** argv)
             dur = 10.1;
         }
 
-        eng.prepare(SR);
+        // BZ_SR: エンジンだけ別のサンプルレートで動かす (書き出しは 48kHz のまま)。音程が 48000/BZ_SR 倍になる (ユニゾンの試作)
+        eng.prepare(std::getenv("BZ_SR") ? std::atof(std::getenv("BZ_SR")) : double(SR));
         eng.setParams(p);
         const int n = int(dur * SR);
         std::vector<float> out(size_t(n), 0.f), outR(size_t(n), 0.f);
@@ -373,14 +379,13 @@ int main(int argc, char** argv)
             float r = outR[i];
             if (!std::isfinite(x) || !std::isfinite(r)) { ++nan; x = 0; outR[i] = 0; continue; }
             eL += double(x) * x; eR += double(r) * r; eS += double(x + r) * (x + r);
-            r = (1 - width) * x + width * r;
             x *= gain; r *= gain;
             if (useFx) chain.process(x, r);
             if (!std::isfinite(x) || !std::isfinite(r)) { ++nan; x = r = 0; }
             outR[i] = r;
             peak = std::max(peak, std::max(std::abs(x), std::abs(r)));
         }
-        // 右/左の音量 (dB) と、左右を足したときの増え方 (+3dB = 無相関、+6dB = 同じ音、それ未満は打ち消し)
+        // 右/左の音量 (dB。右は Width で混ぜた後) と、左右を足したときの増え方 (+3dB = 無相関、+6dB = 同じ音、それ未満は打ち消し)
         char lr[96];
         std::snprintf(lr, sizeof lr, "  R/L %+.1f dB  L+R %+.1f dB", 10 * std::log10(eR / eL), 10 * std::log10(eS / (eL + eR)) + 3.0);
         // 音ごとの RMS (打鍵から 0.1〜1.0 秒、弓は 0.5〜2.0 秒)

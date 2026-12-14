@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cmath>
+#include <random>
 #include <cstdio>
 #include <sstream>
 #include <string>
@@ -254,7 +255,15 @@ public:
         float pickRX = float(Positions::pickupRX), pickRY = float(Positions::pickupRY);
         // 試験用 (malletcheck): 0 でなければ kMallets の K・gain の代わりに使う
         float malletKOverride = 0.f, malletGainOverride = 0.f;
+        // ユニゾン (AD-6 と同じ): 1 鍵で unison 声を重ね、音程は −uniDetune〜+uniDetune セント、定位は左〜右に均等に並べる。
+        // 声の数は打鍵で決まる。Detune・Spread は鳴っている音にもかかる
+        int unison = 1;
+        float uniDetune = 10.f;   // セント (両端の差の半分)
+        float uniSpread = 0.5f;   // 左右の広がり 0〜1
+        // 右 = 左と右の収音点を Width で混ぜたもの (声ごとに混ぜてから左右に振る)。1 なら右の収音点のまま (確認用ツールの既定)
+        float width = 1.f;
     };
+    static constexpr int kMaxUnison = 8;
     // 半陰的オイラー法の周波数のずれの補正。ModalVoice の更新 (v' = c1·v − c2·q、q' = q + dt·v') の 1 サンプルで進む位相 θ は
     // cos θ = (1 − ω²dt²/2) / √(1 − σ²dt²) で、ωdt が大きいと連続の減衰振動 √(ω² − σ²) より速い (ノート 127 で約 +50 セント)。
     // θ = dt·√(Ω² − σ²) になる ω に置き換える (Ω が狙いの角周波数)。低い音ではほぼ Ω のまま
@@ -727,6 +736,13 @@ public:
 
     void noteOn(int note, float velocity)
     {
+        const int n = std::clamp(params.unison, 1, kMaxUnison);
+        for (int u = 0; u < n; ++u) noteOnVoice(note, velocity, u, n);
+    }
+
+    // ユニゾンの u 番目 (n 声のうち) の声を鳴らす
+    void noteOnVoice(int note, float velocity, int u, int n)
+    {
         Voice* v = nullptr;
         // 同じ鍵は同じ板を鳴らし直す。ただし曲面・励振・マレットの種類・描いた形が変わっていたら、新しいボイスで鳴らす
         // (前の音はそのまま減衰する。描き換えた形が次の打鍵からすぐ聞こえるように)
@@ -738,7 +754,7 @@ public:
             if (x.active && x.note == note && x.surface == surf && x.edge == edge && x.axis == axis && x.exciter == params.exciter
                 && (x.exciter == int(Exciter::Mallet) ? x.mallet == std::clamp(params.mallet, 0, kNumMallets - 1)
                                                       : x.bowMode == std::clamp(params.bowMode, 0, 2))
-                && (surf != kCustomSurface || x.slot == curSlot)) { v = &x; break; }
+                && (surf != kCustomSurface || x.slot == curSlot) && x.uniIndex == u && x.uniCount == n) { v = &x; break; }
         if (!v)
             for (auto& x : voices)
                 if (!x.active) { v = &x; break; }
@@ -758,6 +774,16 @@ public:
             v->exciter = params.exciter;
             v->bowMode = std::clamp(params.bowMode, 0, 2);
             v->mallet = std::clamp(params.mallet, 0, kNumMallets - 1);
+            v->uniIndex = u;
+            v->uniCount = n;
+            v->uniPos = n > 1 ? 2.f * float(u) / float(n - 1) - 1.f : 0.f;  // -1〜+1
+            // 弓・フィードバック: 同じ瞬間に同じ位相で始めると、ずらした音程の和が初めに大きく重なり、その後しばらく打ち消し合う
+            // (8 声・±10 セントの C3 で約 9dB 小さくなり、4.6 秒ごとに戻る)。AD-6 と同じく位相を乱数にする
+            // (鍵盤の音の 1 周期以内の乱数だけ遅らせて始める。均等に散らすと Detune 0 で打ち消し合って消える)。
+            // マレットは叩く瞬間がずれると二重に聞こえるので揃えたまま
+            v->startDelay = (n > 1 && params.exciter != int(Exciter::Mallet))
+                                ? int(std::uniform_real_distribution<double>(0.0, 1.0)(uniRng) * sr / (kC4 * std::pow(2.0, (note - 60) / 12.0))) : 0;
+            updatePan(*v);
             // 位置は使っている曲面だけ計算してあるので、この曲面も今の位置にしておく
             wantPos = PosKey::of(params);
             if (v->surface != kCustomSurface) refreshAxis(v->edge, v->axis);
@@ -800,6 +826,9 @@ public:
             // ドラムヘッドは表の最低モードが全段で平板と同じなので、どの Shape でも同じ音程
             else if (v->edge == int(Edge::Clamped))
                 v->ratio = kC4 * std::pow(2.0, (note - 60) / 12.0) / lowestFreq(axisOf(*v), restK(), v);
+            // ユニゾンの音程のずれ (Detune を動かしたら startBlock で追う)
+            v->uniDetApplied = params.uniDetune;
+            if (v->uniPos != 0.f) v->ratio *= std::exp2(double(v->uniPos) * double(params.uniDetune) / 1200.0);
             v->note = note;  // 胴の共鳴の高さに使う
             v->shellBp = {};
             v->fbKettleK = -1;
@@ -898,20 +927,25 @@ public:
             for (int j = 0; j < 2; ++j) {
                 if (blockPos == 0) startBlock();
                 float y = 0, y2 = 0;
+                const float w = params.width;
                 for (auto& v : voices) {
                     if (!v.active) continue;
-                    y += tickVoice(v) * v.gain;
-                    y2 += v.mv.y2 * v.gainR;
+                    if (v.startDelay > 0) { --v.startDelay; continue; }
+                    float a = tickVoice(v) * v.gain;
+                    float b = v.mv.y2 * v.gainR;
                     if (v.snareAmt > 0.f) {
                         const float sn = v.mv.snOut * kSnOut * (v.exciter == int(Exciter::Mallet) ? 1.f : 0.25f);
-                        y += sn * v.gain;
-                        y2 += sn * v.gainR;
+                        a += sn * v.gain;
+                        b += sn * v.gainR;
                     }
                     if (v.shellOn) {
                         const float sh = tickShell(v);
-                        y += sh * v.gain;
-                        y2 += sh * v.gainR;
+                        a += sh * v.gain;
+                        b += sh * v.gainR;
                     }
+                    // 声ごとに Width で混ぜてから、ユニゾンの定位で左右に振る (1 声なら 1 倍)
+                    y += a * v.panL;
+                    y2 += ((1.f - w) * a + w * b) * v.panR;
                 }
                 s[j] = y;
                 s2[j] = y2;
@@ -1035,7 +1069,11 @@ private:
         int rampLen = 1, elapsed = 0, kick = 0;
         Biquad bp;
         float level = 0, gain = 1, gainR = 1;
-        float posComp = 1;                     // 弓の位置の補正 (applyBowMul)
+        float posComp = 1;
+        // ユニゾン: 何番目か・何声か、位置 (-1〜+1)、かけてある Detune (セント)、左右の重み (等パワー・声の数の平方根で割る)
+        int uniIndex = 0, uniCount = 1;
+        float uniPos = 0, uniDetApplied = 0, panL = 1, panR = 1;
+        int startDelay = 0;  // 鳴り始めるまでの内部サンプル (弓・フィードバックのユニゾン。位相をばらばらにする)                     // 弓の位置の補正 (applyBowMul)
         // マレットの物理モデル (Classic 以外)
         bool hz = false;
         bool hzIn = false;
@@ -1190,6 +1228,7 @@ private:
     double sr = 88200;
     Params params;
     std::array<Voice, kVoices> voices;
+    std::minstd_rand uniRng {12345};  // ユニゾンの位相 (弓・フィードバックの鳴り始めの遅れ)
     std::array<Slot, kSlots> slots;
     int curSlot = 0;                       // 音を作るスレッドだけが書く
     std::atomic<int> pending {-1};         // 作る側が渡した枠 (未切り替え)
@@ -1381,8 +1420,26 @@ private:
         return o;
     }
 
+    void updatePan(Voice& v) const
+    {
+        if (v.uniCount <= 1) { v.panL = v.panR = 1.f; return; }
+        const float angle = (v.uniPos * std::clamp(params.uniSpread, 0.f, 1.f) + 1.f) * 0.25f * 3.14159265f;
+        const float g = 1.f / std::sqrt(float(v.uniCount));
+        v.panL = std::sqrt(2.f) * std::cos(angle) * g;
+        v.panR = std::sqrt(2.f) * std::sin(angle) * g;
+    }
+
     void startBlock()
     {
+        // ユニゾン: Detune・Spread を動かしたら鳴っている声も追う
+        for (auto& v : voices) {
+            if (!v.active || v.uniCount <= 1) continue;
+            if (v.uniDetApplied != params.uniDetune) {
+                v.ratio *= std::exp2(double(v.uniPos) * double(params.uniDetune - v.uniDetApplied) / 1200.0);
+                v.uniDetApplied = params.uniDetune;
+            }
+            updatePan(v);
+        }
         const int p = pending.exchange(-1);
         if (p >= 0) { curSlot = p; curSlotShared.store(p); }
         for (int pool = 0; pool < 2; ++pool) {

@@ -69,14 +69,15 @@ private:
     std::array<Choice, 6> choices;
     std::array<Choice, 4> shapes;  // Body ごとの形 (Plate shape・Drum shape・Bar shape・Rod shape)。Body の下に 1 つだけ出す
     int shownBody = -1;
-    static constexpr int kEdgeW = 140;  // Shape の右の Edge (Plate だけ)
+    static constexpr int kEdgeW = 124;  // Shape の右の Edge (Plate だけ)
     juce::Label morphCaption;  // Morph つまみの下: 今の Surface での意味
     std::array<Knob, 7> knobs;
     std::array<Knob, 5> modKnobs;  // 変形量の自動化 (エンベロープと LFO)
     std::array<Knob, 7> strikeKnobs;  // Modulation ページの下の段: Tension bend (ドラムヘッドのマレット)・Air・Kettle・Shell・Shell tune・Snare (ドラムヘッド)・Release mute
     juce::Label modTitle, strikeTitle;
     juce::Label sustainLabel;     // 共通の帯の右端: 弓・フィードバックが持続しなかったときの知らせ
-    std::array<int, 2> groupLines {};  // 共通の帯の区切り線 (板｜励振｜出力) の x
+    std::array<int, 3> groupLines {};  // 共通の帯の区切り線 (板｜励振｜出力｜ユニゾン) の x
+    std::array<Knob, 3> uniKnobs;      // 共通の帯の右: Unison・Detune・Spread (AD-6 と同じ)
     SustainNotice sustainNotice;
     // 確認用: モジュレーションホイールとアフタータッチの代わり (MIDI の値と同じ所に書く)
     juce::Slider wheelSlider, pressSlider;
