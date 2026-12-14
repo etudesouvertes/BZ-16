@@ -8,10 +8,16 @@
 // 音量合わせ: 環境変数 BZ_LOUD=1 で、どのプリセットも同じ試し弾き (C3・C4・C5 を強さ 0.7 で 2 秒ずつ、最後に強さ 1.0 の C4-E4-G4)
 // にし、音ごとの最大の瞬時ラウドネス (BS.1770 の K 特性、400 ms) と、その平均 (LUFS)、和音のピークを表示する。
 // エフェクトはかけず、Morph は Shape を 0.5 に止める
+// 台本: 環境変数 BZ_SCRIPT=<ファイル> で、試し弾きの代わりに台本どおり鳴らす (紹介動画の音)。1 行 1 命令 (# 以降は無視):
+//   dur <秒>                          書き出す長さ
+//   <秒> on <ノート> <強さ 0〜1>       / <秒> off <ノート>
+//   <秒> ramp <名前> <始め> <終わり> <かける秒>   名前 = shape・strikex・strikey・bowx・bowy・pressure・speed・hardness
+//                                     (位置は 0〜1。ramp の前と後は、始めと終わりの値のまま)
 #include "../../plugin/Source/CustomShape.h"
 #include "../../plugin/Source/Effects.h"
 #include "../../plugin/Source/BodyParams.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -20,6 +26,7 @@
 #include <fstream>
 #include <functional>
 #include <string>
+#include <sstream>
 #include <thread>
 #include <vector>
 
@@ -79,6 +86,35 @@ static int indexOf(const std::vector<std::string>& v, const std::string& x)
 }
 
 struct Note { double t, len; int note; float vel; };
+struct Ramp { double t, len; std::string name; float a, b; };
+
+// 台本を読む (BZ_SCRIPT)。notes・dur・ramps を置き換える
+static void readScript(const std::string& path, std::vector<Note>& notes, double& dur, std::vector<Ramp>& ramps)
+{
+    const auto raw = readAll(path);
+    std::istringstream in(std::string(raw.begin(), raw.end()));
+    std::string line;
+    notes.clear();
+    ramps.clear();
+    std::vector<std::pair<double, int>> offs;
+    while (std::getline(in, line)) {
+        if (const auto h = line.find('#'); h != std::string::npos) line.resize(h);
+        std::istringstream ls(line);
+        std::string a, cmd;
+        if (!(ls >> a)) continue;
+        if (a == "dur") { ls >> dur; continue; }
+        const double t = std::stod(a);
+        ls >> cmd;
+        if (cmd == "on") { Note n {t, 0, 60, 0.7f}; ls >> n.note >> n.vel; notes.push_back(n); }
+        else if (cmd == "off") { int nn; ls >> nn; offs.push_back({t, nn}); }
+        else if (cmd == "ramp") { Ramp r; r.t = t; ls >> r.name >> r.a >> r.b >> r.len; ramps.push_back(r); }
+        else throw std::runtime_error("bad script line: " + line);
+    }
+    // off は、それより前の同じノートの on の長さにする
+    for (const auto& [t, nn] : offs)
+        for (auto it = notes.rbegin(); it != notes.rend(); ++it)
+            if (it->note == nn && it->t <= t && it->len == 0) { it->len = std::max(1e-3, t - it->t); break; }
+}
 
 int main(int argc, char** argv)
 {
@@ -274,6 +310,12 @@ int main(int argc, char** argv)
             notes = {{0.1, 2.5, 48, 0.6f}, {3.1, 2.5, 60, 0.6f}, {6.1, 2.5, 72, 0.6f}};
             dur = 9.5;
         }
+        std::vector<Ramp> ramps;
+        if (const char* sc = std::getenv("BZ_SCRIPT")) {
+            readScript(sc, notes, dur, ramps);
+            morph = true;  // 試し弾き用の RMS の表示はしない
+            shape = [&](double) { return double(p.shape); };
+        }
         if (loud) {
             if (morph) { const float mid = 0.5f; shape = [mid](double) { return double(mid); }; }
             morph = false;
@@ -298,6 +340,21 @@ int main(int argc, char** argv)
         for (int i = 0; i < n; i += BLOCK) {
             const int m = std::min(BLOCK, n - i);
             q.shape = float(shape(double(i) / SR));
+            for (const auto& r : ramps) {
+                const double u = std::clamp((double(i) / SR - r.t) / std::max(1e-6, r.len), 0.0, 1.0);
+                if (double(i) / SR < r.t && &r != &*std::find_if(ramps.begin(), ramps.end(), [&](const Ramp& x) { return x.name == r.name; }))
+                    continue;  // 同じ名前の 2 つ目以降は、始まるまで前の値のまま
+                const float v = float(r.a + (r.b - r.a) * u);
+                if (r.name == "shape") q.shape = v;
+                else if (r.name == "strikex") q.strikeX = v;
+                else if (r.name == "strikey") q.strikeY = v;
+                else if (r.name == "bowx") q.bowX = v;
+                else if (r.name == "bowy") q.bowY = v;
+                else if (r.name == "pressure") q.pressure = v;
+                else if (r.name == "speed") q.speed = v;
+                else if (r.name == "hardness") q.hardness = v;
+                else throw std::runtime_error("unknown ramp " + r.name);
+            }
             eng.setParams(q);
             while (k < ev.size() && ev[k].t * SR < i + m) {
                 if (ev[k].on) eng.noteOn(ev[k].note, ev[k].vel); else eng.noteOff(ev[k].note);

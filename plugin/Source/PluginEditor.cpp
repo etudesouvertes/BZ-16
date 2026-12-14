@@ -719,7 +719,8 @@ void BZ16Editor::paintContent(juce::Graphics& g)
 void BZ16Editor::resized()
 {
     // 角のドラッグや DAW が大きさを変えたときも、幅から拡大率を決め直す
-    if (getWidth() > 0 && !settingSize)
+    // (幅が今の拡大率と 1px 程度しか違わないときは変えない。窓の高さだけ変えたときに、丸めで拡大率がずれていかないように)
+    if (getWidth() > 0 && !settingSize && std::abs(getWidth() - juce::roundToInt(kWidth * uiScale)) > 1)
         uiScale = juce::jlimit(kMinScale, kMaxScale, float(getWidth()) / float(kWidth));
     proc.uiScale = uiScale;
     content.setTransform(juce::AffineTransform::scale(uiScale));
