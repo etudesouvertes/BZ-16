@@ -50,8 +50,9 @@ private:
 
     BZ16Processor& proc;
     std::array<Choice, 6> choices;
-    Choice rodShape;  // Surface が Rod のとき Edge の場所に出す
-    Choice barProfile;  // Surface が Bar のとき Edge の場所に出す (Standard / Custom)
+    std::array<Choice, 4> shapes;  // Body ごとの形 (Plate shape・Drum shape・Bar shape・Rod shape)。Body の下に 1 つだけ出す
+    int shownBody = -1;
+    static constexpr int kEdgeW = 140;  // Shape の右の Edge (Plate だけ)
     juce::Label morphCaption;  // Morph つまみの下: 今の Surface での意味
     std::array<Knob, 7> knobs;
     std::array<Knob, 5> modKnobs;  // 変形量の自動化 (エンベロープと LFO)

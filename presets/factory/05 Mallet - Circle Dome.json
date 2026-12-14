@@ -3,7 +3,10 @@
   "version": 1,
   "note": "A round domed plate (Custom). Rich, close partials.",
   "params": {
-    "surface": "Custom",
+    "body": "Plate",
+    "plateshape": "Custom",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Mallet",
     "bowmode": "Low",
     "pressure": 1.0,

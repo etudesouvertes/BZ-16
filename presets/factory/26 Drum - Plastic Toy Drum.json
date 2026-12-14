@@ -3,7 +3,10 @@
   "version": 1,
   "note": "A plastic drumhead tapped with a wooden stick. Short, dry and a little bendy, like a toy drum.",
   "params": {
-    "surface": "Drumhead",
+    "body": "Drum",
+    "plateshape": "Dome",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Mallet",
     "bowmode": "Low",
     "pressure": 1.0,

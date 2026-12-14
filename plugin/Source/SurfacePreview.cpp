@@ -7,17 +7,17 @@
 
 namespace {
 constexpr int kRes = 400;  // 図の解像度 (長い辺の画素数)
-const char* kSurfaceNames[] = {"Dome", "Saddle", "Gutter", "Free", "Custom", "Drumhead", "Bar", "Rod"};
+const char* kSurfaceNames[] = {"Plate Dome", "Plate Saddle", "Plate Gutter", "Plate Free", "Plate Custom", "Drum", "Bar", "Rod"};
 }
 
 bool SurfacePreview::update()
 {
-    const int s = int(proc.apvts.getRawParameterValue("surface")->load());
+    const int s = proc.surfaceIndex();
     const bool custom = s == bz16::kCustomSurface;
     // ドラムヘッドは平らな板 (Shape は張力で、形は変わらない)
     const auto h = custom ? proc.getCustomHeights() : s == bz16::kDrumSurface ? bz16::kHeightPatterns[0].h : bz16::kHeightPatterns[juce::jlimit(0, 3, s) + 1].h;
-    // ドラムヘッドも Shape ページで描いた輪郭で鳴る
-    const auto o = custom || s == bz16::kDrumSurface ? proc.getCustomOutline() : bz16::standardOutline();
+    // Drum shape が Custom なら、Custom ページで描いた輪郭で鳴る
+    const auto o = custom || (s == bz16::kDrumSurface && proc.drumOutlineCustom()) ? proc.getCustomOutline() : bz16::standardOutline();
     const float shape = proc.apvts.getRawParameterValue("shape")->load(), wheel = proc.wheel.load();
     const float k = juce::jlimit(0.f, 1.f, shape + wheel * (1.f - shape));  // 音源と同じ (Shape + ホイール×(1 − Shape))
     const bool cl = proc.apvts.getRawParameterValue("edge")->load() > 0.5f || s == bz16::kDrumSurface;

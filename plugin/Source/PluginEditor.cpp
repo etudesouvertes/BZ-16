@@ -85,8 +85,8 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
             autoGainAttachment[i] = std::make_unique<ButtonAttachment>(p.apvts, agIds[i], autoGain[i]);
         }
     }
-    const char* choiceIds[] = {"surface", "edge", "exciter", "bowmode", "mallet", "material"};
-    const char* choiceNames[] = {"Surface", "Edge", "Exciter", "Bow mode", "Mallet", "Material"};
+    const char* choiceIds[] = {"body", "edge", "exciter", "bowmode", "mallet", "material"};
+    const char* choiceNames[] = {"Body", "Edge", "Exciter", "Bow mode", "Mallet", "Material"};
     for (int i = 0; i < int(choices.size()); ++i) {
         auto& c = choices[size_t(i)];
         auto* param = dynamic_cast<juce::AudioParameterChoice*>(p.apvts.getParameter(choiceIds[i]));
@@ -99,25 +99,20 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         addAndMakeVisible(c.label);
     }
 
+    // Body ごとの形 (同じ場所に 1 つだけ出す)
     {
-        auto* param = dynamic_cast<juce::AudioParameterChoice*>(p.apvts.getParameter("rodshape"));
-        rodShape.box.addItemList(param->choices, 1);
-        rodShape.box.setWantsKeyboardFocus(false);
-        addChildComponent(rodShape.box);
-        rodShape.attachment = std::make_unique<ComboAttachment>(p.apvts, "rodshape", rodShape.box);
-        rodShape.label.setText("Rod shape", juce::dontSendNotification);
-        rodShape.label.setJustificationType(juce::Justification::centredRight);
-        addChildComponent(rodShape.label);
-    }
-    {
-        auto* param = dynamic_cast<juce::AudioParameterChoice*>(p.apvts.getParameter("barprofile"));
-        barProfile.box.addItemList(param->choices, 1);
-        barProfile.box.setWantsKeyboardFocus(false);
-        addChildComponent(barProfile.box);
-        barProfile.attachment = std::make_unique<ComboAttachment>(p.apvts, "barprofile", barProfile.box);
-        barProfile.label.setText("Bar profile", juce::dontSendNotification);
-        barProfile.label.setJustificationType(juce::Justification::centredRight);
-        addChildComponent(barProfile.label);
+        const char* shapeIds[] = {"plateshape", "drumshape", "barprofile", "rodshape"};
+        for (size_t i = 0; i < shapes.size(); ++i) {
+            auto& c = shapes[i];
+            auto* param = dynamic_cast<juce::AudioParameterChoice*>(p.apvts.getParameter(shapeIds[i]));
+            c.box.addItemList(param->choices, 1);
+            c.box.setWantsKeyboardFocus(false);
+            addChildComponent(c.box);
+            c.attachment = std::make_unique<ComboAttachment>(p.apvts, shapeIds[i], c.box);
+            c.label.setText("Shape", juce::dontSendNotification);
+            c.label.setJustificationType(juce::Justification::centredRight);
+            addChildComponent(c.label);
+        }
     }
 
     const char* ids[] = {"shape", "hardness", "pressure", "speed", "decay", "width", "volume"};
@@ -315,24 +310,28 @@ void BZ16Editor::applyLanguage()
     for (auto& b : autoGain)
         b.setTooltip(tr("かけて下がった音量を自動で補います（約 2 秒の平均。うねりの上下は残ります）。Off なら補いません",
                         "Makes up the level lost by the effect (averaged over about 2 s, so the sweep still rises and falls). Off: no make-up"));
-    choices[0].box.setTooltip(tr("鳴らす物。Dome・Saddle・Gutter・Free: Morph で板を曲げる。Custom: Custom ページで描いた形。Drumhead: 縁を固定した平らな膜で、Morph は張力（0 で固定した板、1 で膜）。"
-                                 "Bar: まっすぐな長方形の棒で、Morph は裏の削り（1 でマリンバのような 1:4:10 の倍音）。Rod: 曲がった丸い棒（形は Rod shape）",
-                                 "What is played. Dome, Saddle, Gutter, Free: Morph bends the plate. Custom: the shape drawn on the Custom page. Drumhead: a flat membrane with a clamped edge; Morph is the tension (0: clamped plate, 1: membrane). "
-                                 "Bar: a straight rectangular bar; Morph is the undercut (1: marimba-like 1:4:10 overtones). Rod: a bent round rod (shape set by Rod shape)"));
-    knobs[0].slider.setTooltip(tr("変形の量（0〜1）。Surface によって意味が変わります（下に表示）。Dome・Saddle・Gutter・Free・Custom: 平らな板から選んだ形への曲げ。Drumhead: 膜の張力。Bar: 裏の削り。Rod: 効きません",
-                                  "Amount of morph (0 to 1). Its meaning depends on Surface (shown below the knob). Dome, Saddle, Gutter, Free, Custom: bending from a flat plate to the selected shape. Drumhead: membrane tension. Bar: undercut. Rod: no effect"));
-    rodShape.box.setTooltip(tr("Rod の形（鋼の丸い棒、長さ 60cm）。Straight: まっすぐ。Fork: U 字（音叉）。Triangle: 三角形（トライアングル）。Helix: らせん。Wire: 自由に曲げた針金。Custom: Custom ページで曲げ・ねじれを描いた形。"
+    choices[0].box.setTooltip(tr("鳴らす物。Plate: 金属の板（Shape で曲げる形を選ぶ）。Drum: 縁を固定した膜（Morph は張力）。"
+                                 "Bar: まっすぐな長方形の棒（Morph は裏の削り）。Rod: 曲がった丸い棒（形は Shape）",
+                                 "What is played. Plate: a metal plate (Shape selects the bent shape). Drum: a membrane with a clamped edge (Morph is the tension). "
+                                 "Bar: a straight rectangular bar (Morph is the undercut). Rod: a bent round rod (shape set by Shape)"));
+    knobs[0].slider.setTooltip(tr("変形の量（0〜1）。Body によって意味が変わります（下に表示）。Plate: 平らな板から選んだ形への曲げ。Drum: 膜の張力。Bar: 裏の削り。Rod: 効きません",
+                                  "Amount of morph (0 to 1). Its meaning depends on Body (shown below the knob). Plate: bending from a flat plate to the selected shape. Drum: membrane tension. Bar: undercut. Rod: no effect"));
+    shapes[0].box.setTooltip(tr("板の形。Dome・Saddle・Gutter・Free: Morph で平らな板からこの形へ曲げる。Custom: Custom ページで描いた高さと輪郭",
+                                "Plate shape. Dome, Saddle, Gutter, Free: Morph bends a flat plate into this shape. Custom: the heights and outline drawn on the Custom page"));
+    shapes[1].box.setTooltip(tr("膜の輪郭。Standard: 角の丸い正方形。Custom: Custom ページで描いた輪郭（計算し直す）",
+                                "Drum outline. Standard: a rounded square. Custom: the outline drawn on the Custom page (recomputed)"));
+    shapes[3].box.setTooltip(tr("Rod の形（鋼の丸い棒、長さ 60cm）。Straight: まっすぐ。Fork: U 字（音叉）。Triangle: 三角形（トライアングル）。Helix: らせん。Wire: 自由に曲げた針金。Custom: Custom ページで曲げ・ねじれを描いた形。"
                                "音程はいちばん低いモードを鍵盤に合わせ、形で倍音の並びが変わります",
                                "Rod shape (round steel rod, 60 cm long). Straight. Fork: a U bend (tuning fork). Triangle. Helix: a coil. Wire: a freely bent wire. Custom: the bend and twist drawn on the Custom page. "
                                "The lowest mode is tuned to the key; the shape changes the overtone series"));
-    barProfile.box.setTooltip(tr("Bar の裏の削り。Standard: 標準の削り（Morph 1 で 1:4.23:10.0）。Custom: Custom ページで描いた削り（Morph 0 は削らない棒、1 で描いた形）",
+    shapes[2].box.setTooltip(tr("Bar の裏の削り。Standard: 標準の削り（Morph 1 で 1:4.23:10.0）。Custom: Custom ページで描いた削り（Morph 0 は削らない棒、1 で描いた形）",
                                  "Undercut of the Bar. Standard: the built-in undercut (1:4.23:10.0 at Morph 1). Custom: the undercut drawn on the Custom page (Morph 0: uncut bar, 1: the drawn profile)"));
-    choices[1].box.setTooltip(tr("板の縁。Free: 縁が自由に動く。Clamped: 縁を枠に固定（曲げると音程が大きく上がる。描いた形は計算し直す）",
-                                 "Plate edge. Free: the edge moves freely. Clamped: the edge is fixed to a frame (bending raises the pitch a lot; the custom shape is recomputed)"));
+    choices[1].box.setTooltip(tr("板の縁（Plate だけ）。Free: 縁が自由に動く。Clamped: 縁を枠に固定（曲げると音程が大きく上がる。描いた形は計算し直す）",
+                                 "Plate edge (Plate only). Free: the edge moves freely. Clamped: the edge is fixed to a frame (bending raises the pitch a lot; the custom shape is recomputed)"));
     modTitle.setText(tr("Morph modulation（音ごと）: 打鍵ごとに、エンベロープと LFO で Morph が動きます。Morph つまみとモジュレーションホイールの分に足されます",
                         "Morph modulation (per note): Morph moves on each note by an envelope and an LFO, added to the Morph knob and the mod wheel"),
                      juce::dontSendNotification);
-    strikeTitle.setText(tr("ドラムヘッドと離鍵", "Drumhead and release"), juce::dontSendNotification);
+    strikeTitle.setText(tr("ドラムヘッドと離鍵", "Drum and release"), juce::dontSendNotification);
     strikeKnobs[0].slider.setTooltip(tr("Drumhead のマレット: 叩いた直後に膜の張力が増えて上がる音程（強さ 1 のとき、半音）。揺れが減ると鍵盤の音程に戻ります。弱く叩くほど小さく（強さの 2 乗）",
                                         "Drumhead with a mallet: how far the pitch rises right after a hit, as the membrane tension grows (semitones at velocity 1). It falls back to the key pitch as the vibration dies away; softer hits bend less (velocity squared)"));
     strikeKnobs[1].slider.setTooltip(tr("Drumhead のまわりの空気。1 で本物の太鼓の膜の重さ。膜が空気を押すので、膜全体が同じ向きに動くモードほど音程が下がり、早く消えます。"
@@ -437,7 +436,7 @@ void BZ16Editor::setPage(int p)
         repaint();  // 区画の枠
     }
     {
-        const int surf = int(proc.apvts.getRawParameterValue("surface")->load());
+        const int surf = proc.surfaceIndex();
         const bool rodPage = page == 1 && bz16::isRodSurface(surf);
         shapeView.setVisible(page == 1 && !rodPage);
         rodView.setVisible(rodPage);
@@ -467,21 +466,23 @@ void BZ16Editor::timerCallback()
         if (sustainLabel.getText() != t) sustainLabel.setText(t, juce::dontSendNotification);
     }
     {  // 今の設定で効かない項目は灰色に: ドラムヘッドの Edge (縁は常に固定)、Exciter ごとに使わない項目
-        const int surf = int(proc.apvts.getRawParameterValue("surface")->load());
+        const int surf = proc.surfaceIndex();
         const bool drum = surf == bz16::kDrumSurface;
-        // Rod: Edge の場所に Rod shape を出す。Bar・Rod は縁がない (両端自由)、Rod は形が固定で Shape を使わない
+        // Shape の場所には Body ごとの形を出す。Edge は Plate だけ (Drum は常に固定、Bar・Rod は両端自由)。Rod は形が固定で Morph を使わない
         const bool rod = surf == bz16::kRodSurface, bar = surf == bz16::kBarSurface;
+        const int body = int(proc.apvts.getRawParameterValue("body")->load());
         if (page == 1 && rodView.isVisible() != bz16::isRodSurface(surf)) {
             rodView.setVisible(bz16::isRodSurface(surf));
             shapeView.setVisible(!bz16::isRodSurface(surf));
         }
-        if (rodShape.box.isVisible() != rod || barProfile.box.isVisible() != bar) {
-            rodShape.box.setVisible(rod);
-            rodShape.label.setVisible(rod);
-            barProfile.box.setVisible(bar);
-            barProfile.label.setVisible(bar);
-            choices[1].box.setVisible(!rod && !bar);
-            choices[1].label.setVisible(!rod && !bar);
+        if (shownBody != body) {
+            shownBody = body;
+            for (size_t i = 0; i < shapes.size(); ++i) {
+                shapes[i].box.setVisible(int(i) == body);
+                shapes[i].label.setVisible(int(i) == body);
+            }
+            choices[1].box.setVisible(body == 0);
+            choices[1].label.setVisible(body == 0);
         }
         const int ex = int(proc.apvts.getRawParameterValue("exciter")->load());
         const bool mallet = ex == int(bz16::Exciter::Mallet), bow = ex == int(bz16::Exciter::Bow);
@@ -492,7 +493,6 @@ void BZ16Editor::timerCallback()
             label.setEnabled(on);
             label.setAlpha(on ? 1.f : 0.4f);
         };
-        setActive(choices[1].box, choices[1].label, !drum && !bar);
         setActive(knobs[0].slider, knobs[0].label, !rod);       // Morph (Rod は形が固定)
         {
             const char* cap = rod ? "" : bar ? "Undercut" : drum ? "Tension" : "Bend";
@@ -655,23 +655,30 @@ void BZ16Editor::resized()
         auto strip = r.removeFromTop(kStripH);
         r.removeFromTop(8);
         auto comboColumn = [&](std::initializer_list<int> idx) {
-            auto col = strip.removeFromLeft(196);
+            auto col = strip.removeFromLeft(188);
             const int rowH = kStripH / 3;
             for (int i : idx) {
-                auto row = col.removeFromTop(rowH).withSizeKeepingCentre(196, 26);
-                choices[size_t(i)].label.setBounds(row.removeFromLeft(72));
+                auto row = col.removeFromTop(rowH).withSizeKeepingCentre(188, 26);
+                juce::Label& label = i < 0 ? shapes[0].label : choices[size_t(i)].label;
+                label.setBounds(row.removeFromLeft(66));
                 row.removeFromLeft(6);
-                choices[size_t(i)].box.setBounds(row.withTrimmedRight(8));
-                if (i == 1) {
-                    rodShape.label.setBounds(choices[1].label.getBounds());
-                    rodShape.box.setBounds(choices[1].box.getBounds());
-                    barProfile.label.setBounds(choices[1].label.getBounds());
-                    barProfile.box.setBounds(choices[1].box.getBounds());
+                if (i >= 0) {
+                    choices[size_t(i)].box.setBounds(row.withTrimmedRight(8));
+                    continue;
                 }
+                // Body ごとの形 (-1)。Plate のときは右に Edge
+                for (auto& c : shapes) {
+                    c.label.setBounds(label.getBounds());
+                    c.box.setBounds(row.withTrimmedRight(8));
+                }
+                auto edge = juce::Rectangle<int>(row.getRight(), row.getY(), kEdgeW, row.getHeight());
+                choices[1].label.setBounds(edge.removeFromLeft(36));
+                edge.removeFromLeft(4);
+                choices[1].box.setBounds(edge.withTrimmedRight(8));
             }
         };
         auto knob = [&](int i) {
-            auto c = strip.removeFromLeft(80).reduced(4, 0);
+            auto c = strip.removeFromLeft(72).reduced(2, 0);
             knobs[size_t(i)].label.setBounds(c.removeFromTop(16));
             if (i == 0) morphCaption.setBounds(c.removeFromBottom(13));
             knobs[size_t(i)].slider.setBounds(c);
@@ -681,7 +688,8 @@ void BZ16Editor::resized()
             groupLines[size_t(line)] = strip.getX();
             strip.removeFromLeft(10);
         };
-        comboColumn({0, 1, 5});
+        comboColumn({0, -1, 5});
+        strip.removeFromLeft(kEdgeW);  // Edge (Shape の右)
         knob(0);
         knob(4);
         gap(0);

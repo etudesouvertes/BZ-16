@@ -3,7 +3,10 @@
   "version": 1,
   "note": "A bowed saddle with a gentle shape LFO: timbre and pitch waver together.",
   "params": {
-    "surface": "Saddle",
+    "body": "Plate",
+    "plateshape": "Saddle",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Bow",
     "bowmode": "Low",
     "pressure": 1.0,

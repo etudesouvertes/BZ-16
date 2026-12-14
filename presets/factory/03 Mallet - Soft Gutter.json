@@ -3,7 +3,10 @@
   "version": 1,
   "note": "A half-bent gutter with a soft mallet and a long tail.",
   "params": {
-    "surface": "Gutter",
+    "body": "Plate",
+    "plateshape": "Gutter",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Mallet",
     "bowmode": "Low",
     "pressure": 1.0,

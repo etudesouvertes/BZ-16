@@ -113,7 +113,7 @@ float RodView::param(const char* id) const { return proc.apvts.getRawParameterVa
 
 int RodView::rodAxis() const
 {
-    const int s = int(param("surface"));
+    const int s = proc.surfaceIndex();
     if (s == bz16::kBarSurface) return 0;
     if (s == bz16::kRodSurface) return rodCustom() ? bz16::kRodCustomAxis : 1 + juce::jlimit(0, bz16::kNumRodShapes - 1, int(param("rodshape")));
     return -1;

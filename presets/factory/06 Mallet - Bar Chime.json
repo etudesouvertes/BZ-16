@@ -3,7 +3,10 @@
   "version": 1,
   "note": "A long thin bar (Custom), short and woody.",
   "params": {
-    "surface": "Custom",
+    "body": "Plate",
+    "plateshape": "Custom",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Mallet",
     "bowmode": "Low",
     "pressure": 1.0,

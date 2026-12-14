@@ -3,7 +3,10 @@
   "version": 1,
   "note": "A bowed kettle drum: a steady, hollow drone that follows the key.",
   "params": {
-    "surface": "Drumhead",
+    "body": "Drum",
+    "plateshape": "Dome",
+    "drumshape": "Custom",
+    "barprofile": "Standard",
     "exciter": "Bow",
     "bowmode": "Low",
     "pressure": 1.0,

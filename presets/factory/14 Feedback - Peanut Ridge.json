@@ -3,7 +3,10 @@
   "version": 1,
   "note": "Feedback on a peanut-shaped plate with a ridge (Custom).",
   "params": {
-    "surface": "Custom",
+    "body": "Plate",
+    "plateshape": "Custom",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Feedback",
     "bowmode": "Low",
     "pressure": 1.0,

@@ -3,7 +3,10 @@
   "version": 1,
   "note": "An elliptic saddle (Custom) bowed on its lowest mode.",
   "params": {
-    "surface": "Custom",
+    "body": "Plate",
+    "plateshape": "Custom",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Bow",
     "bowmode": "Low",
     "pressure": 1.0,

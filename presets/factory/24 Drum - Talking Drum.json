@@ -3,7 +3,10 @@
   "version": 1,
   "note": "A round drumhead with a big tension bend: each hit swoops down. Velocity sets the depth.",
   "params": {
-    "surface": "Drumhead",
+    "body": "Drum",
+    "plateshape": "Dome",
+    "drumshape": "Custom",
+    "barprofile": "Standard",
     "exciter": "Mallet",
     "bowmode": "Low",
     "pressure": 1.0,

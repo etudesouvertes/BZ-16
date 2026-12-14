@@ -3,7 +3,10 @@
   "version": 1,
   "note": "The flat plate bowed on its lowest mode.",
   "params": {
-    "surface": "Dome",
+    "body": "Plate",
+    "plateshape": "Dome",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Bow",
     "bowmode": "Low",
     "pressure": 1.0,

@@ -3,7 +3,10 @@
   "version": 1,
   "note": "A fully domed plate struck with a hard mallet. Bell-like.",
   "params": {
-    "surface": "Dome",
+    "body": "Plate",
+    "plateshape": "Dome",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Mallet",
     "bowmode": "Low",
     "pressure": 1.0,

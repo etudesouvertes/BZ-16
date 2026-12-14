@@ -3,7 +3,10 @@
   "version": 1,
   "note": "A steel rod bent into a U, tapped with a rubber mallet. A pure, long tone.",
   "params": {
-    "surface": "Rod",
+    "body": "Rod",
+    "plateshape": "Dome",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Mallet",
     "bowmode": "Low",
     "pressure": 1.0,

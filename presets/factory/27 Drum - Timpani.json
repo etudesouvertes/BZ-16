@@ -3,7 +3,10 @@
   "version": 1,
   "note": "A round kettle drum with a felt mallet. Air and the kettle pull the overtones toward a clearer pitch.",
   "params": {
-    "surface": "Drumhead",
+    "body": "Drum",
+    "plateshape": "Dome",
+    "drumshape": "Custom",
+    "barprofile": "Standard",
     "exciter": "Mallet",
     "bowmode": "Low",
     "pressure": 1.0,

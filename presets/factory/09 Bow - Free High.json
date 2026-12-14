@@ -3,7 +3,10 @@
   "version": 1,
   "note": "The free-form surface bowed on the high mode.",
   "params": {
-    "surface": "Free",
+    "body": "Plate",
+    "plateshape": "Free",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Bow",
     "bowmode": "High",
     "pressure": 1.1,

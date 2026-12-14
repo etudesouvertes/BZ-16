@@ -3,7 +3,10 @@
   "version": 1,
   "note": "Struck fully curved, the saddle relaxes back to flat. A gong-like downward sweep.",
   "params": {
-    "surface": "Saddle",
+    "body": "Plate",
+    "plateshape": "Saddle",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Mallet",
     "bowmode": "Low",
     "pressure": 1.0,

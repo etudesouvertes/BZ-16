@@ -120,7 +120,7 @@ bool PositionView::manual() const { return param("pickup") > 0.5f; }
 bool PositionView::mallet() const { return int(param("exciter")) == int(bz16::Exciter::Mallet); }
 int PositionView::rodAxis() const
 {
-    const int s = int(param("surface"));
+    const int s = proc.surfaceIndex();
     if (s == bz16::kBarSurface) return 0;
     if (s == bz16::kRodSurface) {
         const int r = int(param("rodshape"));
@@ -142,12 +142,12 @@ void PositionView::setRodMode(bool on)
     applyLanguage();
 }
 
-bool PositionView::clamped() const { return param("edge") > 0.5f || int(param("surface")) == bz16::kDrumSurface; }
+bool PositionView::clamped() const { return param("edge") > 0.5f || proc.surfaceIndex() == bz16::kDrumSurface; }
 
 bz16::Vec2 PositionView::paramPos(int pt) const
 {
     // 標準の輪郭のドラムヘッドは弓の点が縁を固定した板と違う (Mid がモード 5)。描いた輪郭では縁を固定した板の点を写す
-    const auto d = bz16::Engine::Spots::defaults(clamped(), standard && int(param("surface")) == bz16::kDrumSurface);
+    const auto d = bz16::Engine::Spots::defaults(clamped(), standard && proc.surfaceIndex() == bz16::kDrumSurface);
     if (pt >= PickL && !manual()) {
         if (mallet()) return pt == PickL ? bz16::Vec2 {d.pickupX, d.pickupY} : bz16::Vec2 {d.pickupRX, d.pickupRY};
         // 標準の輪郭のドラムヘッドの Mid は専用の収音点 (音源と同じ)
@@ -197,12 +197,14 @@ void PositionView::resetPoint(int pt)
 
 void PositionView::refreshOutline()
 {
-    const int surf = int(param("surface"));
-    const auto o = proc.getCustomOutline();
+    // 描いた輪郭を使うのは Plate の Custom と Drum の Custom だけ
+    const int surf = proc.surfaceIndex();
+    const bool usesOutline = surf == bz16::kCustomSurface || (surf == bz16::kDrumSurface && proc.drumOutlineCustom());
+    const auto o = usesOutline ? proc.getCustomOutline() : bz16::standardOutline();
     if (surf == shownSurface && o == shownOutline && !poly.empty()) return;
     shownSurface = surf;
     shownOutline = o;
-    standard = (surf != bz16::kCustomSurface && surf != bz16::kDrumSurface) || bz16::isStandardOutline(o);
+    standard = bz16::isStandardOutline(o);
     if (standard) {
         poly = stdPoly;
         cands = stdCands;

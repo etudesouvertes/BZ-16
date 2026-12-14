@@ -3,7 +3,10 @@
   "version": 1,
   "note": "A saddle struck with a soft felt mallet. Play softly for a dark bloom, hard for a bright one.",
   "params": {
-    "surface": "Saddle",
+    "body": "Plate",
+    "plateshape": "Saddle",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Mallet",
     "bowmode": "Low",
     "pressure": 1.0,

@@ -3,7 +3,10 @@
   "version": 1,
   "note": "Feedback on a saddle, high mode. Glassy.",
   "params": {
-    "surface": "Saddle",
+    "body": "Plate",
+    "plateshape": "Saddle",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Feedback",
     "bowmode": "High",
     "pressure": 1.2,

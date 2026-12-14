@@ -3,7 +3,10 @@
   "version": 1,
   "note": "Strike a flat plate; it slowly bends into a dome by itself (shape envelope).",
   "params": {
-    "surface": "Dome",
+    "body": "Plate",
+    "plateshape": "Dome",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Mallet",
     "bowmode": "Low",
     "pressure": 1.0,

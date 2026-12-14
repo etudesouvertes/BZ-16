@@ -3,7 +3,10 @@
   "version": 1,
   "note": "An aluminium bar with an undercut and a rubber mallet. Long, clear ring.",
   "params": {
-    "surface": "Bar",
+    "body": "Bar",
+    "plateshape": "Dome",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Mallet",
     "bowmode": "Low",
     "pressure": 1.0,

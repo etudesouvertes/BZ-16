@@ -3,7 +3,10 @@
   "version": 1,
   "note": "A half-domed plate struck with a wooden mallet. Dry, clear attack.",
   "params": {
-    "surface": "Dome",
+    "body": "Plate",
+    "plateshape": "Dome",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Mallet",
     "bowmode": "Low",
     "pressure": 1.0,

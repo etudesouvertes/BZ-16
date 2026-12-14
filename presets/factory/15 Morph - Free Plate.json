@@ -3,7 +3,10 @@
   "version": 1,
   "note": "Starts flat. Strike a chord and sweep Shape to hear the partials move.",
   "params": {
-    "surface": "Free",
+    "body": "Plate",
+    "plateshape": "Free",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Mallet",
     "bowmode": "Low",
     "pressure": 1.0,

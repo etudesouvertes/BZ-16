@@ -3,7 +3,10 @@
   "version": 1,
   "note": "The plain aluminium plate. Turn Shape to bend it into a dome.",
   "params": {
-    "surface": "Dome",
+    "body": "Plate",
+    "plateshape": "Dome",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Mallet",
     "bowmode": "Low",
     "pressure": 1.0,

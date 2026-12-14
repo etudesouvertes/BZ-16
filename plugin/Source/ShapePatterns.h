@@ -2,6 +2,7 @@
 #pragma once
 #include <array>
 #include <juce_graphics/juce_graphics.h>
+#include "BodyParams.h"  // kHeightPatterns
 
 namespace bz16 {
 
@@ -18,14 +19,5 @@ inline juce::Colour heightColour(float v)
     return v < 0 ? mid.interpolatedWith(lo, juce::jlimit(0.f, 1.f, -v)) : mid.interpolatedWith(hi, juce::jlimit(0.f, 1.f, v));
 }
 
-// 既存の4形状の高さ (curved.PATTERNS と同じ制御点、Hc[i][j] で i が x 方向)。Dome〜Free は Surface の番号 0〜3 の順に 1〜4
-struct HeightPattern { const char* name; std::array<double, 16> h; };
-inline const HeightPattern kHeightPatterns[] = {
-    {"Flat", {}},
-    {"Dome", {0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0}},
-    {"Saddle", {1, 1. / 3, -1. / 3, -1, 1. / 3, 1. / 9, -1. / 9, -1. / 3, -1. / 3, -1. / 9, 1. / 9, 1. / 3, -1, -1. / 3, 1. / 3, 1}},
-    {"Gutter", {1, 1, 1, 1, -1. / 3, -1. / 3, -1. / 3, -1. / 3, -1. / 3, -1. / 3, -1. / 3, -1. / 3, 1, 1, 1, 1}},
-    {"Free", {0, 1, -1, 0, 1, -1, 1, -1, -1, 1, -0.5, 1, 0, -1, 1, 0.5}},
-};
 
 }  // namespace bz16

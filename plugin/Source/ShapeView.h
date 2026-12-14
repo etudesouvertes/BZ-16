@@ -68,8 +68,11 @@ private:
     void syncPresetBoxes();                      // 今の形がどれかの初期値と同じなら、その名前を出す
     juce::Label hint;
     juce::Label desc;  // 右の説明 (描いた形とは何か)
-    juce::Label surfaceNote;  // Surface が Custom 以外のとき、ここで描く形は Custom で鳴ることを知らせる
+    juce::Label surfaceNote;  // 形が Custom 以外のとき、ここで描く形は Custom で鳴ることを知らせる
     void updateSurfaceNote();
+    bool drumBody() const;  // Body が Drum (輪郭だけを描く。高さは使わない)
+    int shownDrum = -1;
+    void updateBody();
     Shape3DView view3d;  // 左の立体の図 (見るだけ)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ShapeView)

@@ -3,7 +3,10 @@
   "version": 1,
   "note": "E-bow style feedback on a gutter, lowest mode.",
   "params": {
-    "surface": "Gutter",
+    "body": "Plate",
+    "plateshape": "Gutter",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Feedback",
     "bowmode": "Low",
     "pressure": 1.0,

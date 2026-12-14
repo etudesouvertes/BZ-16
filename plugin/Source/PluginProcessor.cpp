@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "BodyParams.h"
 #include "Lang.h"
 #include "CustomShape.h"
 #include "BarBuilder.h"
@@ -211,11 +212,28 @@ void BZ16Processor::setCustomShape(const Heights& h, const Outline& o)
         apvts.state.setProperty("outline", to.joinIntoString(" "), nullptr);
     }
     // 保存した (丸めた) 値で計算する。画面の値と一致させるため
-    outlineCustom.store(!bz16::isStandardOutline(getCustomOutline()));
+    updateCustomFlags();
     builder->setClamped(apvts.getRawParameterValue("edge")->load() > 0.5f);
-    builder->setDrum(int(apvts.getRawParameterValue("surface")->load()) == bz16::kDrumSurface);
+    builder->setDrum(drumOutlineCustom());
     builder->setNeedBowMap(int(apvts.getRawParameterValue("exciter")->load()) != int(bz16::Exciter::Mallet));
     builder->request(getCustomHeights(), getCustomOutline());
+}
+
+void BZ16Processor::updateCustomFlags()
+{
+    const bool oc = !bz16::isStandardOutline(getCustomOutline());
+    outlineCustom.store(oc);
+    plateBuiltin.store(oc ? -1 : bz16::body::builtinOfHeights(getCustomHeights()));
+}
+
+int BZ16Processor::surfaceIndex() const
+{
+    return bz16::body::surfaceOf(int(apvts.getRawParameterValue("body")->load()), int(apvts.getRawParameterValue("plateshape")->load()));
+}
+
+bool BZ16Processor::drumOutlineCustom() const
+{
+    return int(apvts.getRawParameterValue("body")->load()) == bz16::body::Drum && apvts.getRawParameterValue("drumshape")->load() > 0.5f;
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout()
@@ -232,15 +250,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
     auto db = AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
                                                  return (v > 0.f ? "+" : "") + String(v, 1) + " dB"; })
                                              .withValueFromStringFunction(parse);
-    l.add(std::make_unique<AudioParameterChoice>(ParameterID {"surface", 1}, "Surface",
-                                                 StringArray {"Dome", "Saddle", "Gutter", "Free", "Custom", "Drumhead", "Bar", "Rod"}, 0));
+    // 何を鳴らすか (Body) と、その形 (Body ごとに 1 つ。Plate shape・Drum shape・Bar shape・Rod shape)。
+    // 以前の Surface (1 つの選択肢) は 2026-12-14 にこの形に分けた。音源へは Surface の番号にして渡す (BodyParams.h)
+    l.add(std::make_unique<AudioParameterChoice>(ParameterID {"body", 1}, "Body", StringArray {"Plate", "Drum", "Bar", "Rod"}, 0));
+    l.add(std::make_unique<AudioParameterChoice>(ParameterID {"plateshape", 1}, "Plate shape",
+                                                 StringArray {"Dome", "Saddle", "Gutter", "Free", "Custom"}, 0));
+    // Drum の輪郭。Standard: 角の丸い正方形、Custom: Custom ページで描いた輪郭
+    l.add(std::make_unique<AudioParameterChoice>(ParameterID {"drumshape", 1}, "Drum shape", StringArray {"Standard", "Custom"}, 0));
     // 板の縁 (発音時に決まる)。Free: 全周自由端 (以前の板)、Clamped: 全周固定
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"edge", 1}, "Edge", StringArray {"Free", "Clamped"}, 0));
-    // Surface が Rod のときの棒の形 (発音時に決まる。形は固定)
+    // Body が Rod のときの棒の形 (発音時に決まる。形は固定)
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"rodshape", 1}, "Rod shape",
                                                  StringArray {"Straight", "Fork", "Triangle", "Helix", "Wire", "Custom"}, 0));
-    // Surface が Bar のときの裏の削り。Standard: 既存の Bar、Custom: Custom ページで描いた削り (Morph 0 は削らない棒、1 で描いた形)
-    l.add(std::make_unique<AudioParameterChoice>(ParameterID {"barprofile", 1}, "Bar profile", StringArray {"Standard", "Custom"}, 0));
+    // Body が Bar のときの裏の削り (ID は以前の名前のまま)。Standard: 既存の Bar、Custom: Custom ページで描いた削り (Morph 0 は削らない棒、1 で描いた形)
+    l.add(std::make_unique<AudioParameterChoice>(ParameterID {"barprofile", 1}, "Bar shape", StringArray {"Standard", "Custom"}, 0));
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"exciter", 1}, "Exciter",
                                                  StringArray {"Mallet", "Bow", "Feedback"}, 0));
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"bowmode", 1}, "Bow mode",
@@ -434,7 +457,9 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     if (int(right.size()) < n) right.resize(size_t(n));
 
     bz16::Engine::Params p;
-    p.surface = int(apvts.getRawParameterValue("surface")->load());
+    p.surface = surfaceIndex();
+    // 描いた高さが既存の形と同じ (輪郭も標準) なら、既存の形の表で鳴らす (Plate shape の Dome と Custom の Dome を同じ音にする)
+    if (p.surface == bz16::kCustomSurface) if (const int b = plateBuiltin.load(); b >= 0) p.surface = b;
     p.shape = apvts.getRawParameterValue("shape")->load();
     p.hardness = apvts.getRawParameterValue("hardness")->load();
     p.decay = apvts.getRawParameterValue("decay")->load();
@@ -449,7 +474,7 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     p.barCustom = apvts.getRawParameterValue("barprofile")->load() > 0.5f;
     if (barBuilder) barBuilder->setWanted(p.barCustom);
     if (rodBuilder) rodBuilder->setWanted(p.rodShape == bz16::kNumRodShapes);
-    p.drumCustom = outlineCustom.load();
+    p.drumCustom = drumOutlineCustom() && outlineCustom.load();
     p.wheel = wheel.load();
     p.envAmount = apvts.getRawParameterValue("envamount")->load();
     p.envAttack = apvts.getRawParameterValue("envattack")->load();
@@ -474,7 +499,7 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     engine.setParams(p);
     builder->setNeedBowMap(p.exciter != int(bz16::Exciter::Mallet));
     builder->setClamped(p.edge == int(bz16::Edge::Clamped));  // 変わったら描いた形を計算し直す
-    builder->setDrum(p.surface == bz16::kDrumSurface);          // Custom と Drumhead を切り替えても計算し直す
+    builder->setDrum(drumOutlineCustom());                      // Plate の Custom と Drum の Custom を切り替えても計算し直す
     engine.setChannelPressure(channelPressure.load());
     const float w = apvts.getRawParameterValue("width")->load();
     volume.setTargetValue(juce::Decibels::decibelsToGain(apvts.getRawParameterValue("volume")->load()));
@@ -552,16 +577,48 @@ void BZ16Processor::setStateInformation(const void* data, int sizeInBytes)
             miniScopeShown = xml->getBoolAttribute("miniScope", true);
             xml->removeAttribute("miniKeyboard");  // 画面の状態なので apvts.state には残さない
             xml->removeAttribute("miniScope");
-            apvts.replaceState(juce::ValueTree::fromXml(*xml));
+            auto st = juce::ValueTree::fromXml(*xml);
+            convertOldSurface(st);
+            apvts.replaceState(st);
             // 描いた形は保存していないので計算し直す (約10秒。その間 Custom は前の形)
-            outlineCustom.store(!bz16::isStandardOutline(getCustomOutline()));
+            updateCustomFlags();
             builder->setClamped(apvts.getRawParameterValue("edge")->load() > 0.5f);
-            builder->setDrum(int(apvts.getRawParameterValue("surface")->load()) == bz16::kDrumSurface);
+            builder->setDrum(drumOutlineCustom());
             builder->setNeedBowMap(int(apvts.getRawParameterValue("exciter")->load()) != int(bz16::Exciter::Mallet));
             builder->request(getCustomHeights(), getCustomOutline());
             requestBar();
             requestRod();
         }
+}
+
+// 以前の Surface (1 つの選択肢) で保存した状態を Body・Plate shape・Drum shape に読み替える。
+// Drumhead は、描いた輪郭が標準でなければ Drum shape を Custom にする (以前の Drumhead は描いた輪郭で鳴っていた)
+void BZ16Processor::convertOldSurface(juce::ValueTree& st)
+{
+    const auto old = st.getChildWithProperty("id", "surface");
+    if (!old.isValid()) return;
+    const int surface = int(old.getProperty("value"));
+    st.removeChild(old, nullptr);
+    if (st.getChildWithProperty("id", "body").isValid()) return;
+    const auto sp = bz16::body::fromSurface(surface);
+    bool drumCustom = false;
+    if (sp.body == bz16::body::Drum) {
+        const auto tok = juce::StringArray::fromTokens(st.getProperty("outline").toString(), " ", "");
+        if (tok.size() == 16) {
+            Outline o {};
+            for (int i = 0; i < 16; ++i) o[size_t(i)] = tok[i].getDoubleValue();
+            drumCustom = !bz16::isStandardOutline(o);
+        }
+    }
+    auto add = [&](const char* id, int v) {
+        juce::ValueTree c("PARAM");
+        c.setProperty("id", id, nullptr);
+        c.setProperty("value", double(v), nullptr);
+        st.appendChild(c, nullptr);
+    };
+    add("body", sp.body);
+    add("plateshape", sp.plateShape);
+    add("drumshape", drumCustom ? 1 : 0);
 }
 
 juce::File BZ16Processor::presetFolder()
@@ -614,7 +671,7 @@ juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce:
         if (!rp || rp->getParameterID() == "fxenable") continue;
         if (!params.hasProperty(rp->getParameterID())) {
             // ないものは今の値のまま。ただし後から足したマレットの種類・縁・位置は、ない古いファイルでは既定 (以前の音) にする
-            static const juce::StringArray resetIfMissing {"mallet", "edge", "rodshape", "barprofile", "strikex", "strikey", "bowx", "bowy", "pickup",
+            static const juce::StringArray resetIfMissing {"mallet", "edge", "rodshape", "barprofile", "drumshape", "strikex", "strikey", "bowx", "bowy", "pickup",
                                                            "pickuplx", "pickuply", "pickuprx", "pickupry", "tensionbend", "releasemute", "air", "kettle", "shell", "shelltune", "snare"};
             // エフェクトがない古いファイルは、エフェクトを全部既定 (Off) にする
             const bool fx = rp->getParameterID().startsWith("chorus") || rp->getParameterID().startsWith("flanger")
@@ -665,6 +722,25 @@ juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce:
             }
         setRodCtrl(c);
     }
+    // 以前の形式 (Surface の 1 つの選択肢) のファイル
+    if (!params.hasProperty("body") && params.hasProperty("surface")) {
+        const int surface = bz16::body::surfaceFromName(params["surface"].toString().toStdString());
+        if (surface >= 0) {
+            const auto sp = bz16::body::fromSurface(surface);
+            auto set = [&](const char* id, int v) {
+                if (auto* rp = apvts.getParameter(id)) {
+                    rp->beginChangeGesture();
+                    rp->setValueNotifyingHost(rp->convertTo0to1(float(v)));
+                    rp->endChangeGesture();
+                }
+            };
+            set("body", sp.body);
+            set("plateshape", sp.plateShape);
+            set("drumshape", sp.body == bz16::body::Drum && !bz16::isStandardOutline(getCustomOutline()) ? 1 : 0);
+        }
+    }
+    updateCustomFlags();
+    builder->setDrum(drumOutlineCustom());
     return {};
 }
 

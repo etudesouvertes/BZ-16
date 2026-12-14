@@ -3,7 +3,10 @@
   "version": 1,
   "note": "A freely bent wire held in feedback on its middle mode.",
   "params": {
-    "surface": "Rod",
+    "body": "Rod",
+    "plateshape": "Dome",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Feedback",
     "bowmode": "Mid",
     "pressure": 1.0,

@@ -3,7 +3,10 @@
   "version": 1,
   "note": "A wooden bar with a deep undercut (1:4:10 overtones), struck with a felt mallet.",
   "params": {
-    "surface": "Bar",
+    "body": "Bar",
+    "plateshape": "Dome",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Mallet",
     "bowmode": "Low",
     "pressure": 1.0,

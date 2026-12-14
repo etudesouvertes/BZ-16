@@ -1,5 +1,6 @@
 #include "ShapeView.h"
 #include "ShapePatterns.h"
+#include "BodyParams.h"
 #include "Lang.h"
 #include "../../cpp/src/OutlineMesh.h"
 
@@ -131,12 +132,15 @@ ShapeView::~ShapeView() { stopTimer(); }
 void ShapeView::applyLanguage()
 {
     for (auto* b : {&heightPreset, &outlinePreset}) b->setTextWhenNothingSelected(Lang::tr("形の初期値...", "Preset..."));
-    desc.setText(Lang::tr("Surface の Custom で鳴る、描いた板の形です。Height で 4×4 の点の高さを、Outline で輪郭（8 点）を描きます。"
-                          "Morph は平らな板から描いた形への曲げの量です。描き終えると形を計算し（数秒）、終わるまでは前の形で鳴ります。"
-                          "Surface が Drumhead のときは、描いた輪郭の膜で鳴ります。",
-                          "The plate shape played by the Custom surface. Height draws the heights of the 4x4 points; Outline draws the outline (8 points). "
-                          "Morph bends a flat plate into the drawn shape. When you finish drawing, the shape is calculated (a few seconds); until then the previous shape plays. "
-                          "With Surface Drumhead, it plays a membrane with the drawn outline."),
+    desc.setText(drumBody()
+                     ? Lang::tr("Drum shape の Custom で鳴る、描いた膜の輪郭です。Outline で輪郭（8 点）を描きます。"
+                                "Morph は膜の張力です。描き終えると膜を計算し（十数秒）、終わるまでは前の輪郭で鳴ります。",
+                                "The membrane outline played by Drum shape Custom. Outline draws the outline (8 points). "
+                                "Morph is the membrane tension. When you finish drawing, the membrane is calculated (about 15 s); until then the previous outline plays.")
+                     : Lang::tr("Plate shape の Custom で鳴る、描いた板の形です。Height で 4×4 の点の高さを、Outline で輪郭（8 点）を描きます。"
+                                "Morph は平らな板から描いた形への曲げの量です。描き終えると形を計算し（数秒）、終わるまでは前の形で鳴ります。",
+                                "The plate shape played by Plate shape Custom. Height draws the heights of the 4x4 points; Outline draws the outline (8 points). "
+                                "Morph bends a flat plate into the drawn shape. When you finish drawing, the shape is calculated (a few seconds); until then the previous shape plays."),
                  juce::dontSendNotification);
     setMode(mode);
 }
@@ -291,7 +295,7 @@ void ShapeView::paint(juce::Graphics& g)
     g.fillRoundedRectangle(editBox.toFloat(), 6.f);
     g.setColour(juce::Colours::white.withAlpha(0.9f));
     g.setFont(juce::FontOptions(17.f, juce::Font::bold));
-    g.drawText(Lang::tr("Custom  -  描いた形", "Custom  -  drawn shape"), titleArea, juce::Justification::centredLeft);
+    g.drawText(drumBody() ? Lang::tr("Drum  -  描いた輪郭", "Drum  -  drawn outline") : Lang::tr("Plate  -  描いた形", "Plate  -  drawn shape"), titleArea, juce::Justification::centredLeft);
 
     const auto tl = toScreen(bx0, by1), br = toScreen(bx1, by0);
     const juce::Rectangle<float> plate(tl, br);
@@ -467,7 +471,7 @@ void ShapeView::mouseUp(const juce::MouseEvent&)
     if (drag < 0) return;
     drag = -1;
     if (h != proc.getCustomHeights() || o != proc.getCustomOutline()) {
-        selectCustomSurface(h == proc.getCustomHeights());  // 輪郭だけを動かしたなら Drumhead のまま
+        selectCustomSurface(h == proc.getCustomHeights());
         setShape(h, o, false);
     } else {
         rebuildGeometry(false);
@@ -520,29 +524,44 @@ void ShapeView::setShape(const Heights& nh, const Outline& no, bool commitNow)
     repaint();
 }
 
+bool ShapeView::drumBody() const { return int(proc.apvts.getRawParameterValue("body")->load()) == bz16::body::Drum; }
+
+// Body が Drum なら輪郭だけを描く (Height のタブを隠す)
+void ShapeView::updateBody()
+{
+    const int d = drumBody() ? 1 : 0;
+    if (d == shownDrum) return;
+    shownDrum = d;
+    heightTab.setVisible(!d);
+    if (d) setMode(Mode::Outline);
+    applyLanguage();
+    repaint();
+}
+
 void ShapeView::updateSurfaceNote()
 {
-    auto* p = proc.apvts.getParameter("surface");
+    const bool drum = drumBody();
+    auto* p = proc.apvts.getParameter(drum ? "drumshape" : "plateshape");
     const auto name = p != nullptr ? p->getCurrentValueAsText() : juce::String();
     const bool show = p != nullptr && name != "Custom";
     if (show) {
-        const auto t = name == "Drumhead"
-                           ? Lang::tr("Surface は今 Drumhead です。ここで描く輪郭の膜で鳴ります（高さは使いません。高さの点を動かすと Custom に切り替わります）。",
-                                      "Surface is now Drumhead. It plays a membrane with the outline drawn here (heights are not used; moving a height point switches to Custom).")
-                           : Lang::tr("Surface は今 %s です。ここで描く形は Custom で鳴ります（点を動かすと Custom に切り替わります）。",
-                                      "Surface is now %s. The shape drawn here plays with Custom (moving a point switches to Custom).")
-                                 .replace("%s", name);
+        const auto t = drum ? Lang::tr("Drum shape は今 %s です。ここで描く輪郭は Custom で鳴ります（点を動かすと Custom に切り替わります）。",
+                                       "Drum shape is now %s. The outline drawn here plays with Custom (moving a point switches to Custom).")
+                                  .replace("%s", name)
+                            : Lang::tr("Plate shape は今 %s です。ここで描く形は Custom で鳴ります（点を動かすと Custom に切り替わります）。",
+                                       "Plate shape is now %s. The shape drawn here plays with Custom (moving a point switches to Custom).")
+                                  .replace("%s", name);
         if (surfaceNote.getText() != t) surfaceNote.setText(t, juce::dontSendNotification);
     }
     if (surfaceNote.isVisible() != show) surfaceNote.setVisible(show);
 }
 
-void ShapeView::selectCustomSurface(bool outlineOnly)
+// 描いたら、今の Body の形を Custom にする (Plate: Plate shape、Drum: Drum shape)
+void ShapeView::selectCustomSurface(bool)
 {
-    if (auto* p = proc.apvts.getParameter("surface")) {
-        // ドラムヘッドは描いた輪郭で鳴るので、輪郭だけを変えたときは Drumhead のまま
-        if (outlineOnly && int(p->convertFrom0to1(p->getValue())) == bz16::kDrumSurface) return;
-        const float v = p->convertTo0to1(float(bz16::kCustomSurface));
+    const bool drum = drumBody();
+    if (auto* p = proc.apvts.getParameter(drum ? "drumshape" : "plateshape")) {
+        const float v = p->convertTo0to1(float(drum ? 1 : bz16::body::kPlateCustom));
         if (std::abs(p->getValue() - v) > 1e-6f) {
             p->beginChangeGesture();
             p->setValueNotifyingHost(v);
@@ -569,6 +588,7 @@ void ShapeView::timerCallback()
             repaint();
         }
     }
+    updateBody();
     updateSurfaceNote();
     const auto s = proc.customStatus();
     const bool changed = s.busy != status.busy || s.ready != status.ready || s.preview != status.preview || std::abs(s.progress - status.progress) > 0.005f

@@ -3,7 +3,10 @@
   "version": 1,
   "note": "A fully domed steel plate struck with a metal beater. Bright, ringing.",
   "params": {
-    "surface": "Dome",
+    "body": "Plate",
+    "plateshape": "Dome",
+    "drumshape": "Standard",
+    "barprofile": "Standard",
     "exciter": "Mallet",
     "bowmode": "Low",
     "pressure": 1.0,

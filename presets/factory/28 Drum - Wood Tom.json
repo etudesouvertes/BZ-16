@@ -3,7 +3,10 @@
   "version": 1,
   "note": "A round tom with a ringing wooden shell. Release the key to damp it.",
   "params": {
-    "surface": "Drumhead",
+    "body": "Drum",
+    "plateshape": "Dome",
+    "drumshape": "Custom",
+    "barprofile": "Standard",
     "exciter": "Mallet",
     "bowmode": "Low",
     "pressure": 1.0,

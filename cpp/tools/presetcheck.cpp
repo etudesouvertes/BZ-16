@@ -10,6 +10,7 @@
 // エフェクトはかけず、Morph は Shape を 0.5 に止める
 #include "../../plugin/Source/CustomShape.h"
 #include "../../plugin/Source/Effects.h"
+#include "../../plugin/Source/BodyParams.h"
 
 #include <chrono>
 #include <cmath>
@@ -132,7 +133,17 @@ int main(int argc, char** argv)
         const bool loud = std::getenv("BZ_LOUD") != nullptr;
 
         Engine::Params p;
-        p.surface = indexOf(surfaces, str(s, "surface"));
+        // Body と形 (以前の形式のファイルは "surface")。Drum shape が Custom なら描いた輪郭の膜
+        bool drumShapeCustom = false;
+        if (has(s, "body")) {
+            const int b = indexOf(std::vector<std::string> {"Plate", "Drum", "Bar", "Rod"}, str(s, "body"));
+            const int ps = has(s, "plateshape") ? indexOf(std::vector<std::string> {"Dome", "Saddle", "Gutter", "Free", "Custom"}, str(s, "plateshape")) : 0;
+            p.surface = body::surfaceOf(b, ps);
+            drumShapeCustom = has(s, "drumshape") && str(s, "drumshape") == "Custom";
+        } else {
+            p.surface = indexOf(surfaces, str(s, "surface"));
+            drumShapeCustom = p.surface == kDrumSurface;  // 以前の Drumhead は描いた輪郭で鳴っていた
+        }
         p.exciter = indexOf(exciters, str(s, "exciter"));
         p.bowMode = indexOf(modes, str(s, "bowmode"));
         p.pressure = float(num(s, "pressure"));
@@ -148,7 +159,7 @@ int main(int argc, char** argv)
         if (has(s, "edge")) p.edge = str(s, "edge") == "Clamped" ? 1 : 0;
         p.rodShape = has(s, "rodshape") ? indexOf(std::vector<std::string> {"Straight", "Fork", "Triangle", "Helix", "Wire"}, str(s, "rodshape")) : 0;
         builder.setClamped(p.edge == 1);
-        builder.setDrum(p.surface == kDrumSurface);
+        builder.setDrum(p.surface == kDrumSurface && drumShapeCustom);
         if (has(s, "mallet")) {
             const auto m = str(s, "mallet");
             for (int i = 0; i < kNumMallets; ++i) if (m == kMallets[i].name) p.mallet = i;
@@ -216,8 +227,11 @@ int main(int argc, char** argv)
         std::string warn;
         double secs = 0;
         // ドラムヘッドで輪郭を変えているものは、その輪郭で計算した枠で鳴らす (プラグインと同じ)
-        const bool drumCustom = p.surface == kDrumSurface && has(s, "outline") && !isStandardOutline(arr(s, "outline"));
+        const bool drumCustom = p.surface == kDrumSurface && drumShapeCustom && has(s, "outline") && !isStandardOutline(arr(s, "outline"));
         p.drumCustom = drumCustom;
+        // 描いた高さが既存の形と同じ (輪郭も標準) なら、既存の形で鳴らす (プラグインと同じ)
+        if (p.surface == kCustomSurface && has(s, "custom") && (!has(s, "outline") || isStandardOutline(arr(s, "outline"))))
+            if (const int b = body::builtinOfHeights(arr(s, "custom")); b >= 0) p.surface = b;
         if (p.surface == kCustomSurface || drumCustom) {
             CustomBuilder::Heights h = arr(s, "custom");
             CustomBuilder::Outline o = arr(s, "outline");

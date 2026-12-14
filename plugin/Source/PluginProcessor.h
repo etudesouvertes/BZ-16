@@ -81,7 +81,11 @@ public:
     std::atomic<bool> miniScopeShown {true};
     int editorPage = 3;  // 画面で開いていたページ (1 = Shape, 2 = Modulation, 3 = Position, 4 = Scope)。開き直したときに同じページから始める
 
-    const bz16::ShapeTable& rodTable() const { return tableR; }  // 棒の表 (画面で倍音の比を出す。読むだけ)
+    const bz16::ShapeTable& rodTable() const { return tableR; }
+
+    // 選んだ Body と形を、音源の Surface の番号 (Dome 0〜Free 3、Custom 4、Drumhead 5、Bar 6、Rod 7) で (BodyParams.h)
+    int surfaceIndex() const;
+    bool drumOutlineCustom() const;  // Body が Drum で Drum shape が Custom (描いた輪郭で鳴らす)  // 棒の表 (画面で倍音の比を出す。読むだけ)
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -95,6 +99,9 @@ private:
     void requestBar();
     std::unique_ptr<bz16::RodBuilder> rodBuilder;
     void requestRod();
+    std::atomic<int> plateBuiltin {-1};  // 描いた高さが既存の形 (Dome 0〜Free 3) と同じ (輪郭も標準) なら、その番号
+    void updateCustomFlags();
+    static void convertOldSurface(juce::ValueTree& st);
     std::atomic<bool> outlineCustom {false};  // 描いた輪郭が今のもの (角の丸い正方形) と違う (Drumhead の枠を使うか)
     std::vector<float> mono, right;
     juce::Array<FactoryPreset> factory;

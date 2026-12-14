@@ -50,6 +50,14 @@ OUTLINES = {
 }
 
 
+# surface は以前の Surface の名前 (Dome〜Free・Custom・Drumhead・Bar・Rod)。書き出しでは Body と形に分ける (plugin/Source/BodyParams.h)
+PLATE_SHAPES = ("Dome", "Saddle", "Gutter", "Free", "Custom")
+
+
+def body_of(surface):
+    return "Plate" if surface in PLATE_SHAPES else {"Drumhead": "Drum", "Bar": "Bar", "Rod": "Rod"}[surface]
+
+
 def preset(name, note, surface="Dome", exciter="Mallet", bowmode="Low", shape=0.0, mallet="Classic", hardness=0.5,
            decay=1.0, pressure=1.0, speed=1.0, volume=-6.0, custom=FLAT, outline="Rounded square",
            material="Aluminium", width=0.7, edge="Free", envamount=0.0, envattack=0.0, envdecay=1.0, lforate=1.0, lfodepth=0.0,
@@ -59,7 +67,9 @@ def preset(name, note, surface="Dome", exciter="Mallet", bowmode="Low", shape=0.
         "version": 1,
         "note": note,
         "params": {
-            "surface": surface, "exciter": exciter, "bowmode": bowmode,
+            "body": body_of(surface), "plateshape": surface if surface in PLATE_SHAPES else "Dome",
+            "drumshape": "Custom" if surface == "Drumhead" and outline != "Rounded square" else "Standard",
+            "barprofile": "Standard", "exciter": exciter, "bowmode": bowmode,
             "pressure": pressure, "speed": speed, "shape": shape,
             "mallet": mallet, "hardness": hardness, "decay": decay, "volume": volume,
             "material": material, "width": width, "edge": edge, "rodshape": rodshape,
