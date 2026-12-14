@@ -16,7 +16,7 @@ bool SurfacePreview::update()
     const bool custom = s == bz16::kCustomSurface;
     // ドラムヘッドは平らな板 (Shape は張力で、形は変わらない)
     const auto h = custom ? proc.getCustomHeights() : s == bz16::kDrumSurface ? bz16::kHeightPatterns[0].h : bz16::kHeightPatterns[juce::jlimit(0, 3, s) + 1].h;
-    // Drum shape が Custom なら、Custom ページで描いた輪郭で鳴る
+    // Drum shape が Custom なら、Shape ページで描いた輪郭で鳴る
     const auto o = custom || (s == bz16::kDrumSurface && proc.drumOutlineCustom()) ? proc.getCustomOutline() : bz16::standardOutline();
     const float shape = proc.apvts.getRawParameterValue("shape")->load(), wheel = proc.wheel.load();
     const float k = juce::jlimit(0.f, 1.f, shape + wheel * (1.f - shape));  // 音源と同じ (Shape + ホイール×(1 − Shape))

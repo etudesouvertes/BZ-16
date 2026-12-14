@@ -79,7 +79,7 @@ public:
     bool defaultMiniKeyboardShown() const { return wrapperType != wrapperType_VST3; }  // DAW では最初は隠す (AD-6 と同じ)
     // 画面下の小さいスコープ (Mini Scope) を出すか。プロジェクトに保存する。最初は出す (AD-6 と同じ)
     std::atomic<bool> miniScopeShown {true};
-    int editorPage = 3;  // 画面で開いていたページ (1 = Shape, 2 = Modulation, 3 = Position, 4 = Scope)。開き直したときに同じページから始める
+    int editorPage = 1;  // 画面で開いていたページ (1 = Shape, 2 = Modulation, 3 = Position, 4 = Scope, 5 = Effects。最初は Shape)。開き直したときに同じページから始める
 
     const bz16::ShapeTable& rodTable() const { return tableR; }
 

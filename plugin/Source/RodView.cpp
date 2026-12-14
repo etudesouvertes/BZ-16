@@ -104,6 +104,10 @@ RodView::RodView(BZ16Processor& p) : proc(p)
         repaint();
     };
     addChildComponent(rodPresetBox);
+    copyButton.setWantsKeyboardFocus(false);
+    copyButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff4a6a8a));
+    copyButton.onClick = [this] { copyToCustom(); };
+    addChildComponent(copyButton);
     startTimerHz(10);
 }
 
@@ -130,6 +134,22 @@ RodView::V3 RodView::rotate(const V3& p) const
 {
     return {rot[0] * p.x + rot[1] * p.y + rot[2] * p.z, rot[3] * p.x + rot[4] * p.y + rot[5] * p.z,
             rot[6] * p.x + rot[7] * p.y + rot[8] * p.z};
+}
+
+// 今の形 (Bar: Standard、Rod: Straight〜Helix の近似) を Custom に写して、形を Custom にする。描いた形は置き換わる
+void RodView::copyToCustom()
+{
+    const int axis = rodAxis();
+    if (axis == 0) {
+        ctrl = bz16::barDefaultCtrl();  // Standard の Morph 1 を 5 点に写したもの
+        selectBarCustom();
+        proc.setBarCtrl(ctrl);
+    } else if (axis >= 1 && axis <= 4) {
+        rodCtrl = bz16::rodcurve::preset(bz16::rodcurve::Preset(axis - 1));
+        selectRodCustom();
+        proc.setRodCtrl(rodCtrl);
+    }
+    repaint();
 }
 
 void RodView::selectBarCustom()
@@ -208,13 +228,30 @@ std::vector<double> RodView::barFreqs(float k) const
 void RodView::timerCallback()
 {
     const int axis = rodAxis();
+    const bool barEdit = axis == 0 && barCustom(), rodEdit = axis >= bz16::kRodCustomAxis;
     for (juce::Component* c : std::initializer_list<juce::Component*> {&r2Slider, &r3Slider, &marimbaButton, &xyloButton, &tuneButton, &resetButton})
-        if (c->isVisible() != (axis == 0)) c->setVisible(axis == 0);
-    if (rodPresetBox.isVisible() != (axis >= 1)) rodPresetBox.setVisible(axis >= 1);
+        if (c->isVisible() != barEdit) c->setVisible(barEdit);
+    if (rodPresetBox.isVisible() != rodEdit) rodPresetBox.setVisible(rodEdit);
+    {
+        const bool copy = (axis == 0 && !barEdit) || (axis >= 1 && !rodEdit);
+        if (copy) {
+            // Plate・Drum のページと同じく、真ん中の列のいちばん上の右
+            auto head = axis == 0 ? editorRows(layout(0).editor).head : rodRows(layout(1).editor).head;
+            // 大きさも Plate・Drum と同じ 210×26 (ボタンの文字の大きさは高さで決まる)
+            copyButton.setBounds(juce::Rectangle<int>(juce::jmin(210, head.getWidth() - 8), 26).withPosition(head.getRight() - juce::jmin(210, head.getWidth() - 8), head.getY()));
+            const auto t = Lang::tr("Custom で編集", "Edit as Custom");
+            if (copyButton.getButtonText() != t) copyButton.setButtonText(t);
+            copyButton.setEnabled(!rodWire());
+            copyButton.setAlpha(rodWire() ? 0.4f : 1.f);
+        }
+        if (copyButton.isVisible() != copy) copyButton.setVisible(copy);
+    }
     if (!isShowing()) return;
     status = proc.barStatus();
     rodStatus = proc.rodStatus();
-    if (rodDragIdx < 0) rodCtrl = proc.getRodCtrl();
+    // Custom 以外では、今の形 (の近似) を出す。Wire は表せないので 0
+    if (rodDragIdx < 0)
+        rodCtrl = rodEdit ? proc.getRodCtrl() : axis >= 1 && axis <= 4 ? bz16::rodcurve::preset(bz16::rodcurve::Preset(axis - 1)) : bz16::RodCtrl {};
     if (status.tuneSerial != lastTuneSerial) {  // Tune の結果を保存する (計算はもう済んでいる)
         if (lastTuneSerial >= 0) proc.setBarCtrl(status.tunedCtrl);
         lastTuneSerial = status.tuneSerial;
@@ -247,6 +284,8 @@ void RodView::mouseDown(const juce::MouseEvent& e)
     lastDrag = e.position;
     dragIdx = -1;
     rodDragGraph = rodDragIdx = -1;
+    if (rodAxis() >= 1 && rodAxis() < bz16::kRodCustomAxis) return;  // Custom 以外は見るだけ
+    if (rodAxis() == 0 && !barCustom()) return;
     if (rodAxis() >= 1) {  // 曲げ・ねじれの点
         float best = 12.f;
         for (int w = 0; w < 2; ++w)
@@ -307,7 +346,7 @@ void RodView::mouseDrag(const juce::MouseEvent& e)
 void RodView::mouseDoubleClick(const juce::MouseEvent& e)
 {
     if (viewArea.contains(e.position)) resetView();
-    if (rodAxis() >= 1) {  // 曲げ・ねじれの点を 0 に
+    if (rodAxis() >= bz16::kRodCustomAxis) {  // 曲げ・ねじれの点を 0 に
         for (int w = 0; w < 2; ++w)
             for (int i = 0; i < bz16::kRodCtrl; ++i)
                 if (rodHandlePos(w, i).getDistanceFrom(e.position) < 12.f) {
@@ -319,7 +358,7 @@ void RodView::mouseDoubleClick(const juce::MouseEvent& e)
                     return;
                 }
     }
-    if (rodAxis() == 0 && profileArea().expanded(14).contains(e.position)) {  // 削りを初期値に
+    if (rodAxis() == 0 && barCustom() && profileArea().expanded(14).contains(e.position)) {  // 削りを初期値に
         dragIdx = -1;
         ctrl = bz16::barDefaultCtrl();
         selectBarCustom();
@@ -370,9 +409,7 @@ void RodView::paintRodEditor(juce::Graphics& g, juce::Rectangle<int> area, int a
     g.drawText(tr("曲げとねじれ", "Bend and twist"), rows.head, juce::Justification::centredLeft);
     g.setFont(juce::FontOptions(12.f));
     g.setColour(custom ? kAccent : juce::Colours::white.withAlpha(0.55f));
-    g.drawText(custom ? juce::String("Rod shape: Custom")
-                      : kRodNames[juce::jlimit(0, 4, axis - 1)] + tr(" で鳴っています（点を動かすと Custom）", " is playing (drag a point for Custom)"),
-               rows.head, juce::Justification::centredRight);
+    if (custom) g.drawText("Shape: Custom", rows.head, juce::Justification::centredRight);  // Custom 以外はここに「Custom で編集」
     for (int w = 0; w < 2; ++w) {
         const auto row = (w == 0 ? rows.kappa : rows.tau);
         g.setColour(juce::Colour(0xff1b1e23));
@@ -403,8 +440,18 @@ void RodView::paintRodEditor(juce::Graphics& g, juce::Rectangle<int> area, int a
             const juce::Point<float> q(a.getX() + float(u) * a.getWidth(), a.getCentreY() - float(v) * 0.5f * a.getHeight());
             if (j == 0) p.startNewSubPath(q); else p.lineTo(q);
         }
-        g.setColour((w == 0 ? juce::Colour(0xff4fc3d9) : kAccent).withAlpha(custom ? 0.9f : 0.5f));
+        if (!custom && rodWire()) {
+            if (w == 0) {
+                g.setColour(juce::Colours::white.withAlpha(0.5f));
+                g.setFont(juce::FontOptions(12.f));
+                g.drawFittedText(tr("Wire は 13 点の曲げ・ねじれでは表せません", "Wire cannot be drawn with 13 bend and twist points"), a.toNearestInt(),
+                                 juce::Justification::centred, 2);
+            }
+            continue;
+        }
+        g.setColour((w == 0 ? juce::Colour(0xff4fc3d9) : kAccent).withAlpha(0.9f));
         g.strokePath(p, juce::PathStrokeType(1.6f));
+        if (!custom) continue;  // 見るだけ (点は出さない)
         for (int i = 0; i < bz16::kRodCtrl; ++i) {
             const auto c = rodHandlePos(w, i);
             const juce::Rectangle<float> rr(c.x - 4.5f, c.y - 4.5f, 9.f, 9.f);
@@ -413,6 +460,16 @@ void RodView::paintRodEditor(juce::Graphics& g, juce::Rectangle<int> area, int a
             g.setColour(w == 0 ? juce::Colour(0xff4fc3d9) : kAccent);
             g.fillRect(rr);
         }
+    }
+    if (!custom) {  // 見るだけ
+        g.setColour(juce::Colours::white.withAlpha(0.5f));
+        g.setFont(juce::FontOptions(11.5f));
+        g.drawFittedText(rodWire() ? tr("Wire は自由に曲げた針金で、Custom の点では描けません。Custom の Preset... の Free が近い形です。",
+                                        "Wire is a freely bent wire and cannot be drawn with the Custom points. Free in the Custom Preset... is a similar shape.")
+                                   : tr("グラフは今の形の曲げ・ねじれ（近似）です。描くには上のボタンで Custom に写します（前に描いた形は置き換わります）。",
+                                        "The graphs show the bend and twist of the current shape (approximate). To draw, copy it to Custom with the button above (replaces the shape drawn before)."),
+                         rows.status.withHeight(48), juce::Justification::topLeft, 3);
+        return;
     }
     // 状態
     juce::String st;
@@ -585,7 +642,7 @@ void RodView::paint3D(juce::Graphics& g, juce::Rectangle<float> area, int axis)
         g.setFont(juce::FontOptions(12.f, juce::Font::bold));
         g.drawText(kLetters[pt], rr, juce::Justification::centred);
     }
-    // 軸の印 (左下。Custom ページの板の立体の図と同じ色)。この図では画面の右が x、上が z、奥が y
+    // 軸の印 (左下。Shape ページの板の立体の図と同じ色)。この図では画面の右が x、上が z、奥が y
     {
         const juce::Point<float> o(area.getX() + 34.f, area.getBottom() - 34.f);
         const V3 axes[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
@@ -622,8 +679,7 @@ void RodView::paintEditor(juce::Graphics& g, juce::Rectangle<int> area)
     g.drawText(tr("裏の削り（Morph 1 の形）", "Undercut at Morph 1"), rows.head, juce::Justification::centredLeft);
     g.setFont(juce::FontOptions(12.f));
     g.setColour(custom ? kAccent : juce::Colours::white.withAlpha(0.55f));
-    g.drawText(custom ? juce::String("Bar profile: Custom") : tr("Standard で鳴っています（点を動かすと Custom）", "Standard (drag a point for Custom)"),
-               rows.head, juce::Justification::centredRight);
+    if (custom) g.drawText("Shape: Custom", rows.head, juce::Justification::centredRight);  // Custom 以外はここに「Custom で編集」
 
     // 横から見た棒: 上の面は平ら、下が裏 (削り)。点線は Standard の Morph 1、橙の線は今の Morph
     const auto a = profileArea();
@@ -641,9 +697,10 @@ void RodView::paintEditor(juce::Graphics& g, juce::Rectangle<int> area)
         p.closeSubPath();
         return p;
     };
-    g.setColour(juce::Colour(0xffb9c2cc).withAlpha(custom ? 0.85f : 0.45f));
-    g.fillPath(pathOf([&](double u) { return bz16::barProfileAt(ctrl, u); }));
-    {
+    g.setColour(juce::Colour(0xffb9c2cc).withAlpha(0.85f));
+    if (custom) g.fillPath(pathOf([&](double u) { return bz16::barProfileAt(ctrl, u); }));
+    else g.fillPath(pathOf([](double u) { return bz16::barStandardAt(0.65, 0.8, u); }));  // 今鳴っている Standard の Morph 1
+    if (custom) {
         juce::Path std = pathOf([](double u) { return bz16::barStandardAt(0.65, 0.8, u); });
         juce::Path dashed;
         const float dash[] = {4.f, 4.f};
@@ -657,7 +714,7 @@ void RodView::paintEditor(juce::Graphics& g, juce::Rectangle<int> area)
         g.setColour(kAccent.withAlpha(0.8f));
         g.strokePath(now, juce::PathStrokeType(1.2f));
     }
-    for (int i = 0; i < bz16::kBarCtrl; ++i)
+    for (int i = 0; i < bz16::kBarCtrl && custom; ++i)
         for (bool m : {false, true}) {
             if (m && i == 0) continue;
             const auto c = handlePos(i, m);
@@ -671,8 +728,16 @@ void RodView::paintEditor(juce::Graphics& g, juce::Rectangle<int> area)
     g.setFont(juce::FontOptions(11.f));
     g.drawText(tr("端", "end"), rows.caption, juce::Justification::centredLeft);
     g.drawText(tr("端", "end"), rows.caption, juce::Justification::centredRight);
-    g.drawText(tr("中央の点から端の点まで上下にドラッグ（左右対称）、ダブルクリックで初期値", "Drag the points up/down, centre to end (symmetric); double-click to reset"),
+    g.drawText(custom ? tr("中央の点から端の点まで上下にドラッグ（左右対称）、ダブルクリックで初期値", "Drag the points up/down, centre to end (symmetric); double-click to reset")
+                      : tr("今の形（Standard）を見るだけです", "View only: the current shape (Standard)"),
                rows.caption, juce::Justification::centred);
+    if (!custom) {
+        g.setColour(juce::Colours::white.withAlpha(0.5f));
+        g.setFont(juce::FontOptions(11.5f));
+        g.drawFittedText(tr("描くには上のボタンで Custom に写します（前に描いた削りは置き換わります）。", "To draw, copy it to Custom with the button above (replaces the undercut drawn before)."),
+                         rows.presets.withHeight(40), juce::Justification::topLeft, 2);
+        return;
+    }
 
     // 倍音の比を指定して削りを求める
     g.setColour(juce::Colours::white.withAlpha(0.85f));

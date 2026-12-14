@@ -73,7 +73,7 @@ private:
     juce::Label keysHint;
     FullRangeKeyboard keyboard;
     ShapeView shapeView;
-    RodView rodView;  // Custom ページで Surface が Bar・Rod のとき、板の編集の代わりに出す (見るだけ)
+    RodView rodView;  // Shape ページで Surface が Bar・Rod のとき、板の編集の代わりに出す (見るだけ)
     PositionView positionView;
     ScopeView scopeView;  // Scope ページ: 出力の波形とスペクトル (AD-6 と同じ)
     ScopeView miniScope;  // 画面下に常に出す小さいスコープ (Scope ページでは隠す)
@@ -97,8 +97,8 @@ private:
     std::array<juce::ToggleButton, 2> autoGain;  // Chorus・Flanger の Auto Gain (かけて下がった音量を自動で補う)
     std::array<std::unique_ptr<ButtonAttachment>, 2> autoGainAttachment;
     void layoutEffects(juce::Rectangle<int> r);
-    // ページ (AD-6 と同じく、操作する対象ごとのタブ)。1 = Custom (描いた形。コードでは ShapeView・shapeTab)、2 = Modulation、3 = Position、4 = Scope、5 = Effects (0 は廃止した Main。Position として開く)
-    juce::TextButton shapeTab {"Custom"}, modTab {"Modulation"}, positionTab {"Position"}, scopeTab {"Scope"}, fxTab {"Effects"};
+    // ページ (AD-6 と同じく、操作する対象ごとのタブ)。1 = Shape (今の形を見る・Custom を描く。ShapeView・shapeTab)、2 = Modulation、3 = Position、4 = Scope、5 = Effects (0 は廃止した Main。Position として開く)
+    juce::TextButton shapeTab {"Shape"}, modTab {"Modulation"}, positionTab {"Position"}, scopeTab {"Scope"}, fxTab {"Effects"};
     int page = 3;
     void setPage(int p);
     juce::TextButton aboutButton {"About"}, miniKeyboardButton {"Mini Keyboard"}, miniScopeButton {"Mini Scope"};

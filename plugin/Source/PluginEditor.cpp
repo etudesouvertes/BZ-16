@@ -265,7 +265,7 @@ void BZ16Editor::applyLanguage()
 {
     using Lang::tr;
     shownLang = Lang::version();
-    shapeTab.setTooltip(tr("Surface の Custom で鳴る形（高さと輪郭）を描く", "Draw the shape played by the Custom surface (height and outline)"));
+    shapeTab.setTooltip(tr("Shape で選んだ形を見る。Custom ならここで描く", "View the shape selected in Shape; draw it here when Shape is Custom"));
     modTab.setTooltip(tr("音ごとの Morph の変化（エンベロープと LFO）", "Morph modulation per note (envelope and LFO)"));
     positionTab.setTooltip(tr("打点・弓・収音点の位置", "Strike, bow and pickup positions"));
     fxTab.setTooltip(tr("出口のエフェクト（Chorus・Flanger・Delay・Reverb）", "Output effects (chorus, flanger, delay and reverb)"));
@@ -316,16 +316,16 @@ void BZ16Editor::applyLanguage()
                                  "Bar: a straight rectangular bar (Morph is the undercut). Rod: a bent round rod (shape set by Shape)"));
     knobs[0].slider.setTooltip(tr("変形の量（0〜1）。Body によって意味が変わります（下に表示）。Plate: 平らな板から選んだ形への曲げ。Drum: 膜の張力。Bar: 裏の削り。Rod: 効きません",
                                   "Amount of morph (0 to 1). Its meaning depends on Body (shown below the knob). Plate: bending from a flat plate to the selected shape. Drum: membrane tension. Bar: undercut. Rod: no effect"));
-    shapes[0].box.setTooltip(tr("板の形。Dome・Saddle・Gutter・Free: Morph で平らな板からこの形へ曲げる。Custom: Custom ページで描いた高さと輪郭",
-                                "Plate shape. Dome, Saddle, Gutter, Free: Morph bends a flat plate into this shape. Custom: the heights and outline drawn on the Custom page"));
-    shapes[1].box.setTooltip(tr("膜の輪郭。Standard: 角の丸い正方形。Custom: Custom ページで描いた輪郭（計算し直す）",
-                                "Drum outline. Standard: a rounded square. Custom: the outline drawn on the Custom page (recomputed)"));
-    shapes[3].box.setTooltip(tr("Rod の形（鋼の丸い棒、長さ 60cm）。Straight: まっすぐ。Fork: U 字（音叉）。Triangle: 三角形（トライアングル）。Helix: らせん。Wire: 自由に曲げた針金。Custom: Custom ページで曲げ・ねじれを描いた形。"
+    shapes[0].box.setTooltip(tr("板の形。Dome・Saddle・Gutter・Free: Morph で平らな板からこの形へ曲げる。Custom: Shape ページで描いた高さと輪郭",
+                                "Plate shape. Dome, Saddle, Gutter, Free: Morph bends a flat plate into this shape. Custom: the heights and outline drawn on the Shape page"));
+    shapes[1].box.setTooltip(tr("膜の輪郭。Standard: 角の丸い正方形。Custom: Shape ページで描いた輪郭（計算し直す）",
+                                "Drum outline. Standard: a rounded square. Custom: the outline drawn on the Shape page (recomputed)"));
+    shapes[3].box.setTooltip(tr("Rod の形（鋼の丸い棒、長さ 60cm）。Straight: まっすぐ。Fork: U 字（音叉）。Triangle: 三角形（トライアングル）。Helix: らせん。Wire: 自由に曲げた針金。Custom: Shape ページで曲げ・ねじれを描いた形。"
                                "音程はいちばん低いモードを鍵盤に合わせ、形で倍音の並びが変わります",
-                               "Rod shape (round steel rod, 60 cm long). Straight. Fork: a U bend (tuning fork). Triangle. Helix: a coil. Wire: a freely bent wire. Custom: the bend and twist drawn on the Custom page. "
+                               "Rod shape (round steel rod, 60 cm long). Straight. Fork: a U bend (tuning fork). Triangle. Helix: a coil. Wire: a freely bent wire. Custom: the bend and twist drawn on the Shape page. "
                                "The lowest mode is tuned to the key; the shape changes the overtone series"));
-    shapes[2].box.setTooltip(tr("Bar の裏の削り。Standard: 標準の削り（Morph 1 で 1:4.23:10.0）。Custom: Custom ページで描いた削り（Morph 0 は削らない棒、1 で描いた形）",
-                                 "Undercut of the Bar. Standard: the built-in undercut (1:4.23:10.0 at Morph 1). Custom: the undercut drawn on the Custom page (Morph 0: uncut bar, 1: the drawn profile)"));
+    shapes[2].box.setTooltip(tr("Bar の裏の削り。Standard: 標準の削り（Morph 1 で 1:4.23:10.0）。Custom: Shape ページで描いた削り（Morph 0 は削らない棒、1 で描いた形）",
+                                 "Undercut of the Bar. Standard: the built-in undercut (1:4.23:10.0 at Morph 1). Custom: the undercut drawn on the Shape page (Morph 0: uncut bar, 1: the drawn profile)"));
     choices[1].box.setTooltip(tr("板の縁（Plate だけ）。Free: 縁が自由に動く。Clamped: 縁を枠に固定（曲げると音程が大きく上がる。描いた形は計算し直す）",
                                  "Plate edge (Plate only). Free: the edge moves freely. Clamped: the edge is fixed to a frame (bending raises the pitch a lot; the custom shape is recomputed)"));
     modTitle.setText(tr("Morph modulation（音ごと）: 打鍵ごとに、エンベロープと LFO で Morph が動きます。Morph つまみとモジュレーションホイールの分に足されます",

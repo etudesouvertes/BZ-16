@@ -116,9 +116,12 @@ ShapeView::ShapeView(BZ16Processor& p) : proc(p)
     addChildComponent(surfaceNote);
     addAndMakeVisible(hint);
     addAndMakeVisible(view3d);
+    copyButton.setWantsKeyboardFocus(false);
+    copyButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff4a6a8a));
+    copyButton.onClick = [this] { copyToCustom(); };
+    addChildComponent(copyButton);
 
-    h = proc.getCustomHeights();
-    o = proc.getCustomOutline();
+    targetShape(h, o);
     status = proc.customStatus();
     syncPresetBoxes();
     setMode(Mode::Height);
@@ -132,7 +135,27 @@ ShapeView::~ShapeView() { stopTimer(); }
 void ShapeView::applyLanguage()
 {
     for (auto* b : {&heightPreset, &outlinePreset}) b->setTextWhenNothingSelected(Lang::tr("形の初期値...", "Preset..."));
-    desc.setText(drumBody()
+    updateDesc();
+    setMode(mode);
+}
+
+// 右の説明。Custom なら描いた形、ほかは今鳴っている形 (見るだけ) の説明
+void ShapeView::updateDesc()
+{
+    juce::String t;
+    if (!editable()) {
+        const auto name = shapeName();
+        t = drumBody()
+                ? Lang::tr("今鳴っている Drum shape（%s）の膜の輪郭です（見るだけ）。Morph は膜の張力です。",
+                           "The membrane outline of the Drum shape now playing (%s), view only. Morph is the membrane tension.")
+                      .replace("%s", name)
+                : Lang::tr("今鳴っている Plate shape（%s）の板の形です（見るだけ）。Height は 4×4 の点の高さ、Outline は輪郭です。"
+                           "Morph は平らな板からこの形への曲げの量です。",
+                           "The plate shape now playing (Plate shape %s), view only. Height shows the heights of the 4x4 points; Outline shows the outline. "
+                           "Morph bends a flat plate into this shape.")
+                      .replace("%s", name);
+    } else {
+        t = drumBody()
                      ? Lang::tr("Drum shape の Custom で鳴る、描いた膜の輪郭です。Outline で輪郭（8 点）を描きます。"
                                 "Morph は膜の張力です。描き終えると膜を計算し（十数秒）、終わるまでは前の輪郭で鳴ります。",
                                 "The membrane outline played by Drum shape Custom. Outline draws the outline (8 points). "
@@ -140,9 +163,9 @@ void ShapeView::applyLanguage()
                      : Lang::tr("Plate shape の Custom で鳴る、描いた板の形です。Height で 4×4 の点の高さを、Outline で輪郭（8 点）を描きます。"
                                 "Morph は平らな板から描いた形への曲げの量です。描き終えると形を計算し（数秒）、終わるまでは前の形で鳴ります。",
                                 "The plate shape played by Plate shape Custom. Height draws the heights of the 4x4 points; Outline draws the outline (8 points). "
-                                "Morph bends a flat plate into the drawn shape. When you finish drawing, the shape is calculated (a few seconds); until then the previous shape plays."),
-                 juce::dontSendNotification);
-    setMode(mode);
+                                "Morph bends a flat plate into the drawn shape. When you finish drawing, the shape is calculated (a few seconds); until then the previous shape plays.");
+    }
+    if (desc.getText() != t) desc.setText(t, juce::dontSendNotification);
 }
 
 void ShapeView::setMode(Mode m)
@@ -151,8 +174,9 @@ void ShapeView::setMode(Mode m)
     if (drag < 0) fitView();  // Height と Outline で図の縦横比が違う
     heightTab.setToggleState(m == Mode::Height, juce::dontSendNotification);
     outlineTab.setToggleState(m == Mode::Outline, juce::dontSendNotification);
-    heightPreset.setVisible(m == Mode::Height);
-    outlinePreset.setVisible(m == Mode::Outline);
+    // Custom 以外では初期値の欄を隠し、同じ場所に「Custom で編集」を出す (Bar・Rod のページと同じ)
+    heightPreset.setVisible(m == Mode::Height && editable());
+    outlinePreset.setVisible(m == Mode::Outline && editable());
     hint.setText(m == Mode::Height
                      ? Lang::tr("点を上下にドラッグ（Shift で細かく）、ダブルクリックで 0。高さは相対的で、高低差はいつも 15 mm です。図は点が正方形に並ぶよう縦横を伸ばしています（本当の縦横比は左の立体の図）。",
                                 "Drag a point up/down (Shift: fine), double-click: 0. Heights are relative: the total rise is always 15 mm. The picture is stretched so the points form a square; the 3D view on the left shows the true proportions.")
@@ -228,6 +252,7 @@ void ShapeView::rebuildImage()
         g.setColour(juce::Colours::white);
         g.fillPath(pa);
     }
+    const Heights hs = drumBody() ? Heights {} : h;  // Drum は高さを使わない (平らな膜)
     std::vector<float> z(size_t(W) * H, 0.f);
     std::vector<char> in(size_t(W) * H, 0);
     float lo = 1e9f, hi = -1e9f;
@@ -240,7 +265,7 @@ void ShapeView::rebuildImage()
             bern((xx + 0.5) / W, bs);
             double s = 0;
             for (int i = 0; i < 4; ++i)
-                for (int j = 0; j < 4; ++j) s += bs[i] * h[size_t(i * 4 + j)] * bt[j];
+                for (int j = 0; j < 4; ++j) s += bs[i] * hs[size_t(i * 4 + j)] * bt[j];
             const size_t k = size_t(yy) * W + xx;
             z[k] = float(s);
             in[k] = 1;
@@ -259,7 +284,7 @@ void ShapeView::rebuildImage()
             if (half > 1e-6f && band - std::floor(band) < 0.08f) c = c.darker(0.5f);
             picture.setPixelAt(xx, yy, c);
         }
-    view3d.setShape(h, poly, bx0, by0, bx1, by1);
+    view3d.setShape(hs, poly, bx0, by0, bx1, by1);
 }
 
 juce::Point<float> ShapeView::heightPointPos(int i, int j) const
@@ -295,7 +320,9 @@ void ShapeView::paint(juce::Graphics& g)
     g.fillRoundedRectangle(editBox.toFloat(), 6.f);
     g.setColour(juce::Colours::white.withAlpha(0.9f));
     g.setFont(juce::FontOptions(17.f, juce::Font::bold));
-    g.drawText(drumBody() ? Lang::tr("Drum  -  描いた輪郭", "Drum  -  drawn outline") : Lang::tr("Plate  -  描いた形", "Plate  -  drawn shape"), titleArea, juce::Justification::centredLeft);
+    const juce::String title = !editable() ? (drumBody() ? "Drum  -  " : "Plate  -  ") + shapeName()
+                               : drumBody() ? Lang::tr("Drum  -  描いた輪郭", "Drum  -  drawn outline") : Lang::tr("Plate  -  描いた形", "Plate  -  drawn shape");
+    g.drawText(title, titleArea, juce::Justification::centredLeft);
 
     const auto tl = toScreen(bx0, by1), br = toScreen(bx1, by0);
     const juce::Rectangle<float> plate(tl, br);
@@ -304,7 +331,17 @@ void ShapeView::paint(juce::Graphics& g)
     g.drawImage(picture, plate);
     g.setOpacity(1.f);
 
-    if (mode == Mode::Height) {
+    const bool edit = editable();
+    if (!edit) {  // 見るだけ: 輪郭の線だけ
+        juce::Path pa;
+        for (size_t i = 0; i < poly.size(); ++i) {
+            const auto q = toScreen(poly[i].x, poly[i].y);
+            if (i == 0) pa.startNewSubPath(q); else pa.lineTo(q);
+        }
+        pa.closeSubPath();
+        g.setColour(juce::Colours::white.withAlpha(0.5f));
+        g.strokePath(pa, juce::PathStrokeType(1.2f));
+    } else if (mode == Mode::Height) {
         g.setColour(juce::Colours::white.withAlpha(0.15f));
         for (int k = 0; k < 4; ++k) {
             g.drawLine(juce::Line<float>(heightPointPos(k, 0), heightPointPos(k, 3)), 1.f);
@@ -348,6 +385,12 @@ void ShapeView::paint(juce::Graphics& g)
     // 状態
     auto r = statusArea;
     g.setFont(juce::FontOptions(12.f));
+    if (!edit) {
+        g.setColour(juce::Colours::white.withAlpha(0.6f));
+        g.drawText(Lang::tr("今鳴っている形です（点は動かせません）", "The shape that is playing (points cannot be moved)"), r.removeFromTop(18),
+                   juce::Justification::centredLeft);
+        return;
+    }
     if (status.busy || pendingCommit) {
         auto bar = r.removeFromTop(14).toFloat();
         g.setColour(juce::Colours::white.withAlpha(0.15f));
@@ -401,12 +444,15 @@ void ShapeView::resized()
     auto info = r.reduced(0, 6);
 
     auto top = mid.removeFromTop(26);
-    heightTab.setBounds(top.removeFromLeft(72).reduced(0, 1));
-    top.removeFromLeft(4);
+    if (!drumBody()) {  // Drum は Height のタブを隠すので、Outline を左端に
+        heightTab.setBounds(top.removeFromLeft(72).reduced(0, 1));
+        top.removeFromLeft(4);
+    }
     outlineTab.setBounds(top.removeFromLeft(72).reduced(0, 1));
     const auto presets = top.removeFromRight(juce::jmin(210, top.getWidth() - 8));
     heightPreset.setBounds(presets);
     outlinePreset.setBounds(presets);
+    copyButton.setBounds(presets);
     mid.removeFromTop(6);
     statusArea = mid.removeFromBottom(38);
     mid.removeFromBottom(4);
@@ -424,6 +470,8 @@ void ShapeView::resized()
 
 void ShapeView::mouseDown(const juce::MouseEvent& e)
 {
+    drag = -1;
+    if (!editable()) return;  // 見るだけ
     drag = mode == Mode::Height ? hitHeightPoint(e.position) : hitAnchor(e.position);
     if (drag >= 0) {
         if (mode == Mode::Height) {
@@ -481,7 +529,7 @@ void ShapeView::mouseUp(const juce::MouseEvent&)
 
 void ShapeView::mouseDoubleClick(const juce::MouseEvent& e)
 {
-    if (mode != Mode::Height) return;
+    if (mode != Mode::Height || !editable()) return;
     const int id = hitHeightPoint(e.position);
     if (id < 0) return;
     auto next = h;
@@ -534,7 +582,63 @@ void ShapeView::updateBody()
     shownDrum = d;
     heightTab.setVisible(!d);
     if (d) setMode(Mode::Outline);
+    resized();
     applyLanguage();
+    repaint();
+}
+
+bool ShapeView::editable() const
+{
+    if (drumBody()) return proc.apvts.getRawParameterValue("drumshape")->load() > 0.5f;
+    return int(proc.apvts.getRawParameterValue("plateshape")->load()) == bz16::body::kPlateCustom;
+}
+
+void ShapeView::targetShape(Heights& th, Outline& to) const
+{
+    if (editable()) {
+        th = proc.getCustomHeights();
+        to = proc.getCustomOutline();
+        return;
+    }
+    to = bz16::standardOutline();
+    if (drumBody()) th = proc.getCustomHeights();  // 図では使わない (平らな膜)
+    else th = kHeightPatterns[juce::jlimit(0, 3, int(proc.apvts.getRawParameterValue("plateshape")->load())) + 1].h;
+}
+
+juce::String ShapeView::shapeName() const
+{
+    auto* p = proc.apvts.getParameter(drumBody() ? "drumshape" : "plateshape");
+    return p != nullptr ? p->getCurrentValueAsText() : juce::String();
+}
+
+// 今の形を Custom に写して、形を Custom にする (前に描いた形は置き換わる。Drum は輪郭だけ)
+void ShapeView::copyToCustom()
+{
+    Heights th;
+    Outline to;
+    targetShape(th, to);
+    selectCustomSurface();
+    pendingCommit = false;
+    h = th;
+    o = to;
+    proc.setCustomShape(h, o);
+    rebuildGeometry(false);
+    syncPresetBoxes();
+    repaint();
+}
+
+void ShapeView::updateEditable()
+{
+    const int e = editable() ? 1 : 0;
+    const auto t = Lang::tr("Custom で編集", "Edit as Custom");
+    if (copyButton.getButtonText() != t) copyButton.setButtonText(t);
+    if (copyButton.isVisible() == bool(e)) copyButton.setVisible(!e);
+    updateDesc();
+    if (e == shownEditable) return;
+    shownEditable = e;
+    heightPreset.setVisible(mode == Mode::Height && e);
+    outlinePreset.setVisible(mode == Mode::Outline && e);
+    if (drag >= 0) drag = -1;
     repaint();
 }
 
@@ -545,12 +649,9 @@ void ShapeView::updateSurfaceNote()
     const auto name = p != nullptr ? p->getCurrentValueAsText() : juce::String();
     const bool show = p != nullptr && name != "Custom";
     if (show) {
-        const auto t = drum ? Lang::tr("Drum shape は今 %s です。ここで描く輪郭は Custom で鳴ります（点を動かすと Custom に切り替わります）。",
-                                       "Drum shape is now %s. The outline drawn here plays with Custom (moving a point switches to Custom).")
-                                  .replace("%s", name)
-                            : Lang::tr("Plate shape は今 %s です。ここで描く形は Custom で鳴ります（点を動かすと Custom に切り替わります）。",
-                                       "Plate shape is now %s. The shape drawn here plays with Custom (moving a point switches to Custom).")
-                                  .replace("%s", name);
+        const auto t = Lang::tr("Shape は今 %s です。図は %s の形で、見るだけです。描くには上のボタンで Custom に写します（前に描いた形は置き換わります）。",
+                                "Shape is now %s. The pictures show %s and are view only. To draw, copy it to Custom with the button above (replaces the shape drawn before).")
+                           .replace("%s", name);
         if (surfaceNote.getText() != t) surfaceNote.setText(t, juce::dontSendNotification);
     }
     if (surfaceNote.isVisible() != show) surfaceNote.setVisible(show);
@@ -578,8 +679,9 @@ void ShapeView::timerCallback()
     }
     // プロジェクトや設定ファイルの読み込みなどで、外から形が変わったら合わせる (保存は丸めた値)
     if (!pendingCommit && drag < 0) {
-        const auto sh = proc.getCustomHeights();
-        const auto so = proc.getCustomOutline();
+        Heights sh;
+        Outline so;
+        targetShape(sh, so);
         if (sh != h || so != o) {
             h = sh;
             o = so;
@@ -589,6 +691,7 @@ void ShapeView::timerCallback()
         }
     }
     updateBody();
+    updateEditable();
     updateSurfaceNote();
     const auto s = proc.customStatus();
     const bool changed = s.busy != status.busy || s.ready != status.ready || s.preview != status.preview || std::abs(s.progress - status.progress) > 0.005f

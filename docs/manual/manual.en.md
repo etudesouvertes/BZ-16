@@ -9,7 +9,7 @@ BZ-16 is a synthesizer that computes the sound of a struck or bowed metal plate 
 - **Sound from shape:** you set the height of the plate (a Bézier surface) and its outline (a Bézier curve). BZ-16 computes how a plate of that shape vibrates and plays it. The 16 in the name is the number of control points (4 × 4) that set the height.
 - **Change the shape while it sounds:** turning the Morph knob bends a flat plate into a curved one (with Drum it changes the tension, with Bar the undercut; a small caption under the knob shows the current meaning). All the partials move with the shape.
 - **Three ways to excite the plate:** strike it with a mallet (Mallet), rub it with a bow (Bow), or pick up its vibration and feed it back into the plate (Feedback). Bow and Feedback keep sounding while you hold the key.
-- **Draw your own shape:** move the height control points and the outline to make a new plate (Custom page).
+- **Draw your own shape:** move the height control points and the outline to make a new plate (Shape page).
 
 **How to read this manual**
 
@@ -23,7 +23,7 @@ BZ-16 is a synthesizer that computes the sound of a struck or bowed metal plate 
 
 From left to right, the top row has:
 
-1. **Page tabs:** Custom / Modulation / Position / Scope / Effects. Each page covers one part of the sound. The Position page opens first.
+1. **Page tabs:** Shape / Modulation / Position / Scope / Effects. Each page covers one part of the sound. The Shape page opens first.
 2. **Mini Scope:** shows or hides the small scope at the bottom (chapter 8).
 3. **Mini Keyboard:** shows or hides the keyboard at the bottom (chapter 10).
 4. **Factory...:** selects a factory preset (chapter 11).
@@ -52,7 +52,7 @@ BZ-16 computes these modes from the shape of the plate with the finite element m
 
 - **Body** selects what is played: **Plate** (a metal plate), **Drum** (a stretched membrane, see below), or **Bar** and **Rod** (bars and rods, see below).
 - **Shape** selects the shape of that body. Its choices depend on Body (Plate shape, Drum shape, Bar shape, Rod shape; these are the names shown in a DAW).
-- For Plate, Shape is the kind of curved surface: Dome, Saddle, Gutter, Free (an irregular surface), or Custom (the shape drawn on the Custom page).
+- For Plate, Shape is the kind of curved surface: Dome, Saddle, Gutter, Free (an irregular surface), or Custom (the shape drawn on the Shape page).
 - **Morph** is the amount of bending, from a flat plate (0) to the selected surface (1). At Morph 1 the surface rises 15 mm from its lowest to its highest point.
 - With Custom, if the drawn heights equal a preset such as Dome (and the outline is the rounded square), it sounds exactly the same as that shape.
 
@@ -78,8 +78,8 @@ The **Drum** body is a flat plate with a clamped edge under tension. Like a drum
 - **Morph** is the tension, not the amount of bending. 0 is the flat clamped plate (the same sound as a flat plate with Edge set to Clamped) and 1 is almost a membrane. In between, the overtones move gradually from the plate's to the membrane's.
 - Turning Morph does not change the pitch: the lowest mode stays at the pitch of the key and only the overtones change. A real drum goes up in pitch when tightened, but here that would move the note by several octaves as Morph changes.
 - The edge is always clamped (Edge is not shown).
-- **Shape** (Drum shape) selects the outline of the membrane. **Standard** is the rounded square; **Custom** is the outline drawn on the Custom page (you can make a round drum, for example). The heights are not used.
-  - With a Custom outline, the membrane for that outline is computed (about 15 seconds; until then it plays the rounded square membrane). The Custom page shows the progress.
+- **Shape** (Drum shape) selects the outline of the membrane. **Standard** is the rounded square; **Custom** is the outline drawn on the Shape page (you can make a round drum, for example). The heights are not used.
+  - With a Custom outline, the membrane for that outline is computed (about 15 seconds; until then it plays the rounded square membrane). The Shape page shows the progress.
   - The drawn outline is shared with the Plate Custom shape. Switching between the Plate Custom and the Drum Custom also recomputes.
 - With the rounded square outline, the Mid Bow mode of the bow and feedback plays a slightly higher mode than Mid on a clamped plate (the clamped plate's mode bows poorly around Morph 0.5). With other outlines the modes are chosen per outline, as on a clamped plate.
 - The air around the head can be approximated with Air, and the air inside a closed shell with Kettle (both on the Modulation page). The ring of the shell itself (a wooden or metal tube) can be added with Shell. With Air Off it sounds more metallic than a real drum.
@@ -89,7 +89,7 @@ The **Drum** body is a flat plate with a clamped edge under tension. Like a drum
 The **Bar** and **Rod** surfaces play a bar or a rod instead of a plate. Both ends are free (a suspended bar).
 
 - **Bar:** a straight rectangular aluminium bar, 40 cm long. **Morph** is the depth of the undercut. At 0 the bar is uncut (overtone ratios 1 : 2.76 : 5.40, a plain bar); at 1 the middle is cut deep like a marimba or vibraphone bar, and the ratios become about 1 : 4 : 10. Turning Morph changes only the overtone series, not the pitch.
-  - **Shape** (Bar shape) selects the undercut. **Standard** is the built-in undercut above; **Custom** is the undercut drawn on the Custom page (chapter 5). With Custom, Morph 0 is the uncut bar and 1 the drawn profile.
+  - **Shape** (Bar shape) selects the undercut. **Standard** is the built-in undercut above; **Custom** is the undercut drawn on the Shape page (chapter 5). With Custom, Morph 0 is the uncut bar and 1 the drawn profile.
 - **Rod:** a round steel rod (60 cm long, 8 mm across) bent into a shape. **Shape** (Rod shape) selects the shape. Morph has no effect.
 
 | Shape | Form |
@@ -99,7 +99,7 @@ The **Bar** and **Rod** surfaces play a bar or a rod instead of a plate. Both en
 | Triangle | A rod bent into a triangle |
 | Helix | A coil of three turns |
 | Wire | A freely bent wire |
-| Custom | The bend and twist drawn on the Custom page (chapter 5) |
+| Custom | The bend and twist drawn on the Shape page (chapter 5) |
 
 - Every shape has its lowest mode tuned to the key; the shape changes the overtone series.
 - The strike, bow and pickup points are fixed and cannot be moved (chapter 7).
@@ -138,9 +138,9 @@ The Shape slot shows the one shape choice for the current Body. Edge appears onl
 | Name | What it does |
 |---|---|
 | Body | What is played (Plate / Drum / Bar / Rod, chapter 3). Set when a note starts; sounding notes keep theirs |
-| Shape (Plate) | The plate surface (Dome / Saddle / Gutter / Free / Custom: the shape drawn on the Custom page). Set when a note starts |
-| Shape (Drum) | The membrane outline (Standard: the rounded square / Custom: the outline drawn on the Custom page). Set when a note starts |
-| Shape (Bar) | The undercut (Standard: the built-in undercut / Custom: the undercut drawn on the Custom page, chapter 5) |
+| Shape (Plate) | The plate surface (Dome / Saddle / Gutter / Free / Custom: the shape drawn on the Shape page). Set when a note starts |
+| Shape (Drum) | The membrane outline (Standard: the rounded square / Custom: the outline drawn on the Shape page). Set when a note starts |
+| Shape (Bar) | The undercut (Standard: the built-in undercut / Custom: the undercut drawn on the Shape page, chapter 5) |
 | Shape (Rod) | The rod shape (Straight / Fork / Triangle / Helix / Wire / Custom, chapter 3). Set when a note starts |
 | Edge | The plate edge (Free / Clamped, chapter 3). Shown only for Plate, to the right of Shape. Fixed when you play a note. With Clamped, the plate on the Position page shows the edge as a frame |
 | Exciter | How the plate is played (Mallet / Bow / Feedback). Set when a note starts |
@@ -182,11 +182,11 @@ With the bow and feedback, the bowed mode keeps sounding whatever the material. 
 
 If a bowed or fed-back note did not sustain the selected mode, an orange message appears at the right end of the strip (chapter 12).
 
-## 5. Custom page (drawing a shape)
+## 5. Shape page (viewing and drawing the shape)
 
-![Figure 3 Custom page](images/en/shape.png)
+![Figure 3 Shape page](images/en/shape.png)
 
-Here you draw the Custom shape of the current Body. For every Body the layout is the same: the 3D view on the left, the editing in the middle and the description on the right.
+This page shows the shape that is playing (selected with Body and Shape), and lets you draw it when Shape is Custom. For every Body the layout is the same: the 3D view on the left, the editing in the middle and the description on the right.
 
 | Body | What you draw |
 |---|---|
@@ -195,7 +195,7 @@ Here you draw the Custom shape of the current Body. For every Body the layout is
 | Bar | The undercut (see "Drawing the bar undercut" below) |
 | Rod | The bend and twist (see "Drawing the rod shape" below) |
 
-When you change the shape, Shape of the current Body switches to Custom automatically. While Shape is not Custom, an orange line below the description on the right names the selected shape (the pictures on this page still show the drawn shape).
+While Shape is not Custom, the pictures show the shape that is playing and are view only (no points, nothing to drag). An orange line on the right names the current shape. Press **Edit as Custom** at the top of the middle column to copy the current shape to Custom, switch Shape to Custom and start drawing. This replaces the Custom shape drawn before (there is no confirmation). Rod Wire cannot be expressed as Custom, so the button is disabled for it. For Drum, the membrane is drawn flat.
 
 When Body is Bar or Rod, the page shows the bar or rod instead of the plate.
 
@@ -208,7 +208,7 @@ When Body is Bar or Rod, the page shows the bar or rod instead of the plate.
 When Body is Bar, an undercut editor appears in the middle. It shows the bar from the side at Morph 1: the top face is flat and the lower line is the undercut (thickness not exaggerated).
 
 - Drag the five points from the centre to the end up or down to change the thickness (symmetric; the hollow points on the left half are mirrors and move the same point). The thickness ranges from 10% to 100%. Double-click to return to the initial profile (about the same as Standard at Morph 1).
-- Moving a point switches Shape to Custom. The dotted line is Standard at Morph 1; the orange line is the shape at the current Morph.
+- The points can be moved only when Shape is Custom. The dotted line is Standard at Morph 1; the orange line is the shape at the current Morph.
 - Morph 0 is the uncut bar and 1 the drawn profile; in between, the thickness changes linearly. The lowest mode is always tuned to the key.
 - **Setting the overtone ratios:** enter the ratios of the 2nd and 3rd modes in "Overtones 1 : □ : □" and press **Tune** to find an undercut with those ratios (a few seconds). **Marimba 1:4:10** and **Xylophone 1:3:6** are the usual tunings of those bars. If the ratios cannot be reached, the closest undercut is used (the result is shown below). **Reset** returns to the initial profile.
 - The calculation runs when you release the mouse (about 1 second, Tune about 3 seconds). Until it finishes, the previous undercut plays. When done it shows "Ready (s) at Morph 1: 1 : x : y".
@@ -221,7 +221,7 @@ When Body is Rod, a bend and twist editor appears in the middle. Draw the **bend
 
 - Left is the start of the rod and right the end. Drag the 13 points of each graph up or down (bend ±100, twist ±60, in 1/m). Double-click a point to set it to 0. Bend alone gives a shape in a plane; adding twist makes it three-dimensional.
 - The length always stays 60 cm; only the shape changes, like bending a wire. A bend of 100 is a curve with a 1 cm radius.
-- Moving a point switches Shape to Custom. While Shape is not Custom, the right of the heading shows the shape that is playing (for example "Fork is playing").
+- The points can be moved only when Shape is Custom. Otherwise the graphs show an approximation of the bend and twist of the current shape (Straight to Helix).
 - **Preset...** loads a starting shape. Straight, Fork, Triangle and Helix approximate the fixed shapes (Fork and Helix have almost the same overtone ratios; Triangle has rounded corners and its 4th ratio is about 5% lower). Wire cannot be drawn with 13 points, so **Free** (a freely bent curve) is offered instead.
 - The calculation runs when you release the mouse (0.3 to 1 second). Until it finishes, the previous shape plays (Straight at first).
 - The modes played by the bow and feedback (Low, Mid, High) are chosen for each shape: the mode that bows most stably among ratios to the lowest mode below 1.5 (Low), 1.5 to 5 (Mid) and 5 to 12 (High). Their ratios are shown on the right. If one does not bow well, the page says it may not sustain.
@@ -491,7 +491,7 @@ If a note did not sustain the selected mode, the right end of the strip below th
 | Condition | What to try |
 |---|---|
 | The bow point is close to a node of the bowed mode (warning on the Position page) | Move the bow point (B). Double-click it to return it to the start |
-| A mode is hard to bow on the drawn shape (shown on the Custom page) | Choose another Bow mode. Change the shape slightly |
+| A mode is hard to bow on the drawn shape (shown on the Shape page) | Choose another Bow mode. Change the shape slightly |
 | Very high notes on a bent plate | Set Bow mode to Low. Reduce Morph |
 | Extreme bow pressure or speed | Bring Pressure and Speed closer to 1 |
 

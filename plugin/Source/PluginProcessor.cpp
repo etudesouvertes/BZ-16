@@ -255,14 +255,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"body", 1}, "Body", StringArray {"Plate", "Drum", "Bar", "Rod"}, 0));
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"plateshape", 1}, "Plate shape",
                                                  StringArray {"Dome", "Saddle", "Gutter", "Free", "Custom"}, 0));
-    // Drum の輪郭。Standard: 角の丸い正方形、Custom: Custom ページで描いた輪郭
+    // Drum の輪郭。Standard: 角の丸い正方形、Custom: Shape ページで描いた輪郭
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"drumshape", 1}, "Drum shape", StringArray {"Standard", "Custom"}, 0));
     // 板の縁 (発音時に決まる)。Free: 全周自由端 (以前の板)、Clamped: 全周固定
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"edge", 1}, "Edge", StringArray {"Free", "Clamped"}, 0));
     // Body が Rod のときの棒の形 (発音時に決まる。形は固定)
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"rodshape", 1}, "Rod shape",
                                                  StringArray {"Straight", "Fork", "Triangle", "Helix", "Wire", "Custom"}, 0));
-    // Body が Bar のときの裏の削り (ID は以前の名前のまま)。Standard: 既存の Bar、Custom: Custom ページで描いた削り (Morph 0 は削らない棒、1 で描いた形)
+    // Body が Bar のときの裏の削り (ID は以前の名前のまま)。Standard: 既存の Bar、Custom: Shape ページで描いた削り (Morph 0 は削らない棒、1 で描いた形)
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"barprofile", 1}, "Bar shape", StringArray {"Standard", "Custom"}, 0));
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"exciter", 1}, "Exciter",
                                                  StringArray {"Mallet", "Bow", "Feedback"}, 0));

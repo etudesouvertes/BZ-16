@@ -73,6 +73,15 @@ private:
     bool drumBody() const;  // Body が Drum (輪郭だけを描く。高さは使わない)
     int shownDrum = -1;
     void updateBody();
+    // 今の Body の形が Custom なら描ける。Custom 以外では、図は今鳴っている形を見るだけにして、ボタンで Custom に写して描き始める
+    bool editable() const;
+    void targetShape(Heights& th, Outline& to) const;  // 図に出す形 (Custom なら描いた形、ほかは今の形)
+    juce::String shapeName() const;                   // 今の形の名前 (Dome、Standard など)
+    void copyToCustom();
+    int shownEditable = -1;
+    void updateEditable();
+    void updateDesc();  // 右の説明 (Custom かどうか・今の形の名前で変わる)
+    juce::TextButton copyButton;
     Shape3DView view3d;  // 左の立体の図 (見るだけ)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ShapeView)

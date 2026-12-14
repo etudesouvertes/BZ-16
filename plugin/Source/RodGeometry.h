@@ -1,4 +1,4 @@
-// 棒の形 (画面用、data/tables_rod/rod_geom.json を埋め込んだもの)。Position ページと Custom ページ (RodView) で共用。
+// 棒の形 (画面用、data/tables_rod/rod_geom.json を埋め込んだもの)。Position ページと Shape ページ (RodView) で共用。
 // Bar: 段ごとの厚さの割合 (Morph の 11 段 × 長さ方向 200 点、最大 1)。Rod: 形ごとの中心線 (101 点、m、重心が原点)。
 #pragma once
 #include "Engine.h"

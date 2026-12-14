@@ -1,4 +1,4 @@
-// Custom ページで Surface が Bar・Rod のときに出す、見るだけの棒のページ (板の編集の代わり)。
+// Shape ページで Surface が Bar・Rod のときに出す、見るだけの棒のページ (板の編集の代わり)。
 // 左に棒の立体の図 (Bar は直方体の裏を削った形、厚さは 2 倍に強調。Rod は中心線を太い線で)。ドラッグで回す、ホイールで拡大・縮小、
 // ダブルクリックで初期の向き。打点・弓・収音点の印も描く。右に倍音の比、弓・フィードバックで鳴らすモード、位置。
 // Bar では真ん中に裏の削りのエディター (Bar profile: Custom): 横から見た棒に制御点 5 つ (中央〜端、左右対称) を上下にドラッグ、
@@ -67,6 +67,10 @@ private:
     int rodDragGraph = -1, rodDragIdx = -1;
     bz16::RodStatus rodStatus;
     juce::ComboBox rodPresetBox;
+    // 形が Custom 以外のとき: 図は今の形を見るだけ。このボタンで今の形を Custom に写して描き始める
+    juce::TextButton copyButton;
+    void copyToCustom();
+    bool rodWire() const { return rodAxis() == 5; }  // Wire は曲げ・ねじれの 13 点で表せない
     juce::TextButton marimbaButton {"Marimba 1:4:10"}, xyloButton {"Xylophone 1:3:6"}, tuneButton {"Tune"}, resetButton {"Reset"};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(RodView)
