@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "AppSettings.h"
 
 namespace {
 constexpr int kStripH = 104;   // 共通の帯 (選択とつまみ)。つまみは以前の Main の約 8 割の大きさ
@@ -15,6 +16,14 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
       keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), shapeView(p), rodView(p), positionView(p), scopeView(p.scopeTap), miniScope(p.scopeTap, true),
       aboutDialog(p.wrapperType)
 {
+    content.onPaint = [this](juce::Graphics& g) { paintContent(g); };
+    // 最初の拡大率: プロジェクト → settings.xml → 100%
+    if (proc.uiScale.load() > 0.0f)
+        uiScale = proc.uiScale.load();
+    else if (const auto saved = AppSettings::getString("uiScale"); saved.isNotEmpty())
+        uiScale = saved.getFloatValue();
+    uiScale = juce::jlimit(kMinScale, kMaxScale, uiScale);
+    savedScale = uiScale;
     addChildComponent(shapeView);
     addChildComponent(rodView);
     addChildComponent(positionView);
@@ -240,7 +249,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
 
     aboutButton.setWantsKeyboardFocus(false);
     aboutButton.onClick = [this] {
-        aboutDialog.setBounds(getLocalBounds());
+        aboutDialog.setBounds(content.getLocalBounds());
         aboutDialog.open();
     };
     addAndMakeVisible(aboutButton);
@@ -259,10 +268,26 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     miniScopeButton.onClick = [this] { setMiniScopeShown(!proc.miniScopeShown.load()); };
     addAndMakeVisible(miniScopeButton);
 
+    // 画面の拡大率 (JA/EN の左)
+    for (const int pct : {75, 100, 125, 150, 200})
+        scaleBox.addItem(juce::String(pct) + "%", pct);
+    scaleBox.onChange = [this] {
+        if (const int pct = scaleBox.getSelectedId(); pct > 0) setUiScale(float(pct) / 100.0f);
+    };
+    scaleBox.setWantsKeyboardFocus(false);
+    addAndMakeVisible(scaleBox);
+
+    // ここまでに置いた部品を content へ移す (表示・非表示と重なりの順はそのまま)
+    for (auto* c : juce::Array<juce::Component*>(getChildren()))
+        content.addChildComponent(c);
+    addAndMakeVisible(content);
+    setResizable(true, true);  // 右下の角のドラッグ (DAW が受け付ければ、窓の縁でも)
+
     miniScopeButton.setToggleState(proc.miniScopeShown.load(), juce::dontSendNotification);
     setMiniKeyboardShown(proc.miniKeyboardShown.load());
     setPage(proc.editorPage);
     applyLanguage();
+    refreshScaleBox();
     startTimer(200);  // 最初の回で鍵盤へキーボードの入力を向ける。その後は言語の切り替えを見る
 }
 
@@ -362,6 +387,7 @@ void BZ16Editor::applyLanguage()
     saveButton.setTooltip(tr("全部の設定と描いた形をファイルに保存します", "Save all settings and the custom shape to a file"));
     loadButton.setTooltip(tr("設定と描いた形をファイルから読み込みます", "Load settings and the custom shape from a file"));
     factoryBox.setTooltip(tr("工場出荷のプリセット", "Factory presets"));
+    scaleBox.setTooltip(tr("画面の大きさ（右下の角のドラッグでも変えられます）", "Window size (you can also drag the bottom-right corner)"));
     aboutButton.setTooltip(tr("版・使っている部品・プリセットのフォルダー", "Version, components and preset folder"));
     wheelSlider.setTooltip(tr("モジュレーションホイール: Morph を、つまみの値から 1 まで動かします",
                               "Mod wheel: moves Morph from the knob value up to 1"));
@@ -410,15 +436,64 @@ void BZ16Editor::setMiniScopeShown(bool shown)
     updateWindowSize();
 }
 
+int BZ16Editor::baseHeight() const
+{
+    return kFullHeight - (proc.miniKeyboardShown.load() ? 0 : kKeysH) + (proc.miniScopeShown.load() ? kMiniScopeH : 0);
+}
+
+// 画面に収まる大きさまで (ウィンドウのある画面。まだ画面に出ていなければメイン画面)
+float BZ16Editor::maxScale() const
+{
+    float m = kMaxScale;
+    const auto& displays = juce::Desktop::getInstance().getDisplays();
+    const auto* d = getPeer() != nullptr ? displays.getDisplayForRect(getScreenBounds()) : nullptr;
+    if (d == nullptr) d = displays.getPrimaryDisplay();
+    if (d != nullptr) m = juce::jmin(m, float(d->userBounds.getWidth()) / float(kWidth), float(d->userBounds.getHeight()) / float(baseHeight()));
+    return juce::jmax(kMinScale, m);
+}
+
+void BZ16Editor::setUiScale(float scale)
+{
+    uiScale = juce::jlimit(kMinScale, maxScale(), scale);
+    updateWindowSize();
+    refreshScaleBox();
+}
+
+void BZ16Editor::refreshScaleBox()
+{
+    const int pct = juce::roundToInt(uiScale * 100.0f);
+    for (int i = 0; i < scaleBox.getNumItems(); ++i)
+        scaleBox.setItemEnabled(scaleBox.getItemId(i), float(scaleBox.getItemId(i)) / 100.0f <= maxScale() + 0.001f);
+    if (scaleBox.indexOfItemId(pct) >= 0)
+        scaleBox.setSelectedId(pct, juce::dontSendNotification);
+    else
+        scaleBox.setText(juce::String(pct) + "%", juce::dontSendNotification);  // 角のドラッグで決めた半端な大きさ
+}
+
 void BZ16Editor::updateWindowSize()
 {
-    const int h = kFullHeight - (proc.miniKeyboardShown.load() ? 0 : kKeysH) + (proc.miniScopeShown.load() ? kMiniScopeH : 0);
-    if (getHeight() != h || getWidth() != kWidth) setSize(kWidth, h);
-    else resized();
+    // 制限を変える途中で一時的に違う大きさになっても、拡大率は変えない
+    const float target = uiScale;
+    {
+        const juce::ScopedValueSetter<bool> busy(settingSize, true);
+        const int h = baseHeight();
+        const float maxS = juce::jmax(target, maxScale());
+        setResizeLimits(juce::roundToInt(kWidth * kMinScale), juce::roundToInt(h * kMinScale),
+                        juce::roundToInt(kWidth * maxS), juce::roundToInt(h * maxS));
+        if (auto* c = getConstrainer()) c->setFixedAspectRatio(double(kWidth) / double(h));
+        uiScale = target;
+        setSize(juce::roundToInt(kWidth * target), juce::roundToInt(h * target));
+        resized();
+    }
     keyboard.grabKeyboardFocus();
 }
 
-BZ16Editor::~BZ16Editor() { stopTimer(); }
+BZ16Editor::~BZ16Editor()
+{
+    stopTimer();
+    if (std::abs(uiScale - savedScale) > 0.0005f)  // 変えてすぐ閉じたときも覚える
+        AppSettings::setString("uiScale", juce::String(uiScale, 3));
+}
 
 void BZ16Editor::setPage(int p)
 {
@@ -466,6 +541,16 @@ void BZ16Editor::timerCallback()
         keyboard.grabKeyboardFocus();
     }
     if (Lang::version() != shownLang) applyLanguage();  // 他のインスタンスで切り替えた場合も
+    // 拡大率は、変わってから 1 秒ほど落ち着いたら settings.xml に覚える (ドラッグ中に何度も書かない)
+    if (std::abs(uiScale - savedScale) > 0.0005f) {
+        if (++scaleSaveTicks >= 5) {
+            AppSettings::setString("uiScale", juce::String(uiScale, 3));
+            savedScale = uiScale;
+            scaleSaveTicks = 0;
+            refreshScaleBox();
+        }
+    } else
+        scaleSaveTicks = 0;
     {
         const auto t = sustainNotice.poll(proc);
         if (sustainLabel.getText() != t) sustainLabel.setText(t, juce::dontSendNotification);
@@ -607,7 +692,9 @@ void BZ16Editor::updateKeysHint()
                      juce::dontSendNotification);
 }
 
-void BZ16Editor::paint(juce::Graphics& g)
+void BZ16Editor::paint(juce::Graphics& g) { g.fillAll(juce::Colour(0xff1e2126)); }
+
+void BZ16Editor::paintContent(juce::Graphics& g)
 {
     g.fillAll(juce::Colour(0xff1e2126));
     g.setColour(juce::Colours::white.withAlpha(0.85f));
@@ -615,7 +702,7 @@ void BZ16Editor::paint(juce::Graphics& g)
     g.drawText("BZ-16", 16, 8, 200, 28, juce::Justification::centredLeft);
     g.setFont(juce::FontOptions(12.f));
     g.setColour(juce::Colours::white.withAlpha(0.5f));
-    g.drawText("Etudes ouvertes - prototype", 16, 32, 300, 16, juce::Justification::centredLeft);
+    g.drawText("Etudes ouvertes", 16, 32, 300, 16, juce::Justification::centredLeft);
     // 共通の帯の区切り (板｜励振｜出力)
     g.setColour(juce::Colours::white.withAlpha(0.12f));
     for (int x : groupLines)
@@ -631,23 +718,36 @@ void BZ16Editor::paint(juce::Graphics& g)
 
 void BZ16Editor::resized()
 {
-    auto r = getLocalBounds().reduced(12);
+    // 角のドラッグや DAW が大きさを変えたときも、幅から拡大率を決め直す
+    if (getWidth() > 0 && !settingSize)
+        uiScale = juce::jlimit(kMinScale, kMaxScale, float(getWidth()) / float(kWidth));
+    proc.uiScale = uiScale;
+    content.setTransform(juce::AffineTransform::scale(uiScale));
+    content.setBounds(0, 0, kWidth, baseHeight());
+    layoutContent();
+}
+
+void BZ16Editor::layoutContent()
+{
+    auto r = content.getLocalBounds().reduced(12);
     {
         auto top = r.removeFromTop(44).removeFromTop(28);
         languageSwitch.setBounds(top.removeFromRight(56).withSizeKeepingCentre(56, 20));
-        top.removeFromRight(8);
+        top.removeFromRight(6);
+        scaleBox.setBounds(top.removeFromRight(70));
+        top.removeFromRight(6);
         aboutButton.setBounds(top.removeFromRight(60));
         top.removeFromRight(6);
         loadButton.setBounds(top.removeFromRight(68));
         top.removeFromRight(6);
         saveButton.setBounds(top.removeFromRight(68));
         top.removeFromRight(6);
-        factoryBox.setBounds(top.removeFromRight(140));
+        factoryBox.setBounds(top.removeFromRight(120));
         top.removeFromRight(8);
         miniKeyboardButton.setBounds(top.removeFromRight(110));
         top.removeFromRight(6);
         miniScopeButton.setBounds(top.removeFromRight(90));
-        top.removeFromLeft(160);
+        top.removeFromLeft(100);  // タイトル (BZ-16 と小さい Etudes ouvertes)
         for (auto [b, w] : {std::pair {&shapeTab, 70}, std::pair {&modTab, 94}, std::pair {&positionTab, 74}, std::pair {&scopeTab, 60}, std::pair {&fxTab, 68}}) {
             b->setBounds(top.removeFromLeft(w));
             top.removeFromLeft(3);
@@ -711,7 +811,7 @@ void BZ16Editor::resized()
 
     // 下: 鍵盤の行と鍵盤 (どのページでも出す)。Mini Keyboard を隠したら、鍵盤は高さ 0 で残す (キー入力は受ける)
     if (!proc.miniKeyboardShown.load()) {
-        keyboard.setBounds(0, getHeight() + 10, r.getWidth(), 1);  // 窓の外 (見えないが、キー入力は受ける)
+        keyboard.setBounds(0, content.getHeight() + 10, r.getWidth(), 1);  // 窓の外 (見えないが、キー入力は受ける)
     } else {
         auto bottom = r.removeFromBottom(26 + 6 + kKeyboardH);
         r.removeFromBottom(6);
@@ -743,7 +843,7 @@ void BZ16Editor::resized()
         if (page == 4) r = r.withBottom(band.getBottom());
     }
 
-    aboutDialog.setBounds(getLocalBounds());
+    aboutDialog.setBounds(content.getLocalBounds());
 
     // ページの中身 (r)
     positionView.setBounds(r);

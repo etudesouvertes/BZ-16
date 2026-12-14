@@ -1,5 +1,5 @@
 // アプリの設定 (プリセットとは別)。%APPDATA%\Etudes ouvertes\BZ-16\settings.xml (Standalone と VST3 で共通)
-//   lastPresetFolder: Save... / Load... で最後に使ったフォルダー、language: 画面の言語 ("ja" / "en")
+//   lastPresetFolder: Save... / Load... で最後に使ったフォルダー、language: 画面の言語 ("ja" / "en")、uiScale: 画面の拡大率
 #pragma once
 #include <juce_data_structures/juce_data_structures.h>
 

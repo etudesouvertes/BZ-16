@@ -23,7 +23,8 @@ public:
     explicit BZ16Editor(BZ16Processor&);
     ~BZ16Editor() override;
     void paint(juce::Graphics&) override;
-    void resized() override;
+    void resized() override;  // 大きさから拡大率を決め、中身を配置する
+    static constexpr float kMinScale = 0.6f, kMaxScale = 2.0f;
 
 private:
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
@@ -49,6 +50,22 @@ private:
     void setMiniKeyboardShown(bool shown);  // 言語を切り替えたら文言を入れ直す
 
     BZ16Processor& proc;
+    // 画面の拡大・縮小 (AD-6 と同じ): 部品はすべて content に置き、content ごと拡大率をかける
+    struct Content final : public juce::Component {
+        std::function<void(juce::Graphics&)> onPaint;
+        void paint(juce::Graphics& g) override { if (onPaint) onPaint(g); }
+    };
+    Content content;
+    void paintContent(juce::Graphics&);
+    void layoutContent();  // 拡大前の大きさで配置する
+    int baseHeight() const;  // 拡大前の高さ (Mini Keyboard / Mini Scope の表示で変わる)
+    float maxScale() const;  // 画面に収まる大きさまで
+    void setUiScale(float scale);
+    void refreshScaleBox();
+    float uiScale = 1.0f, savedScale = -1.0f;
+    int scaleSaveTicks = 0;
+    bool settingSize = false;  // updateWindowSize の途中 (大きさから拡大率を決め直さない)
+    juce::ComboBox scaleBox;   // 拡大率の選択 (上の行、JA/EN の左)
     std::array<Choice, 6> choices;
     std::array<Choice, 4> shapes;  // Body ごとの形 (Plate shape・Drum shape・Bar shape・Rod shape)。Body の下に 1 つだけ出す
     int shownBody = -1;
@@ -106,7 +123,7 @@ private:
     void updateWindowSize();
     LanguageSwitch languageSwitch;
     AboutDialog aboutDialog;
-    juce::TooltipWindow tooltipWindow {this, 600};
+    juce::TooltipWindow tooltipWindow {&content, 600};
     int shownLang = -1;        // 文言を入れた時の Lang::version()
     bool focusPending = true;  // 開いた直後に鍵盤へキーボードの入力を向ける
     int octave = 5;  // PC キーボードの A が C4 (ノート60)

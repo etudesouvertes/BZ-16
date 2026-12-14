@@ -29,7 +29,8 @@ From left to right, the top row has:
 4. **Factory...:** selects a factory preset (chapter 11).
 5. **Save... / Load...:** saves the settings to a file and loads them (chapter 11).
 6. **About:** shows the version, the licence (GNU AGPLv3), links to the source code and the full licence text, the components used and the preset folder. Please include the version when you report a problem. Close it with "×", the Esc key or a click outside the box.
-7. **JA / EN:** display language.
+7. **Window size (100% etc.):** choose from 75% to 200%. You can also drag the bottom-right corner (or the window edge, if your DAW allows it). The size is remembered for next time. Sizes that do not fit on your screen are disabled.
+8. **JA / EN:** display language.
 
 The strip just below the top row holds the plate, exciter and output settings (chapter 4). It can be used on every page.
 
