@@ -185,7 +185,12 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     saveButton.onClick = [this] { savePreset(); };
     {
         const auto& fp = p.factoryPresets();
-        for (int i = 0; i < fp.size(); ++i) factoryBox.addItem(fp[i].name, i + 1);
+        juce::String cat;  // 名前の "Category - " ごとに見出しを入れる (並びはファイル名の番号の順)
+        for (int i = 0; i < fp.size(); ++i) {
+            const auto c = fp[i].name.upToFirstOccurrenceOf(" - ", false, false);
+            if (c != cat) factoryBox.addSectionHeading(cat = c);
+            factoryBox.addItem(fp[i].name, i + 1);
+        }
         factoryBox.setTextWhenNothingSelected("Factory...");
         factoryBox.setWantsKeyboardFocus(false);
         factoryBox.onChange = [this] {
@@ -552,13 +557,13 @@ void rememberPresetFolder(const juce::File& f)
 void BZ16Editor::savePreset()
 {
     const auto dir = lastPresetFolder();
-    chooser = std::make_unique<juce::FileChooser>(Lang::tr("プリセットを保存", "Save preset"), dir.getChildFile("My preset.json"), "*.json");
+    chooser = std::make_unique<juce::FileChooser>(Lang::tr("プリセットを保存", "Save preset"), dir.getChildFile("My preset.bz16"), "*.bz16");  // 中身は JSON のテキスト
     chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
                              | juce::FileBrowserComponent::warnAboutOverwriting,
                          [this](const juce::FileChooser& fc) {
                              auto f = fc.getResult();
                              if (f == juce::File {}) return;
-                             if (!f.hasFileExtension("json")) f = f.withFileExtension("json");
+                             if (!f.hasFileExtension("bz16")) f = f.withFileExtension("bz16");
                              const auto err = proc.savePreset(f);
                              if (err.isEmpty()) rememberPresetFolder(f);
                              if (err.isNotEmpty())
@@ -570,7 +575,7 @@ void BZ16Editor::savePreset()
 void BZ16Editor::loadPreset()
 {
     const auto dir = lastPresetFolder();
-    chooser = std::make_unique<juce::FileChooser>(Lang::tr("プリセットを読み込む", "Load preset"), dir, "*.json");
+    chooser = std::make_unique<juce::FileChooser>(Lang::tr("プリセットを読み込む", "Load preset"), dir, "*.bz16;*.json");  // .json は以前の形式
     chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                          [this](const juce::FileChooser& fc) {
                              const auto f = fc.getResult();

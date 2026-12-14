@@ -75,7 +75,7 @@ BZ16Processor::BZ16Processor()
     const char* flatC = TablesClampedData::getNamedResource("dome_bin", flatSize);
     builder->setClampedData(tablesJsonC, flatC, size_t(flatSize));
 
-    // 工場出荷のプリセット: ファイル名 "NN Name.json" の順に並べ、名前は "Name"
+    // 工場出荷のプリセット: ファイル名 "NN Category - Name.bz16" の順に並べ、名前は "Category - Name"
     for (int i = 0; i < FactoryPresets::namedResourceListSize; ++i) {
         const char* data = FactoryPresets::getNamedResource(FactoryPresets::namedResourceList[i], size);
         const juce::String file = FactoryPresets::originalFilenames[i];

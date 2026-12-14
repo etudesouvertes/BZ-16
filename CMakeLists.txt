@@ -70,8 +70,8 @@ juce_add_binary_data(BZ16TablesRod
         data/bowmap/bowmap_rod.txt)
 target_link_libraries(BZ16 PUBLIC BZ16TablesRod)
 
-# 工場出荷のプリセット (python/make_factory_presets.py が作る presets/factory/NN Name.json)
-file(GLOB BZ16_FACTORY_PRESETS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/presets/factory/*.json)
+# 工場出荷のプリセット (python/make_factory_presets.py が作る presets/factory/NN Category - Name.bz16、中身は JSON)
+file(GLOB BZ16_FACTORY_PRESETS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/presets/factory/*.bz16)
 # About の画面のロゴ (Études ouvertes のロゴ。ライセンスの対象外、Resources/Icons/README.md)
 juce_add_binary_data(BZ16Brand
     HEADER_NAME BrandData.h

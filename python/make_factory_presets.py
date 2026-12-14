@@ -1,8 +1,8 @@
-"""工場出荷のプリセット (候補) を JSON で書き出す。
+"""工場出荷のプリセット (候補) を書き出す (拡張子 .bz16、中身は JSON のテキスト)。
 
 形式はプラグインの Save... と同じ ({"format":"BZ-16 preset","version":1,"params","custom","outline"})。
 "note" はプラグインが読まない説明欄。
-出力: <リポジトリ>/presets/factory/NN Name.json と 書類/Etudes ouvertes/BZ-16/Presets/Factory/ (仕分け用の写し)
+出力: <リポジトリ>/presets/factory/NN Category - Name.bz16 と 書類/Etudes ouvertes/BZ-16/Presets/Factory/ (仕分け用の写し)
 使い方: python make_factory_presets.py [--no-copy]
 """
 import json
@@ -179,19 +179,33 @@ PRESETS = [
 ]
 
 
+# カテゴリーの順 (番号はこの順、同じカテゴリーの中は PRESETS に書いた順)
+CATEGORIES = ["Mallet", "Bow", "Feedback", "Morph", "Drum", "Bar", "Rod"]
+EXT = ".bz16"
+
+
+def ordered():
+    cat = lambda name: CATEGORIES.index(name.split(" - ")[0])
+    return sorted(PRESETS, key=lambda p: cat(p[0]))  # sorted は安定なので、カテゴリーの中は書いた順
+
+
 def main():
     root = Path(__file__).resolve().parent.parent
     out = root / "presets" / "factory"
     out.mkdir(parents=True, exist_ok=True)
-    for f in out.glob("*.json"):
-        f.unlink()
-    for i, (name, data) in enumerate(PRESETS, 1):
-        (out / f"{i:02d} {name}.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+    old = [f.name for f in out.iterdir() if f.suffix in (".json", EXT)]  # 以前の番号・拡張子のファイル (書類の写しも消す)
+    for name in old:
+        (out / name).unlink()
+    for i, (name, data) in enumerate(ordered(), 1):
+        (out / f"{i:02d} {name}{EXT}").write_text(json.dumps(data, indent=2), encoding="utf-8")
     print(f"{len(PRESETS)} presets -> {out}")
     if "--no-copy" not in sys.argv:
         docs = Path.home() / "Documents" / "Etudes ouvertes" / "BZ-16" / "Presets" / "Factory"
         docs.mkdir(parents=True, exist_ok=True)
-        for f in out.glob("*.json"):
+        for name in old:  # 書類の側は、以前このスクリプトが写したファイルだけを消す
+            if (docs / name).exists():
+                (docs / name).unlink()
+        for f in out.glob("*" + EXT):
             shutil.copy2(f, docs / f.name)
         print(f"copied -> {docs}")
 

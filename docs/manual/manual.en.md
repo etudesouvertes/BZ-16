@@ -262,7 +262,7 @@ The view on the left shows the drawn shape in 3D. It is for viewing only.
 
 ## 6. Modulation page
 
-![Figure 4 Modulation page (factory preset "29 Drum - Snare")](images/en/modulation.png)
+![Figure 4 Modulation page (factory preset "Drum - Snare")](images/en/modulation.png)
 
 The upper row (Morph modulation) bends the plate on each note, separately for each note. This is added to the bending set by Morph and the mod wheel. The lower row (Drum and release) is described in the "Drum and release" section below.
 
@@ -473,7 +473,7 @@ Select them with "Factory..." in the top row. They also appear in your DAW's pro
 
 ### Saving and loading
 
-- "Save..." saves all parameters and the drawn shape (height and outline) in one file (.json).
+- "Save..." saves all parameters and the drawn shape (height and outline) in one file (.bz16; the contents are JSON text). Load... also reads the older .json files.
 - The effect settings (chapter 9) are saved too. The FX switch is not.
 - "Load..." loads one. Files saved by older versions can be loaded too. Settings missing from the file keep their current values, except the strike, bow and pickup positions and the mallet type, which return to their defaults, Edge, which becomes Free, and the effects, which are all turned off. The factory presets also have the effects off. The single Surface choice of earlier versions is converted to Body and Shape (Drumhead becomes Drum, with Drum Shape set to Custom if an outline was drawn). Projects are converted the same way.
 - The default folder is "Documents\\Etudes ouvertes\\BZ-16\\Presets". BZ-16 remembers the last folder you used. "Open" in the About window opens this folder.
