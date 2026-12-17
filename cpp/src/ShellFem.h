@@ -711,7 +711,58 @@ private:
 public:
     int fixedNodes() const { return nFixed; }  // 固定した節点 (頂点と辺の中点) の数 (確認用)
 
+    // ---- 縮約モデル用 (cpp/tools/harmonicopt、2026-12-18) ----
+    const SpMat& stiffness0() const { return K0; }
+    const SpMat& massMatrix() const { return Mm; }
+    int rigidModes() const { return nRigid; }
+    static Eigen::MatrixXd mul(const SpMat& S, const Eigen::MatrixXd& X, int threads) { return spmm(S, X, threads); }
+    void mOrthonormalizeAgainst(const Eigen::MatrixXd& Q, Eigen::MatrixXd& W, int threads) const { mOrthonormalize(Q, W, threads); }
+    // 全自由度のベクトルの列 V の、点 (x, y) でのたわみ w (計算点と同じ Morley の補間)。[点][列]
+    Eigen::MatrixXd wAt(const Eigen::MatrixXd& V, const std::vector<std::array<double, 2>>& pts) const
+    {
+        Eigen::MatrixXd out(Eigen::Index(pts.size()), V.cols());
+        for (size_t p = 0; p < pts.size(); ++p) {
+            const int e = locate(pts[p][0], pts[p][1]);
+            double w6[6];
+            morleyAt(elems[size_t(e)], pts[p][0], pts[p][1], w6, nullptr);
+            out.row(Eigen::Index(p)).setZero();
+            for (int i = 0; i < 6; ++i) out.row(Eigen::Index(p)) += w6[i] * V.row(nU + elems[size_t(e)].wd[i]);
+        }
+        return out;
+    }
+    // 同じことを表の計算点 (mesh->probe) で。[ng][列]
+    Eigen::MatrixXd gridW(const Eigen::MatrixXd& V) const
+    {
+        Eigen::MatrixXd out(mesh->ng, V.cols());
+        for (int g = 0; g < mesh->ng; ++g) {
+            const auto& el = elems[size_t(probeTri[size_t(g)])];
+            out.row(g).setZero();
+            for (int i = 0; i < 6; ++i) out.row(g) += probeW[size_t(g)][size_t(i)] * V.row(nU + el.wd[i]);
+        }
+        return out;
+    }
+
 private:
+    // 点 (x, y) を含む三角形 (外なら最も近いもの)
+    int locate(double x, double y) const
+    {
+        int best = -1;
+        double bestMin = -1e30;
+        for (int e = 0; e < mesh->nt; ++e) {
+            const int* tv = &mesh->t[size_t(e) * 3];
+            const double* a = &mesh->p[size_t(tv[0]) * 2];
+            const double* b = &mesh->p[size_t(tv[1]) * 2];
+            const double* c = &mesh->p[size_t(tv[2]) * 2];
+            const double det = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+            const double l1 = ((x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (y - a[1])) / det;
+            const double l2 = ((b[0] - a[0]) * (y - a[1]) - (x - a[0]) * (b[1] - a[1])) / det;
+            const double mn = std::min({1 - l1 - l2, l1, l2});
+            if (mn > bestMin) { bestMin = mn; best = e; }
+            if (mn >= 0) break;
+        }
+        return best;
+    }
+
     void locateProbes()
     {
         probeTri.assign(size_t(mesh->ng), -1);
