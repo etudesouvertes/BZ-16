@@ -34,6 +34,8 @@ static constexpr double kPi = 3.141592653589793;
 static const char* kRomPath = "../out/harmonic/rom.bin";
 constexpr int kBow = 1;      // Low
 constexpr int kNM = 30;      // 見るモードの数 (剛体を除く)
+// そろえる倍音の上限 (2〜kH 倍)。環境変数 BZ_HMAX (2〜8、既定 6)
+static const int kH = [] { const char* e = std::getenv("BZ_HMAX"); return e ? std::clamp(std::atoi(e), 2, 8) : 6; }();
 
 // 弓・収音点 (Engine の Positions と同じ)
 static std::vector<std::array<double, 2>> places()
@@ -241,8 +243,8 @@ struct Report {
     double fb = 0, qb = 0, qp = 0;     // 弓のモードの周波数、弓の点・収音点 (L・R の小さい方) の値の平板に対する比
     int track = -1;                    // k=1 での弓のモードの番号
     double near = 0;                   // 弓のモードに最も近いほかのモードとの差 (セント)
-    int hm[3] {};                      // 2・3・4 倍に選んだモード
-    double hc[3] {}, hr[3] {};         // そのずれ (セント) と結合の比
+    int hm[7] {};                      // 2〜8 倍に選んだモード
+    double hc[7] {}, hr[7] {};         // そのずれ (セント) と結合の比
 };
 
 // 1 つの段のモード (周波数、[点 3][M] の値、[ng][M] の値)
@@ -253,15 +255,17 @@ static Report evaluate(const StepModes& s, int b, const double* flat3)
     Report r;
     r.track = b;
     const int M = int(s.f.size());
-    auto pk = [&](int n) { return std::sqrt(0.5 * (s.P(1, n) * s.P(1, n) + s.P(2, n) * s.P(2, n))); };
+    // 収音: プラグインの左右の和 (左 = L、右 = (1-W)L + W·g·s·R、s は弓のモードで右の極性を左に合わせる符号)
+    const double W = 0.7, g = 1.26, sgn = s.P(1, b) * s.P(2, b) < 0 ? -1.0 : 1.0;
+    auto pk = [&](int n) { return std::abs((2 - W) * s.P(1, n) + W * g * sgn * s.P(2, n)) / 2; };
     const double fb = s.f[size_t(b)];
     r.fb = fb;
     const double cb = std::abs(s.P(0, b)) * pk(b);
     r.qb = std::abs(s.P(0, b)) / std::abs(flat3[0]);
     r.qp = std::min(std::abs(s.P(1, b)) / std::abs(flat3[1]), std::abs(s.P(2, b)) / std::abs(flat3[2]));
     double cost = 0;
-    const double wh[3] = {1.0, 1.0, 0.7};
-    for (int hi = 0; hi < 3; ++hi) {
+    const double wh[7] = {1.0, 1.0, 0.8, 0.6, 0.6, 0.5, 0.5};
+    for (int hi = 0; hi < kH - 1; ++hi) {
         const int h = hi + 2;
         double best = 1e18;
         for (int n = 0; n < M; ++n) {
@@ -343,7 +347,7 @@ struct RomEval {
 static void printReport(const char* tag, const Report& r)
 {
     std::printf("%s 費用 %7.2f  弓 m%-2d 弓点%.2f 収音%.2f 隣%4.0fct |", tag, r.cost, r.track, r.qb, r.qp, r.near);
-    for (int i = 0; i < 3; ++i) std::printf("  x%d m%-2d %+6.1fct 結合%.2f", i + 2, r.hm[i], r.hc[i], r.hr[i]);
+    for (int i = 0; i < kH - 1; ++i) std::printf("  x%d m%-2d %+6.1fct 結合%.2f", i + 2, r.hm[i], r.hc[i], r.hr[i]);
     std::printf("\n");
 }
 
@@ -489,7 +493,7 @@ int main(int argc, char** argv)
         for (double x : y) rms += x * x;
         std::printf("%-40s %.1f〜%.1f 秒  基音 %.2f Hz  RMS %6.1f dB |", path.c_str(), ta, tb, best,
                     10 * std::log10(rms / double(y.size()) + 1e-30));
-        for (int h = 2; h <= 6; ++h) std::printf("  x%d %6.1f", h, 20 * std::log10(mag(h * best) / bm + 1e-30));
+        for (int h = 2; h <= 8; ++h) std::printf("  x%d %6.1f", h, 20 * std::log10(mag(h * best) / bm + 1e-30));
         std::printf("\n");
         return 0;
     }
@@ -593,6 +597,112 @@ int main(int argc, char** argv)
         std::printf("本計算 %.1f 秒\n", secs(t0));
         return 0;
     }
+    if (cmd == "bowgrid") {
+        // 弓圧 × 弓速の格子で、k=1 の形を C4 (と BZ_NOTES の比) で弓で 3 秒鳴らし、最後の 1 秒の
+        // プラグインの左右の和 ((2-W)L + W·g·s·R)/2 で、基音に対する 2〜8 倍の合計 (dB) と、狙ったモードで持続したかを出す。
+        // 形は 引数「名前=ファイル:行」(行は 1 から) か「flat」。弓圧・弓速は C4 に移調した板での値 (地図の格子)
+        FullEval fe(fem, mesh, dir, 16);
+        const bow::Place place {Positions::bowX, Positions::bowY, Positions::bowPickupX, Positions::bowPickupY,
+                                Positions::strikeX, Positions::strikeY};
+        const double FB[] = {0.18, 0.25, 0.35, 0.5, 0.7, 1.0, 1.4, 2.0, 2.8};
+        const double VB[] = {0.05, 0.075, 0.1, 0.15, 0.2, 0.3, 0.4};
+        constexpr int NF = 9, NV = 7;
+        std::vector<double> notes {1.0};
+        if (const char* e = std::getenv("BZ_NOTES")) { notes.clear(); std::istringstream ss(e); double x; while (ss >> x) notes.push_back(x); }
+        for (int ai = 3; ai < argc; ++ai) {
+            std::string arg = argv[ai], name = arg;
+            std::array<double, 16> h {};
+            if (const auto eq = arg.find('='); eq != std::string::npos) {
+                name = arg.substr(0, eq);
+                const auto col = arg.rfind(':');
+                const std::string file = arg.substr(eq + 1, col - eq - 1);
+                const int line = std::atoi(arg.c_str() + col + 1);
+                std::ifstream in(file);
+                std::string l;
+                for (int i = 0; i < line && std::getline(in, l); ++i) {}
+                std::istringstream ss(l);
+                double cst; ss >> cst;
+                for (auto& v : h) ss >> v;
+            }
+            fe(h, name);
+            std::vector<double> pR(fe.tab.nModes);
+            fe.tab.values(name, 1.0, Positions::bowPickupRX, Positions::bowPickupRY, pR.data());
+            for (double nr : notes) {
+                const auto s = bow::makeShape(fe.tab, name, 1.0, kBow, place, nr);
+                const int nm = int(s.w.size());
+                const double W = 0.7, g = 1.26, sgn = s.pp[kBow] * pR[kBow] < 0 ? -1.0 : 1.0;
+                std::vector<float> mix(static_cast<size_t>(nm));
+                for (int m = 0; m < nm; ++m) mix[size_t(m)] = float(((2 - W) * s.pp[size_t(m)] + W * g * sgn * pR[size_t(m)]) / 2);
+                std::vector<double> tot(NF * NV), lvl(NF * NV);
+                std::vector<int> okv(NF * NV);
+                std::atomic<int> next {0};
+                auto work = [&] {
+                    for (int j; (j = next++) < NF * NV;) {
+                        const double fb = FB[j / NV] * nr, vb = VB[j % NV];
+                        ModalVoice<float> v;
+                        v.prepare(nm, bow::kSR);
+                        v.setShape(s.w.data(), s.sig.data(), s.pb.data(), s.pp.data(), s.ps.data());
+                        v.v[kBow] = 0.05f;
+                        const int N = int(3.0 * bow::kSR), nr0 = int(0.1 * bow::kSR), last = int(1.0 * bow::kSR);
+                        std::vector<double> y;
+                        y.reserve(size_t(last));
+                        for (int t = 0; t < N; ++t) {
+                            v.tick(float(fb), float(t < nr0 ? vb * t / nr0 : vb), 0.f);
+                            if (t >= N - last) {
+                                double o = 0;
+                                for (int m = 0; m < nm; ++m) o += mix[size_t(m)] * v.v[m];
+                                y.push_back(o);
+                            }
+                        }
+                        int best = 0;
+                        for (int m = 0; m < nm; ++m) if (v.modeEnergy(m) > v.modeEnergy(best)) best = m;
+                        auto mag = [&](double fr) {
+                            double re = 0, im = 0;
+                            for (size_t t = 0; t < y.size(); ++t) {
+                                const double w = 0.5 - 0.5 * std::cos(2 * kPi * double(t) / double(y.size() - 1));
+                                re += w * y[t] * std::cos(2 * kPi * fr * double(t) / bow::kSR);
+                                im -= w * y[t] * std::sin(2 * kPi * fr * double(t) / bow::kSR);
+                            }
+                            return std::hypot(re, im);
+                        };
+                        const double f0n = s.w[kBow] / (2 * kPi);
+                        double f0 = f0n, a1 = 0;
+                        for (double c = -20; c <= 20; c += 0.5) {
+                            const double fr = f0n * std::pow(2.0, c / 1200), m = mag(fr);
+                            if (m > a1) { a1 = m; f0 = fr; }
+                        }
+                        double p = 0;
+                        for (int hh = 2; hh <= 8; ++hh) { const double m = mag(hh * f0) / a1; p += m * m; }
+                        double rms = 0;
+                        for (double x : y) rms += x * x;
+                        tot[size_t(j)] = 10 * std::log10(p + 1e-30);
+                        lvl[size_t(j)] = 10 * std::log10(rms / double(y.size()) + 1e-30);
+                        okv[size_t(j)] = best == kBow;
+                    }
+                };
+                std::vector<std::thread> pool;
+                for (int i = 0; i < 16; ++i) pool.emplace_back(work);
+                for (auto& th : pool) th.join();
+                std::printf("\n%s  音程 C4×%.2f  (2〜8 倍の合計 dB、× は持続せず別のモード、[ ] はプラグインのつまみの範囲)\n弓圧\\弓速",
+                            name.c_str(), nr);
+                for (double vb : VB) std::printf(" %7.3f", vb);
+                std::printf("\n");
+                for (int a = 0; a < NF; ++a) {
+                    std::printf("%6.2f   ", FB[a]);
+                    for (int b = 0; b < NV; ++b) {
+                        const size_t j = size_t(a * NV + b);
+                        const bool knob = FB[a] >= 0.35 * 0.7 - 1e-9 && FB[a] <= 0.35 * 1.4 + 1e-9 && VB[b] >= 0.15 * 0.7 - 1e-9 && VB[b] <= 0.15 * 1.4 + 1e-9;
+                        if (!okv[j]) std::printf("     %s ", knob ? "[×]" : " × ");
+                        else std::printf(knob ? " [%5.1f]" : "  %5.1f ", tot[j]);
+                    }
+                    std::printf("   | 音量");
+                    for (int b = 0; b < NV; ++b) std::printf(" %5.1f", lvl[size_t(a * NV + b)]);
+                    std::printf("\n");
+                }
+            }
+        }
+        return 0;
+    }
     if (cmd == "bowtest") {
         // opt.txt の上位 n 個 (と比べる形) を本計算で表にし、k=1 で弓の動作点を簡易な地図で選び、C3・C4・C5 で弓を
         // 3 秒鳴らして、収音点 (L) の最後の 1 秒の 1〜6 倍の大きさ (基音に対する dB) と持続を出す
@@ -619,7 +729,7 @@ int main(int argc, char** argv)
             const auto map = bow::quickMap(fe.tab, name, {kBow}, {place}, 16, 0.01, nullptr, nullptr, {1.0});
             const auto& p = map[0][0];
             std::printf("%-6s 弓 (%.2f, %.3f) 近傍 %d  | ", name.c_str(), p.fb, p.vb, p.robust);
-            for (int i = 0; i < 3; ++i) std::printf("x%d %+5.1fct ", i + 2, rep.hc[i]);
+            for (int i = 0; i < kH - 1; ++i) std::printf("x%d %+5.1fct ", i + 2, rep.hc[i]);
             std::printf("\n");
             for (double nr : {0.5, 1.0, 2.0}) {
                 double ratio;
@@ -658,7 +768,7 @@ int main(int argc, char** argv)
                 rms = std::sqrt(rms / double(y.size()));
                 std::printf("   %s 鳴ったモード m%-2d%s RMS %6.1f dB |", nr == 0.5 ? "C3" : nr == 1.0 ? "C4" : "C5", best,
                             best == kBow ? "   " : " ×", 20 * std::log10(rms + 1e-30));
-                for (int hh = 2; hh <= 6; ++hh) std::printf("  x%d %6.1f", hh, 20 * std::log10(mag(hh * f0) / a1 + 1e-30));
+                for (int hh = 2; hh <= 8; ++hh) std::printf("  x%d %6.1f", hh, 20 * std::log10(mag(hh * f0) / a1 + 1e-30));
                 std::printf("\n");
             }
         }

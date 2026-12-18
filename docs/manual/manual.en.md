@@ -156,8 +156,8 @@ The Shape slot shows the one shape choice for the current Body. Edge appears onl
 |---|---|
 | Morph | Amount of bending, from a flat plate (0) to the surface (1). The tension with Drum, the undercut with Bar; no effect with Rod. The caption under the knob shows the current meaning (Bend / Tension / Undercut). Also acts on sounding notes |
 | Hardness | Mallet hardness. Harder means a shorter contact and a brighter sound |
-| Pressure | Bow pressure, or feedback strength (×0.7 to ×1.4) |
-| Speed | Bow speed (×0.7 to ×1.4) |
+| Pressure | Bow pressure, or feedback strength (×0.7 to ×3). With the bow, higher pressure (and lower Speed) gives more harmonics; too much may stop the intended mode from sustaining. With feedback it makes the sound louder (about +9 dB at ×3) |
+| Speed | Bow speed (×0.5 to ×1.4). Lower speed gives more harmonics, but at ×0.5 to ×0.6 high notes can take up to about 2 s to build up |
 | Decay | Length of the ring (×0.25 to ×4) |
 | Width | Stereo width. 0 gives the same sound in both channels; 1 uses the left and right pickups as they are |
 | Volume | Overall volume (−36 to +12 dB). The factory presets are matched in loudness (about −30 LUFS) |

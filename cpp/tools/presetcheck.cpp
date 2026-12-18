@@ -128,6 +128,7 @@ int main(int argc, char** argv)
     tab.load(dir + "/tables", {"dome", "saddle", "gutter", "free"});
     tabC.load(dir + "/tables_clamped", {"dome", "saddle", "gutter", "free", "drum"});
     Engine eng;
+    int sustain0 = 0;   // 前のプリセットまでの「持続しなかった」の回数
     eng.init(tab, &tabC);
     const auto map = readAll(dir + "/bowmap/bowmap.txt");
     eng.loadBowMap(std::string(map.begin(), map.end()));
@@ -331,6 +332,7 @@ int main(int argc, char** argv)
 
         // BZ_SR: エンジンだけ別のサンプルレートで動かす (書き出しは 48kHz のまま)。音程が 48000/BZ_SR 倍になる (ユニゾンの試作)
         eng.prepare(std::getenv("BZ_SR") ? std::atof(std::getenv("BZ_SR")) : double(SR));
+        sustain0 = eng.sustainWarning().count;
         eng.setParams(p);
         const int n = int(dur * SR);
         std::vector<float> out(size_t(n), 0.f), outR(size_t(n), 0.f);
@@ -437,8 +439,11 @@ int main(int argc, char** argv)
             if (nan) ++bad;
             continue;
         }
-        std::printf("%-34s peak %6.1f dBFS  RMS%s%s%s%s%s\n", name.c_str(), 20 * std::log10(std::max(peak, 1e-9f)), rms.c_str(), lr,
-                    nan ? "  NaN!" : "", warn.c_str(), useFx ? "  fx" : "");
+        const auto sw = eng.sustainWarning();
+        const std::string sus = sw.count > sustain0 ? "  not sustained x" + std::to_string(sw.count - sustain0) + " (last note " + std::to_string(sw.note) + ")" : "";
+        sustain0 = sw.count;
+        std::printf("%-34s peak %6.1f dBFS  RMS%s%s%s%s%s%s\n", name.c_str(), 20 * std::log10(std::max(peak, 1e-9f)), rms.c_str(), lr,
+                    nan ? "  NaN!" : "", warn.c_str(), sus.c_str(), useFx ? "  fx" : "");
         if (secs > 0) std::printf("%34s (shape %.1f s)\n", "", secs);
         if (nan || peak > 1.f) ++bad;
         writeWav((fs::path(outDir) / (name + ".wav")).string(), out, outR, SR);

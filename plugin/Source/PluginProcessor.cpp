@@ -269,9 +269,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"bowmode", 1}, "Bow mode",
                                                  StringArray {"Low", "Mid", "High"}, 0));
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"pressure", 1}, "Pressure",
-                                                NormalisableRange<float>(0.7f, 1.4f, 0.f, 0.6f), 1.f, times));
+                                                NormalisableRange<float>(0.7f, 3.f, 0.f, 0.5f), 1.f, times));
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"speed", 1}, "Speed",
-                                                NormalisableRange<float>(0.7f, 1.4f, 0.f, 0.6f), 1.f, times));
+                                                NormalisableRange<float>(0.5f, 1.4f, 0.f, 1.f), 1.f, times));
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"shape", 1}, "Morph", NormalisableRange<float>(0.f, 1.f), 0.f, plain));
     {
         StringArray ms;

@@ -217,8 +217,8 @@ public:
         float hardness = 0.5f;    // マレット: 0=柔らかい (C4 で接触 4ms) 〜 1=硬い (C4 で接触 0.3ms)。
                                   // Classic 以外では、種類の接触時間を 2 倍 (0) 〜 1/2 倍 (1) にする
         float decay = 1.f;        // 余韻の長さの倍率 (σ を割る)
-        float pressure = 1.f;     // 弓圧 / フィードバックの強さ (地図の値に対する倍率、0.7〜1.4)
-        float speed = 1.f;        // 弓速 (地図の値に対する倍率、0.7〜1.4)
+        float pressure = 1.f;     // 弓圧 / フィードバックの強さ (地図の値に対する倍率、0.7〜3)
+        float speed = 1.f;        // 弓速 (地図の値に対する倍率、0.5〜1.4)
         int material = 0;         // kMaterials の番号 (発音中の音にもかかる)
         float wheel = 0.f;        // モジュレーションホイール 0〜1: 変形量 = shape + wheel·(1 − shape)
         // 変形量の自動化 (ボイスごと、打鍵で始まる)。ボイスの変形量 = 上の値 + envAmount·env + lfoDepth·sin (0〜1 に収める)
@@ -286,6 +286,9 @@ public:
 
     static constexpr float kEnvHold = 10.f;
     static constexpr double kSustainCheckSec = 0.6;  // 弓・フィードバックが持続しているかを見始める時間 (立ち上がりは最大 0.4 秒)
+    // 続けて 6 回 (0.3 秒) 持続していなければ知らせる。弓速が遅いと高い音で立ち上がりが 0.6 秒を過ぎ、
+    // 打鍵で鳴ったほかのモードが一時的に大きいことがある (Speed 0.5 の C5)
+    static constexpr int kSustainBadChecks = 6;
     static constexpr float kBowSigmaKnee = 2093.f;  // 弓・フィードバックで鳴らすモードの減衰の抑え方を変える周波数 (C7)
     static constexpr float kDrumMidGainBow = 0.62f, kDrumMidGainFb = 0.60f;  // -4.2dB・-4.4dB
     static constexpr float kMalletSpeed = 3.f;  // 物理モデルのマレットを強さ 1 で打つ速さ (m/s)
@@ -895,6 +898,7 @@ public:
             v->gateTarget = 1.f;
             v->heldBlocks = 0;
             v->sustainReported = false;
+            v->sustainBad = 0;
             if (fresh) {
                 v->gate = 0.f;
                 v->elapsed = 0;
@@ -956,7 +960,7 @@ public:
         }
     }
 
-    // アフタータッチ (0〜1)。弓圧・弓速・フィードバックの強さを最大 1.3 倍 (つまみと合わせて 1.4 倍まで)
+    // アフタータッチ (0〜1)。弓圧・弓速・フィードバックの強さを最大 1.3 倍 (弓圧は 3 倍、弓速は 1.4 倍まで)
     void setChannelPressure(float p) { chanPress = std::clamp(p, 0.f, 1.f); }
     void setPolyPressure(int note, float p)
     {
@@ -1083,6 +1087,7 @@ private:
         // 弓・フィードバックが狙ったモードで持続しているかの見張り (画面に知らせる)
         int heldBlocks = 0;
         bool sustainReported = false;
+        int sustainBad = 0;      // 続けて「持続していない」だった回数 (kSustainBadChecks 回で知らせる)
         // 張力による音程の揺れ (ドラムヘッドのマレット)、離鍵で止める
         float vel2 = 0, bendPeak = 0, bendMul = 1;
         bool released = false;
@@ -1296,16 +1301,17 @@ private:
     }
     Decimator2 dec, decR;
     float chanPress = 0;
-    static constexpr float kAfterDepth = 0.3f, kMulMax = 1.4f;
+    // 弓圧は 3 倍、弓速は 1.4 倍まで (アフタータッチ込み)。弓速を下げて弓圧を上げると倍音が増える (harmonicopt bowgrid)
+    static constexpr float kAfterDepth = 0.3f, kPressMax = 3.f, kSpeedMax = 1.4f;
     static constexpr float kPosCompMax = 4.f, kPosCompMin = 0.25f;
 
     float pressureMul(const Voice& v) const
     {
-        return std::min(kMulMax, params.pressure * (1.f + kAfterDepth * std::max(chanPress, v.press)));
+        return std::min(kPressMax, params.pressure * (1.f + kAfterDepth * std::max(chanPress, v.press)));
     }
     float speedMul(const Voice& v) const
     {
-        return std::min(kMulMax, params.speed * (1.f + kAfterDepth * std::max(chanPress, v.press)));
+        return std::min(kSpeedMax, params.speed * (1.f + kAfterDepth * std::max(chanPress, v.press)));
     }
     void applyBowMul(Voice& v)
     {
@@ -1589,13 +1595,21 @@ private:
         if (v.heldBlocks < start || (v.heldBlocks - start) % every != 0) return;
         const auto& mv = v.mv;
         const float wt = mv.w2[v.target];
-        float eT = 0, eOther = 0;
+        // 鳴らすモードの 2〜8 倍の近く (周波数 1% 以内) のモードは、弓の倍音で鳴っているだけのことがある (倍音をそろえた形)。
+        // それらは、鳴らすモードがそれより 20dB 以上小さいとき (弓がそのモードに移った) だけ失敗とみなす
+        float eT = 0, eOther = 0, eHarm = 0;
         for (int m = 0; m < mv.nm; ++m) {
             const float e = mv.modeEnergy(m);
-            if (wt > 0 && mv.w2[m] > 0 && std::abs(mv.w2[m] / wt - 1.f) < 0.02f) eT += e;
+            if (wt <= 0 || mv.w2[m] <= 0) { eOther = std::max(eOther, e); continue; }
+            const float r = std::sqrt(mv.w2[m] / wt);
+            const float h = std::round(r);
+            if (std::abs(r - 1.f) < 0.01f) eT += e;
+            else if (h >= 2.f && h <= 8.f && std::abs(r / h - 1.f) < 0.01f) eHarm = std::max(eHarm, e);
             else eOther = std::max(eOther, e);
         }
-        if (eOther > 0 && eT < eOther) {
+        const bool bad = (eOther > 0 && eT < eOther) || eT < 0.01f * eHarm;
+        v.sustainBad = bad ? v.sustainBad + 1 : 0;
+        if (v.sustainBad >= kSustainBadChecks) {
             v.sustainReported = true;
             sustainNoteShared.store(v.note);
             sustainModeShared.store(v.bowMode);
