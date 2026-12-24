@@ -429,6 +429,16 @@ public:
         setTarget(delayFade, p.enabled && p.delayOn, [this] { delay.clear(); });
         setTarget(reverbFade, p.enabled && p.reverbOn, [this] { reverb.clear(); });
     }
+    // 残響も含めて全部消す (All Sound Off・ホストの reset)
+    void clear()
+    {
+        chorus.clear();
+        flanger.clear();
+        delay.clear();
+        reverb.clear();
+        chorusAgc.clear();
+        flangerAgc.clear();
+    }
     bool idle() const { return chorusFade.idle() && flangerFade.idle() && delayFade.idle() && reverbFade.idle(); }
     void process(float& L, float& R)
     {

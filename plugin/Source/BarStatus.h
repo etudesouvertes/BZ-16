@@ -17,7 +17,7 @@ struct BarStatus {
     static constexpr int kStatusModes = 14;
     int nSteps = 0;
     std::vector<float> freqs;
-    // Tune の結果 (tuneSerial が増えたら、画面が tunedCtrl を保存する)
+    // Tune の結果 (保存はプロセッサーが BarBuilder::takeTuned で受け取って行う)
     int tuneSerial = 0;
     BarCtrl tunedCtrl = barDefaultCtrl();
     double tunedR2 = 0, tunedR3 = 0;

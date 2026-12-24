@@ -103,7 +103,6 @@ private:
     // Tune の結果を apvts.state に保存する (画面を閉じていても。メッセージスレッドで 0.2 秒ごとに見る)
     struct TuneSaver : juce::Timer {
         BZ16Processor& p;
-        int lastSerial = 0;
         explicit TuneSaver(BZ16Processor& o) : p(o) {}
         void timerCallback() override;
     };

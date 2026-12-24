@@ -763,9 +763,14 @@ public:
                 if (!x.active) { v = &x; break; }
         if (!v) {  // 空きがなければいちばん古いボイスを使う。同じ古さなら先に始めたもの (同じブロックで始めた声は
                    // どれも age 0 なので、これがないと同じボイスばかり奪い、ユニゾン・和音の声が消えた)
+            // 弓・フィードバックで押さえたままの音は、ほかに奪えるものがある間は奪わない (離した音や打撃の余韻に負けて、
+            // 押さえた低音が消えないように。2026-12-24)
+            auto held = [](const Voice& x) { return x.exciter != int(Exciter::Mallet) && x.gateTarget > 0.f; };
             v = &voices[0];
-            for (auto& x : voices)
+            for (auto& x : voices) {
+                if (held(x) != held(*v)) { if (held(*v)) v = &x; continue; }
                 if (x.age > v->age || (x.age == v->age && x.startSeq < v->startSeq)) v = &x;
+            }
             v->active = false;
         }
         const bool fresh = !v->active;
@@ -931,6 +936,8 @@ public:
             v.hz = false;
             v.contactSamples = 0;
         }
+        dec.reset();
+        decR.reset();
     }
 
     void noteOff(int note)

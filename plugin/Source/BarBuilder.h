@@ -46,6 +46,7 @@ public:
             want = c;
             haveWant = true;
             tuneWant = false;
+            dropTune();
         }
         cv.notify_all();
     }
@@ -58,8 +59,26 @@ public:
             tuneR3 = r3;
             tuneWant = true;
             haveWant = false;
+            dropTune();
         }
         cv.notify_all();
+    }
+    // 計算中・保存待ちの Tune の結果を捨てる (プロジェクトの状態を読み込む前に呼ぶ)
+    void cancelTune()
+    {
+        std::lock_guard<std::mutex> lk(mx);
+        tuneWant = false;
+        dropTune();
+    }
+    // まだ保存していない Tune の結果があれば out に入れて true (1 つの結果につき 1 回だけ。プロセッサーが保存する)。
+    // Tune の後に別の削りを頼んでいたら false (保存前の 0.2 秒に読んだプリセットを、Tune の結果で上書きしないように)
+    bool takeTuned(BarCtrl& out)
+    {
+        std::lock_guard<std::mutex> lk(mx);
+        if (!tunePending) return false;
+        tunePending = false;
+        out = st.tunedCtrl;
+        return true;
     }
     void setWanted(bool w)
     {
@@ -82,6 +101,9 @@ private:
     BarCtrl want {};
     bool haveWant = false, tuneWant = false;
     double tuneR2 = 4, tuneR3 = 10;
+    bool tunePending = false;  // 保存待ちの Tune の結果がある
+    unsigned tuneEpoch = 0;    // 新しい依頼のたびに増える (計算中に増えていたら Tune の結果を捨てる)
+    void dropTune() { tunePending = false; ++tuneEpoch; }  // mx の中で呼ぶ
     std::atomic<bool> wanted {false};
     BarStatus st;
     BarCtrl built {};
@@ -100,6 +122,7 @@ private:
             BarCtrl c {};
             bool tune = false;
             double r2 = 0, r3 = 0;
+            unsigned epoch = 0;
             {
                 std::unique_lock<std::mutex> lk(mx);
                 cv.wait_for(lk, std::chrono::milliseconds(200), [&] { return quit || (wanted.load() && (haveWant || tuneWant)); });
@@ -109,6 +132,7 @@ private:
                 c = want;
                 r2 = tuneR2;
                 r3 = tuneR3;
+                epoch = tuneEpoch;
                 haveWant = tuneWant = false;
                 if (!tune && haveBuilt && same(c, built)) {  // 渡し済み (Tune の結果を画面が保存し直したときなど)
                     st.busy = false;
@@ -126,8 +150,12 @@ private:
                 st.tuning = false;
                 // Tune の間に別の削り (ドラッグなど) や別の Tune が頼まれていたら、この結果は捨てて新しい方を計算する
                 // (後から頼んだものが勝つ。以前は Tune の結果でドラッグした形を上書きしていた)
-                if (haveWant || tuneWant) continue;
-                st.tuneSerial++;  // プロセッサーが tunedCtrl を保存する (TuneSaver)
+                if (epoch != tuneEpoch) {
+                    st.busy = haveWant || tuneWant;
+                    continue;
+                }
+                tunePending = true;  // プロセッサーが takeTuned で受け取って保存する (TuneSaver)
+                st.tuneSerial++;
                 st.tunedCtrl = c;
                 st.tunedR2 = got[0];
                 st.tunedR3 = got[1];

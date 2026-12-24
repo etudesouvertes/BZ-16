@@ -223,10 +223,11 @@ private:
             } catch (...) {
                 // 計算に失敗したら (自己交差する輪郭・解けないなど)、前の形のまま鳴らし続け、画面で知らせる
                 base.valid = false;
+                pubValid = false;  // 元の形に戻したときは計算し直す (弓の地図を作る前に失敗していることがあるため)
                 ok = false;
             }
             std::lock_guard<std::mutex> lk(mx);
-            if (!ok) st.failed = true;
+            st.failed = !ok;  // 計算の要らない形 (標準の輪郭のドラムなど) に戻したときも知らせを消す
             if (!hasWant) st.busy = false;
         }
     }

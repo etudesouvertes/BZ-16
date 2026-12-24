@@ -121,10 +121,9 @@ bz16::BarStatus BZ16Processor::barStatus() const { return barBuilder ? barBuilde
 
 void BZ16Processor::TuneSaver::timerCallback()
 {
-    const auto st = p.barStatus();
-    if (st.tuneSerial == lastSerial) return;
-    lastSerial = st.tuneSerial;
-    p.setBarCtrl(st.tunedCtrl);  // 渡し済みの削りなので計算し直さない (BarBuilder が読み飛ばす)
+    bz16::BarCtrl c;
+    if (!p.barBuilder || !p.barBuilder->takeTuned(c)) return;
+    p.setBarCtrl(c);  // 渡し済みの削りなので計算し直さない (BarBuilder が読み飛ばす)
 }
 
 bz16::BarCtrl BZ16Processor::getBarCtrl() const
@@ -524,7 +523,8 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     engine.setChannelPressure(channelPressure.load());
     volume.setTargetValue(juce::Decibels::decibelsToGain(apvts.getRawParameterValue("volume")->load()));
 
-    if (pendingSoundOff.exchange(false)) engine.allSoundOff();
+    int fxClearAt = -1;  // このサンプルの前でエフェクトの残響も消す (CC120・reset)
+    if (pendingSoundOff.exchange(false)) { engine.allSoundOff(); fxClearAt = 0; }
     keyboardState.processNextMidiBuffer(midi, 0, n, true);  // 画面の鍵盤の操作を MIDI に混ぜる
     // DAW のテンポ (ディレイの Sync)
     if (auto* ph = getPlayHead())
@@ -538,7 +538,7 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
         if (at > pos) { engine.render(mono.data() + pos, right.data() + pos, at - pos); pos = at; }
         if (msg.isNoteOn()) engine.noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
         else if (msg.isNoteOff()) engine.noteOff(msg.getNoteNumber());
-        else if (msg.isAllSoundOff()) engine.allSoundOff();  // CC120: すぐ止める
+        else if (msg.isAllSoundOff()) { engine.allSoundOff(); fxClearAt = juce::jlimit(0, juce::jmax(0, n - 1), at); }  // CC120: 残響も含めてすぐ止める
         else if (msg.isAllNotesOff()) engine.allNotesOff();  // CC123 (DAW の停止など): 全部離鍵 (弓が鳴り続けないように)
         else if (msg.isController() && msg.getControllerNumber() == 1) {
             // モジュレーションホイール → 変形量 (次のブロックから)
@@ -563,8 +563,10 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     }
     // エフェクト (Volume の後)。全部 Off でフェードが終わっていれば通さない (今までと同じ音)
     fxChain.set(fxParams());
+    if (n == 0 && fxClearAt >= 0) fxChain.clear();
     if (!fxChain.idle())
         for (size_t i = 0; i < size_t(n); ++i) {
+            if (int(i) == fxClearAt) fxChain.clear();
             float l = mono[i], r = right[i];
             fxChain.process(l, r);
             mono[i] = l;
@@ -608,6 +610,7 @@ void BZ16Processor::setStateInformation(const void* data, int sizeInBytes)
             xml->removeAttribute("uiScale");
             auto st = juce::ValueTree::fromXml(*xml);
             convertOldSurface(st);
+            if (barBuilder) barBuilder->cancelTune();  // 前の状態での Tune の結果で上書きしない
             apvts.replaceState(st);
             // 描いた形は保存していないので計算し直す (約10秒。その間 Custom は前の形)
             updateCustomFlags();
