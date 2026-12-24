@@ -270,7 +270,7 @@ The view on the left shows the drawn shape in 3D. It is for viewing only.
 
 ![Figure 4 Modulation page (factory preset "Drum - Snare")](images/en/modulation.png)
 
-The upper row (Morph modulation) bends the plate on each note, separately for each note. This is added to the bending set by Morph and the mod wheel. The lower row (Drum, release and pitch bend) is described in the "Drum, release and pitch bend" section below.
+The upper row (Morph modulation) bends the plate on each note, separately for each note. This is added to the bending set by Morph and the mod wheel. The lower row is described in the "Drum, release, pitch bend and mallet lows" section below.
 
 | Name | What it does |
 |---|---|
@@ -283,7 +283,7 @@ The upper row (Morph modulation) bends the plate on each note, separately for ea
 - Playing a sounding note again restarts the envelope and the LFO.
 - The bow and feedback are tuned to the shape after the movement settles (after the envelope returns; the centre of the LFO).
 
-### Drum, release and pitch bend
+### Drum, release, pitch bend and mallet lows
 
 | Name | What it does |
 |---|---|
@@ -295,6 +295,7 @@ The upper row (Morph modulation) bends the plate on each note, separately for ea
 | Snare | Snare wires under the Drum (0 to 1, the weight of the wires). Off: no effect |
 | Release mute | Stops the ring when the key is released, like a hand on the plate. The value is the time it takes to die away (about 0.1 s at 1). Off: it keeps ringing as before |
 | Bend range | Pitch range of the pitch bend wheel at its ends (0 to 24 semitones, ±2 at first). Off (0): no effect |
+| Low bright | Brightness of mallet notes below C4. Turning it up shortens the time the mallet touches the plate on low notes. Off: as before |
 
 - **Tension bend:** a drumhead stretches more the harder it is hit, so its tension and pitch rise. As the vibration dies away the pitch falls back to the key, so each hit swoops down.
   - The rise grows with the square of the velocity (a quarter at velocity 0.5).
@@ -330,6 +331,7 @@ The upper row (Morph modulation) bends the plate on each note, separately for ea
   - It works only on the Drum (otherwise it is greyed out).
 - **Release mute:** works on every body and exciter. Mallet notes can ring only while the key is held. While the sustain pedal is down, releasing the key does not stop them.
 - **Bend range:** works on every body and exciter. It moves the pitch of all sounding notes, including released ones that are still ringing. It is saved in presets.
+- **Low bright:** mallet only, on every body. The effect grows as you go down from C4; notes from C4 up do not change. The level is kept about the same. With mallets that are already hard, such as Metal, the change is smaller. It takes effect from the next note you strike.
 
 ## 7. Position page
 

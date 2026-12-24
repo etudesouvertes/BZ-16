@@ -17,7 +17,10 @@
 
 namespace bz16 {
 
-constexpr int kMaxModes = 64;
+#ifndef BZ_MAX_MODES
+#define BZ_MAX_MODES 64  // 試作 (cpp/tools/modes80) だけ増やす。8 の倍数
+#endif
+constexpr int kMaxModes = BZ_MAX_MODES;
 constexpr int kMaxSnare = 8;
 
 template <typename T>

@@ -219,6 +219,7 @@ int main(int argc, char** argv)
         if (has(s, "lforate")) p.lfoRate = float(num(s, "lforate"));
         if (has(s, "lfodepth")) p.lfoDepth = float(num(s, "lfodepth"));
         if (has(s, "tensionbend")) p.tensionBend = float(num(s, "tensionbend"));
+        if (has(s, "lowbright")) p.lowBright = float(num(s, "lowbright"));
         if (has(s, "releasemute")) p.releaseMute = float(num(s, "releasemute"));
         if (has(s, "air")) p.air = float(num(s, "air"));
         if (has(s, "kettle")) p.kettle = float(num(s, "kettle"));

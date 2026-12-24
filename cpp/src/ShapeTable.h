@@ -13,7 +13,10 @@
 
 namespace bz16 {
 
-constexpr int kMaxTableModes = 64;
+#ifndef BZ_MAX_MODES
+#define BZ_MAX_MODES 64  // 試作 (cpp/tools/modes80) だけ増やす。8 の倍数
+#endif
+constexpr int kMaxTableModes = BZ_MAX_MODES;
 
 class ShapeTable {
 public:

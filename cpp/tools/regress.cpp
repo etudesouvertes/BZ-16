@@ -181,6 +181,43 @@ void testVoices(Engine& eng)
     }
 }
 
+// Low bright: C4 以上は変わらず、低音は高域が増える。音量は大きく変わらず、2 度当たりしない
+// 音量の差は 3 dB まで。Off でも 2 度当たりする組 (Drum の Wood) は、当たり直しの位相で変わるので 3.5 dB まで
+void testLowBright(Engine& eng)
+{
+    for (int surf : {0, kDrumSurface, kBarSurface, kRodSurface})
+        for (int m = 0; m < kNumMallets; ++m) {
+            Engine::Params p;
+            p.surface = surf;
+            p.mallet = m;
+            p.shape = surf == kDrumSurface ? 0.5f : 0.f;
+            bool same = true, up = true;
+            int hits[2] {};
+            double lvl = 0, gain[2] {};
+            for (int note : {24, 36, 48, 59, 60, 84}) {
+                std::vector<float> x[2];
+                for (int b = 0; b < 2; ++b) {
+                    p.lowBright = float(b);
+                    eng.allSoundOff();
+                    x[b] = play(eng, p, 0.5, [&](double t) { if (t == 0) eng.noteOn(note, 0.8f); });
+                    hits[b] = std::max(hits[b], eng.maxContacts());
+                }
+                if (note >= 60) { same = same && x[0] == x[1]; continue; }
+                // 差分は高い方を強める。差分の RMS ÷ RMS (明るさの目安) と、全体の RMS
+                double r[2] {}, d[2] {};
+                for (int b = 0; b < 2; ++b)
+                    for (size_t i = 1; i < x[b].size(); ++i) { r[b] += std::pow(double(x[b][i]), 2); d[b] += std::pow(double(x[b][i]) - x[b][i - 1], 2); }
+                const double br = 10 * std::log10(d[1] / r[1] / (d[0] / r[0])), l = 10 * std::log10(r[1] / r[0]);
+                if (note != 59) up = up && br > 0;
+                if (std::abs(l) > std::abs(lvl)) lvl = l;
+                if (note == 36) { gain[0] = br; gain[1] = l; }
+            }
+            const char* sn = surf == 0 ? "plate" : surf == kDrumSurface ? "drum" : surf == kBarSurface ? "bar" : "rod";
+            check(same && up && hits[1] <= std::max(1, hits[0]) && std::abs(lvl) < (hits[0] > 1 ? 3.5 : 3.0), std::string("low bright, ") + sn + " " + kMallets[m].name + ": C2 brighter by " + num(gain[0])
+                      + " dB, level " + num(gain[1]) + " dB (largest " + num(lvl) + "), contacts " + std::to_string(hits[0]) + " -> " + std::to_string(hits[1]) + (same ? "" : ", C4+ CHANGED"));
+        }
+}
+
 void testEffects()
 {
     fx::Chain c;
@@ -262,6 +299,7 @@ int main(int argc, char** argv)
     eng.loadRodBowMap(text(dir + "/bowmap/bowmap_rod.txt"));
 
     testVoices(eng);
+    testLowBright(eng);
     testEffects();
     eng.prepare(SR);
     testBarTune(eng, dir);

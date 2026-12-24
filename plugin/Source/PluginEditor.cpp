@@ -180,9 +180,9 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         modKnobs[1].slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " s"; };
         modKnobs[3].slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " Hz"; };
         for (int i : {1, 2, 3}) modKnobs[size_t(i)].slider.updateText();
-        const char* sids[] = {"tensionbend", "air", "kettle", "shell", "shelltune", "snare", "releasemute", "bendrange"};
-        const char* snames[] = {"Tension bend", "Air", "Kettle", "Shell", "Shell tune", "Snare", "Release mute", "Bend range"};
-        for (int i = 0; i < 8; ++i) {
+        const char* sids[] = {"tensionbend", "air", "kettle", "shell", "shelltune", "snare", "releasemute", "bendrange", "lowbright"};
+        const char* snames[] = {"Tension bend", "Air", "Kettle", "Shell", "Shell tune", "Snare", "Release mute", "Bend range", "Low bright"};
+        for (int i = 0; i < 9; ++i) {
             auto& k = strikeKnobs[size_t(i)];
             k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
             k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 64, 16);
@@ -387,7 +387,7 @@ void BZ16Editor::applyLanguage()
     modTitle.setText(tr("Morph modulation（音ごと）: 打鍵ごとに、エンベロープと LFO で Morph が動きます。Morph つまみとモジュレーションホイールの分に足されます",
                         "Morph modulation (per note): Morph moves on each note by an envelope and an LFO, added to the Morph knob and the mod wheel"),
                      juce::dontSendNotification);
-    strikeTitle.setText(tr("ドラムヘッド・離鍵・ピッチベンド", "Drum, release and pitch bend"), juce::dontSendNotification);
+    strikeTitle.setText(tr("ドラムヘッド・離鍵・ピッチベンド・マレットの低音", "Drum, release, pitch bend and mallet lows"), juce::dontSendNotification);
     strikeKnobs[0].slider.setTooltip(tr("Drumhead のマレット: 叩いた直後に膜の張力が増えて上がる音程（強さ 1 のとき、半音）。揺れが減ると鍵盤の音程に戻ります。弱く叩くほど小さく（強さの 2 乗）",
                                         "Drumhead with a mallet: how far the pitch rises right after a hit, as the membrane tension grows (semitones at velocity 1). It falls back to the key pitch as the vibration dies away; softer hits bend less (velocity squared)"));
     strikeKnobs[1].slider.setTooltip(tr("Drumhead のまわりの空気。1 で本物の太鼓の膜の重さ。膜が空気を押すので、膜全体が同じ向きに動くモードほど音程が下がり、早く消えます。"
@@ -412,6 +412,10 @@ void BZ16Editor::applyLanguage()
                                         "Stops the ring when the key is released, like a hand on the plate. The value is the time to die away. Off: it keeps ringing. Works on every surface"));
     strikeKnobs[7].slider.setTooltip(tr("ピッチベンドを端まで動かしたときの音程の幅（半音）。鳴っている音全部にかかります。Off なら効きません",
                                         "Pitch range of the pitch bend wheel at its ends (semitones). Affects all sounding notes. Off: no effect"));
+    strikeKnobs[8].slider.setTooltip(tr("マレットの低音の明るさ。Off では、低い音ほどマレットが長く当たり、こもった音になります。上げると C4 より低い音で当たる時間が短くなり、1 で C4 と同じになります。"
+                                        "C4 以上の音と、弓・フィードバックには効きません",
+                                        "Brightness of low mallet notes. At Off the mallet stays in contact longer on lower notes, so they sound duller. Raising it shortens the contact below C4; at 1 it is the same as at C4. "
+                                        "No effect at C4 and above, or with the bow or feedback"));
     bendSlider.setTooltip(tr("ピッチベンド: 離すと真ん中に戻ります。幅は Modulation ページの Bend range",
                              "Pitch bend: springs back to the centre when released. The range is Bend range on the Modulation page"));
     saveButton.setTooltip(tr("全部の設定と描いた形をファイルに保存します", "Save all settings and the custom shape to a file"));
@@ -629,6 +633,7 @@ void BZ16Editor::timerCallback()
             setActive(uniKnobs[2].slider, uniKnobs[2].label, uni);
         }
         setActive(strikeKnobs[0].slider, strikeKnobs[0].label, mallet && drum);  // Tension bend (ドラムヘッドのマレット)
+        setActive(strikeKnobs[8].slider, strikeKnobs[8].label, mallet);          // Low bright (マレット)
         setActive(strikeKnobs[1].slider, strikeKnobs[1].label, drum);            // Air (ドラムヘッド)
         setActive(strikeKnobs[2].slider, strikeKnobs[2].label, drum);            // Kettle (ドラムヘッド)
         setActive(strikeKnobs[3].slider, strikeKnobs[3].label, drum);            // Shell (ドラムヘッド)

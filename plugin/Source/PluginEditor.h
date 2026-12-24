@@ -73,7 +73,7 @@ private:
     juce::Label morphCaption;  // Morph つまみの下: 今の Surface での意味
     std::array<Knob, 7> knobs;
     std::array<Knob, 5> modKnobs;  // 変形量の自動化 (エンベロープと LFO)
-    std::array<Knob, 8> strikeKnobs;  // Modulation ページの下の段: Tension bend (ドラムヘッドのマレット)・Air・Kettle・Shell・Shell tune・Snare (ドラムヘッド)・Release mute・Bend range
+    std::array<Knob, 9> strikeKnobs;  // Modulation ページの下の段: Tension bend (ドラムヘッドのマレット)・Air・Kettle・Shell・Shell tune・Snare (ドラムヘッド)・Release mute・Bend range・Low bright (マレット)
     juce::Label modTitle, strikeTitle;
     juce::Label sustainLabel;     // 共通の帯の右端: 弓・フィードバックが持続しなかったときの知らせ
     std::array<int, 3> groupLines {};  // 共通の帯の区切り線 (板｜励振｜出力｜ユニゾン) の x

@@ -410,6 +410,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
                                                       return v <= 0 ? String("Off") : String::fromUTF8("±") + String(v) + " st"; })
                                                                                .withValueFromStringFunction([](const String& t) {
                                                       return t.retainCharacters("0123456789").getIntValue(); })));
+        l.add(std::make_unique<AudioParameterFloat>(ParameterID {"lowbright", 1}, "Low bright", NormalisableRange<float>(0.f, 1.f), 0.f,
+                                                    AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
+                                                        return v <= 0.f ? String("Off") : String(v, 2); })));
     }
     return l;
 }
@@ -524,6 +527,7 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     p.lfoDepth = apvts.getRawParameterValue("lfodepth")->load();
     p.tensionBend = apvts.getRawParameterValue("tensionbend")->load();
     p.releaseMute = apvts.getRawParameterValue("releasemute")->load();
+    p.lowBright = apvts.getRawParameterValue("lowbright")->load();
     p.air = apvts.getRawParameterValue("air")->load();
     p.kettle = apvts.getRawParameterValue("kettle")->load();
     p.shell = apvts.getRawParameterValue("shell")->load();
@@ -750,7 +754,7 @@ juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce:
             // ないものは今の値のまま。ただし後から足したマレットの種類・縁・位置は、ない古いファイルでは既定 (以前の音) にする
             static const juce::StringArray resetIfMissing {"mallet", "edge", "rodshape", "barprofile", "drumshape", "strikex", "strikey", "bowx", "bowy", "pickup",
                                                            "pickuplx", "pickuply", "pickuprx", "pickupry", "tensionbend", "releasemute", "air", "kettle", "shell", "shelltune", "snare",
-                                                           "unison", "unidetune", "unispread", "bendrange"};
+                                                           "unison", "unidetune", "unispread", "bendrange", "lowbright"};
             // エフェクトがない古いファイルは、エフェクトを全部既定 (Off) にする
             const bool fx = rp->getParameterID().startsWith("chorus") || rp->getParameterID().startsWith("flanger")
                             || rp->getParameterID().startsWith("delay") || rp->getParameterID().startsWith("reverb");

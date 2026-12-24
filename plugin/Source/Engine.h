@@ -264,6 +264,9 @@ public:
         float width = 1.f;
         // ピッチベンド (半音)。鳴っている音全部にかかる (音ごとに約 5ms でなめらかに追う)
         float pitchBend = 0.f;
+        // 低音の明るさ 0〜1 (マレット、打鍵で決まる)。接触時間は音程に反比例させている (低い音ほど長い) ので、低音では高域が
+        // 出にくい。C4 より低い音で、接触時間を今の長さ (0) から C4 と同じ長さ (1) まで短くする。C4 以上には効かない
+        float lowBright = 0.f;
     };
     static constexpr int kMaxUnison = 8;
     // 半陰的オイラー法の周波数のずれの補正。ModalVoice の更新 (v' = c1·v − c2·q、q' = q + dt·v') の 1 サンプルで進む位相 θ は
@@ -293,6 +296,9 @@ public:
     static constexpr int kSustainBadChecks = 6;
     static constexpr float kBowSigmaKnee = 2093.f;  // 弓・フィードバックで鳴らすモードの減衰の抑え方を変える周波数 (C7)
     static constexpr float kDrumMidGainBow = 0.62f, kDrumMidGainFb = 0.60f;  // -4.2dB・-4.4dB
+    // Low bright: マレットの質量を (接触を縮める倍率)^kLowBrightMass で割る。Felt は接触時間の kFeltPulse 倍のハン窓とみなして音量を合わせる
+    // (どちらも regress の testLowBright で、音量の差と当たる回数の増え方が小さい値)
+    static constexpr double kLowBrightMass = 1.1, kFeltPulse = 0.6;
     static constexpr float kMalletSpeed = 3.f;  // 物理モデルのマレットを強さ 1 で打つ速さ (m/s)
 
     // テーブルを読み込んだ後に1回呼ぶ。全段のモード値を軸ごとに前計算する。
@@ -866,16 +872,19 @@ public:
         v->age = 0;
         v->startSeq = ++startCounter;
         const int mt = std::clamp(params.mallet, 0, kNumMallets - 1);
+        // Low bright: 接触時間を短くする倍率 (C2・1 で 4)
+        const double shorten = note < 60 && params.lowBright > 0.f ? std::exp2((60 - note) / 12.0 * double(std::min(params.lowBright, 1.f))) : 1.0;
         if (v->exciter == int(Exciter::Mallet) && mt > 0) {
             // 接触の物理モデル: マレットを打点のすぐ手前から速さ v0 で当てる。板は線形なので、力を hzScale 倍して
             // 板に加え、板の変位は 1/hzScale 倍して物理の値に戻す
             const auto& M = kMallets[mt];
             v->hz = true;
-            v->hzMass = M.mass;
+            // 接触を短くした分だけマレットを軽くする (力積は同じ)。重いままでは、硬くしても板に押し戻されて何度も当たり直した
+            const double lighter = std::pow(shorten, kLowBrightMass);
+            v->hzMass = float(M.mass / lighter);
             v->hzAlpha = M.alpha;
             v->hzHyst = M.hyst;
-            v->hzScale = 0.0001f / M.mass;
-            v->xm = float(v->mv.strikeDisp()) / v->hzScale;
+            v->hzScale = 0.0001f / v->hzMass;
             v->vm = kMalletSpeed * velocity;
             // 音程を上げるのは板を相似に縮めた (時間を 1/ratio 倍にした) のと同じ。硬さを ratio^(α+1) 倍すると
             // 接触の力学も相似になり (変位 1/ratio 倍・力 ratio 倍)、接触時間が 1/ratio 倍、力積と力の形が音域によらずそろう
@@ -883,8 +892,14 @@ public:
             const double c = std::pow(2.0, 1.0 - 2.0 * double(params.hardness));
             const double K = params.malletKOverride > 0 ? params.malletKOverride : M.K;
             // 接触時間 (強さ 0.6 の目安) が 3 サンプルより短いと計算が粗くなる (2 度当たりや音量の乱れ) ので、そこで止める
-            const double q = std::min(v->ratio / c, M.contactMs * 1e-3 * sr / 3.0);
-            v->hzK = float(K * std::pow(q, double(M.alpha) + 1.0));
+            const double q = std::min(v->ratio * shorten / c, M.contactMs * 1e-3 * sr / 3.0);
+            v->hzK = float(K * std::pow(q, double(M.alpha) + 1.0) / lighter);
+            if (shorten > 1.0) {
+                // Felt (alpha > 2) の力は立ち上がりが急で、同じ長さのハン窓より高域が多い。短い窓とみなす
+                const double lim = M.contactMs * 1e-3 * sr / 3.0, len = M.contactMs * 1e-3 * (M.alpha > 2.f ? kFeltPulse : 1.0);
+                v->hzScale *= pulseLevelMatch(*v, len / std::min(v->ratio / c, lim), len / q);
+            }
+            v->xm = float(v->mv.strikeDisp()) / v->hzScale;
             v->hzLeft = int(0.05 * sr);  // 50ms 経ったら接触の計算をやめる (跳ね返った後の再接触を含む)
             v->hzIn = false;
             v->pulseLen = v->pulsePos = 0;
@@ -900,10 +915,11 @@ public:
             v->hz = false;
             // 接触時間 tau のハン窓の力。力積は硬さによらず一定 (接触 1.2ms・ピーク 1 と同じ)
             // tau は C4 での値を音程に反比例させる (板を相似に縮めたのと同じ。音域で音色と音量が揃う)
-            const double tau = 0.004 * std::pow(0.3 / 4.0, double(params.hardness)) / v->ratio;
+            const double tau = 0.004 * std::pow(0.3 / 4.0, double(params.hardness)) / (v->ratio * shorten);
             v->pulseLen = std::max(2, int(tau * sr));
             v->pulsePos = 0;
             v->pulsePeak = float(velocity * 0.0012 / tau);
+            if (shorten > 1.0) v->pulsePeak *= pulseLevelMatch(*v, tau * shorten, tau);
             v->gain = kGain[v->edge][0][0];
             v->gainR = v->gain * kRightGain[v->edge][0];
             applyRodTrim(*v, 0, 0);
@@ -1492,6 +1508,29 @@ private:
         const float g = 1.f / std::sqrt(float(v.uniCount));
         v.panL = std::sqrt(2.f) * std::cos(angle) * g;
         v.panR = std::sqrt(2.f) * std::sin(angle) * g;
+    }
+
+    // Low bright: 接触時間を t0 から t1 に短くしても音量が変わらないように、力にかける倍率。力積の同じハン窓の力で叩いたときの、
+    // 初めの 0.3 秒の収音点の速さのエネルギーをモードごとに足して比べる
+    float pulseLevelMatch(const Voice& v, double t0, double t1) const
+    {
+        auto hann = [](double x) {  // ハン窓のスペクトル (直流を 1 とする)、x = 周波数 × 長さ
+            if (x < 1e-6) return 1.0;
+            if (std::abs(x - 1.0) < 1e-6) return 0.5;
+            const double px = 3.141592653589793 * x;
+            return std::sin(px) / (px * (1.0 - x * x));
+        };
+        double e0 = 0, e1 = 0;
+        for (int m = 0; m < nm; ++m) {
+            if (v.mv.w2[m] <= 0) continue;
+            const double f = std::sqrt(double(v.mv.w2[m])) / 6.283185307179586;
+            const double sig = std::max(1e-3, (1.0 - v.mv.c1[m]) / (1.0 + v.mv.c1[m]) * sr);
+            const double a = double(v.mv.phs[m]) * v.mv.php[m], h0 = hann(f * t0), h1 = hann(f * t1);
+            const double w = a * a * (1.0 - std::exp(-0.6 * sig)) / sig;
+            e0 += w * h0 * h0;
+            e1 += w * h1 * h1;
+        }
+        return e1 > 0 ? float(std::clamp(std::sqrt(e0 / e1), 0.1, 2.0)) : 1.f;
     }
 
     void releaseVoice(Voice& v)
