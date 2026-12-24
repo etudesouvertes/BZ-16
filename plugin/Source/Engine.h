@@ -317,7 +317,6 @@ public:
                 es.def[size_t(s)] = Spots::defaults(e == 1, drumAx);
                 for (int i = 0; i < 3; ++i) es.targets[s][i] = drumAx ? kBowModesDrum[i] : bowModesOf(e == 1)[i];
                 auto& c = es.cache[size_t(s)];
-                c.resize(size_t(nSteps) * nm);
                 // ドラムヘッドは縁を固定した表だけにある (自由端の側は使わない。表がなければ平らなドームで埋めておく)
                 fillSpots(c, *es.tab, es.tab->hasAxis(surfaceKey(s)) ? surfaceKey(s) : surfaceKey(0), es.def[size_t(s)]);
             }
@@ -330,7 +329,7 @@ public:
             auto& dc = edges[1].cache[size_t(axisIndex(kDrumSurface))];
             dc.kettleP = air::axisKettle(*edges[1].tab, "drum", stdPoly);
             for (int j = 0; j < kSnarePts; ++j) {
-                dc.snare[j].resize(size_t(nSteps) * nm);
+                dc.snare[j].resize(size_t(nSteps) * dc.nm);
                 edges[1].tab->stepValues("drum", kSnareX[j], 0.0, dc.snare[j].data());
             }
         }
@@ -348,7 +347,7 @@ public:
             auto& c = sl.cache;
             const auto& f = edges[0].cache[0];
             const size_t SM = size_t(nSteps) * nm;
-            c.resize(SM);
+            c.resize(nSteps, nm);
             for (size_t j = 0; j < SM; ++j) {
                 const size_t j0 = j % size_t(nm);
                 c.f[j] = f.f[j0]; c.pp[j] = f.pp[j0]; c.ps[j] = f.ps[j0]; c.pq[j] = f.pq[j0];
@@ -375,7 +374,6 @@ public:
             es.def[size_t(s)] = rodSpots(s);
             for (int i = 0; i < 3; ++i) es.targets[s][i] = kBowModesRod[s][i];
             auto& c = es.cache[size_t(s)];
-            c.resize(size_t(nSteps) * nm);
             fillSpots(c, t, t.hasAxis(rodKey(s)) ? rodKey(s) : rodKey(0), es.def[size_t(s)]);
             es.have[size_t(s)] = PosKey::of(Params {});
         }
@@ -530,8 +528,11 @@ public:
         std::vector<float> kettleP;
         // 響き線の点 (kSnarePts 点) のモード値 [段][モード] (ドラムヘッドだけ。空なら効かない)
         std::vector<float> snare[8];
-        void resize(size_t n)
+        int nm = 0;  // この形のモード数 (ドラムヘッドは 80、ほかは 40)
+        void resize(int steps, int modes)
         {
+            nm = modes;
+            const size_t n = size_t(steps) * size_t(modes);
             for (auto* v : {&f, &pp, &ps, &pq, &ppR, &pqR, &psRef, &ppRef}) v->resize(n);
             for (int i = 0; i < 3; ++i) { pb[i].resize(n); pbRef[i].resize(n); }
         }
@@ -600,6 +601,7 @@ public:
     // 既定の位置での全段の値 (pbRef も)
     static void fillSpots(AxisCache& c, const ShapeTable& t, const std::string& ax, const Spots& sp)
     {
+        c.resize(t.nSteps, t.modes(ax));
         t.stepFreqs(ax, c.f.data());
         for (int i = 0; i < 3; ++i) {
             if (i > 0 && sp.bowX[i] == sp.bowX[0] && sp.bowY[i] == sp.bowY[0]) c.pb[i] = c.pb[0];
@@ -642,14 +644,14 @@ public:
         // ドラムヘッドなら空気の影響をこの輪郭で求める (約 0.2 秒)
         if (drum) {
             const auto a = air::axisAir(t, axis, poly ? *poly : stdPoly, 4);
-            const size_t n = size_t(t.nSteps) * size_t(t.nModes);
+            const size_t n = size_t(t.nSteps) * size_t(sl.cache.nm);
             sl.cache.airMu.assign(a.begin(), a.begin() + std::ptrdiff_t(n));
             sl.cache.airS.assign(a.begin() + std::ptrdiff_t(n), a.end());
             sl.cache.kettleP = air::axisKettle(t, axis, poly ? *poly : stdPoly);
             for (int j = 0; j < kSnarePts; ++j) {
                 const Vec2 pt = poly ? outline::mapPointFast(stdPoly, *poly, {double(kSnareX[j]), 0.0}, cands && !cands->empty() ? *cands : stdCands)
                                      : Vec2 {double(kSnareX[j]), 0.0};
-                sl.cache.snare[j].resize(size_t(t.nSteps) * size_t(t.nModes));
+                sl.cache.snare[j].resize(n);
                 t.stepValues(axis, pt.x, pt.y, sl.cache.snare[j].data());
             }
         } else {
@@ -674,9 +676,9 @@ public:
     // 標準の輪郭のドラムヘッドの空気の影響 (cpp/tools/aircheck が作る data/tables_clamped/drum_air.bin)
     void setDrumAir(const float* d, size_t n)
     {
-        const size_t sm = size_t(nSteps) * size_t(nm);
-        if (n != 2 * sm) return;
         auto& c = edges[1].cache[size_t(axisIndex(kDrumSurface))];
+        const size_t sm = size_t(nSteps) * size_t(c.nm);
+        if (n != 2 * sm) return;
         c.airMu.assign(d, d + sm);
         c.airS.assign(d + sm, d + 2 * sm);
     }
@@ -815,6 +817,8 @@ public:
             wantPos = PosKey::of(params);
             if (v->surface != kCustomSurface) refreshAxis(v->edge, v->axis);
             else refreshSlot(slots[size_t(curSlot)]);
+            // 高いモード (ドラムヘッドの 41 番目から) はマレットだけ
+            v->mv.nm = v->exciter == int(Exciter::Mallet) ? axisOf(*v).nm : std::min(axisOf(*v).nm, kDrivenModes);
             // 鳴らすモード: 描いた形は枠に書いてあるモード (輪郭を変えたときは輪郭ごとに選んだもの)
             v->target = v->surface == kCustomSurface ? slots[size_t(curSlot)].targets[v->bowMode] : edges[size_t(v->edge)].targets[v->axis][v->bowMode];
             v->gain = kGain[v->edge][v->exciter][std::clamp(params.bowMode, 0, 2)];
@@ -1299,7 +1303,7 @@ private:
     }
 
     const ShapeTable* tab = nullptr;
-    int nm = 0, nSteps = 0;
+    int nm = 0, nSteps = 0;  // nm: 板の表のモード数 (40)。形ごとの数は AxisCache::nm、ボイスごとは mv.nm
     double sr = 88200;
     Params params;
     std::array<Voice, kVoices> voices;
@@ -1489,7 +1493,7 @@ private:
         const float u = v.mv.dot8(v.shellQ, v.mv.v);  // 8 モードずつ (2026-12-13)
 #else
         float u = 0;
-        for (int m = 0; m < nm; ++m) u += v.shellQ[m] * v.mv.v[m];
+        for (int m = 0; m < v.mv.nm; ++m) u += v.shellQ[m] * v.mv.v[m];
 #endif
         float y[4];
         v.shellBp.process(u, y);
@@ -1521,7 +1525,7 @@ private:
             return std::sin(px) / (px * (1.0 - x * x));
         };
         double e0 = 0, e1 = 0;
-        for (int m = 0; m < nm; ++m) {
+        for (int m = 0; m < v.mv.nm; ++m) {
             if (v.mv.w2[m] <= 0) continue;
             const double f = std::sqrt(double(v.mv.w2[m])) / 6.283185307179586;
             const double sig = std::max(1e-3, (1.0 - v.mv.c1[m]) / (1.0 + v.mv.c1[m]) * sr);
@@ -1614,6 +1618,7 @@ private:
             int i; double tt;
             tab->stepOf(kCur, i, tt);
             const float t = float(tt), u = 1.f - t;
+            const int nm = c.nm;  // この形のモード数
             const size_t o0 = size_t(i) * nm + T, o1 = o0 + nm;
             const float ref = std::abs(u * c.pbRef[bm][o0] + t * c.pbRef[bm][o1]), now = std::abs(u * c.pb[bm][o0] + t * c.pb[bm][o1]);
             bowCouplingShared.store(ref > 0 ? now / ref : 1.f);
@@ -1751,6 +1756,7 @@ private:
         int i; double t;
         tab->stepOf(k, i, t);
         const auto& f = c.f;
+        const int nm = c.nm;
         return float((1 - t) * f[size_t(i) * nm + T] + t * f[size_t(i + 1) * nm + T]);
     }
 
@@ -1761,6 +1767,7 @@ private:
         tab->stepOf(k, i, t);
         if (v && kettleOn(*v)) return coupledFreq(*v, -1, k);
         float lo = 1e30f;
+        const int nm = c.nm;
         for (int m = 0; m < nm; ++m)
             lo = std::min(lo, float((1 - t) * c.f[size_t(i) * nm + m] + t * c.f[size_t(i + 1) * nm + m]) * (v ? airFactor(*v, m, k) : 1.f));
         return lo;
@@ -1783,9 +1790,10 @@ private:
         int i; double t;
         tab->stepOf(k, i, t);
         double d[kMaxModes], p[kMaxModes];
+        const int nm = v.mv.nm;  // このボイスが鳴らすモード数
         const double K = params.kettle;
         for (int j = 0; j < nm; ++j) {
-            const size_t a = size_t(i) * nm + size_t(j), b = a + size_t(nm);
+            const size_t a = size_t(i) * c.nm + size_t(j), b = a + size_t(c.nm);
             const double f = ((1 - t) * c.f[a] + t * c.f[b]) * 6.283185307179586;
             const double af = airFactor(v, j, k);  // 空気の質量 (重さが 1/af² 倍): 周波数は af 倍、結合も af 倍 (質量で割った座標)
             d[j] = f * f * af * af;
@@ -1796,7 +1804,9 @@ private:
             w2 = air::coupledOmega2(d, p, nm, m);
         } else {
             w2 = 1e300;
-            for (int j = 0; j < nm; ++j) w2 = std::min(w2, air::coupledOmega2(d, p, nm, j));
+            // 結ばれた後の値は必ず d[j] 以上なので、今の最小より高いモードは解かない (二分法は重い)
+            for (int j = 0; j < nm; ++j)
+                if (d[j] < w2) w2 = std::min(w2, air::coupledOmega2(d, p, nm, j));
         }
         return float(std::sqrt(w2) / 6.283185307179586);
     }
@@ -1818,6 +1828,7 @@ private:
         const auto& c = axisOf(v);
         int i; double t;
         tab->stepOf(k, i, t);
+        const int nm = c.nm;
         const float mu = float((1 - t) * c.airMu[size_t(i) * nm + m] + t * c.airMu[size_t(i + 1) * nm + m]);
         return 1.f / std::sqrt(1.f + params.air * mu);
     }
@@ -1841,7 +1852,8 @@ private:
         int i; double tt;
         tab->stepOf(v.k, i, tt);
         const float t = float(tt), u = 1.f - t;
-        const size_t o0 = size_t(i) * nm, o1 = o0 + nm;
+        const int nm = v.mv.nm;  // このボイスが鳴らすモード数 (表の並びは c.nm ごと)
+        const size_t o0 = size_t(i) * c.nm, o1 = o0 + c.nm;
         const bool mallet = v.exciter == int(Exciter::Mallet);
         // 標準の輪郭のドラムヘッドの Mid は専用の収音点 (Auto のとき)
         const bool midPick = !mallet && v.bowMode == 1 && !c.pqMid.empty();
@@ -1931,7 +1943,7 @@ private:
                 for (int m = 0; m < nm; ++m) sv[j][m] = w[m] > 0 ? u * a[o0 + m] + t * a[o1 + m] : 0.f;
                 phi[j] = sv[j];
             }
-            for (int m = 0; m < nm; ++m) c2 += sv[kSnarePts / 2][m] * sv[kSnarePts / 2][m];
+            for (int m = 0; m < std::min(nm, ModalVoice<float>::kSnareModes); ++m) c2 += sv[kSnarePts / 2][m] * sv[kSnarePts / 2][m];
             const float r = float(v.ratio);
             const float mass = v.snareAmt * kSnMass / std::max(c2, 1e-6f);
             const float ww = 6.2831853f * kSnWireHz * r, wc = 6.2831853f * kSnContactHz * r;

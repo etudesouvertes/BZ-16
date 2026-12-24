@@ -24,7 +24,7 @@ int main(int argc, char** argv)
     const std::vector<std::string> axes = bow::axesFromEnv();  // BZ_AXES (既定は 4 曲面)
     ShapeTable tab;
     tab.load(dir + "/" + sub, axes);
-    const int S = tab.nSteps, M = tab.nModes, A = int(axes.size());
+    const int S = tab.nSteps, M = tab.modes(axes[0]), A = int(axes.size());
     constexpr int NM = 16;
     const auto poly = outline::polygon(outline::standard());
     std::vector<Vec2> cand, all;

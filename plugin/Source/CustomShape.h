@@ -139,6 +139,7 @@ private:
     // 輪郭ごとの準備
     struct Base {
         bool valid = false, standard = true, clamped = false;
+        int modes = 0;                     // モード数 (ドラムヘッドは 80、板は 40)
         Outline outline {};
         ShellMesh mesh;
         std::unique_ptr<ShellFem> fem;     // 今の輪郭では、高さが平らでない形が来たときに作る
@@ -262,11 +263,13 @@ private:
     const float* flatOf(bool clamped) const { return clamped ? flatRawC : flatRaw; }
 
     // 輪郭の準備 (輪郭と縁が前と同じなら何もしない)
-    void prepareBase(const Outline& o, bool clamped, bool needFem)
+    // drum: ドラムヘッド用 (モード数が違うので、同じ輪郭の板の準備とは別に作り直す)
+    void prepareBase(const Outline& o, bool clamped, bool needFem, bool drum)
     {
-        const int M = work.nModes, S = work.nSteps;
-        if (!(base.valid && base.outline == o && base.clamped == clamped)) {
+        const int M = drum ? ShellFem::kDrumModes : work.nModes, S = work.nSteps, X = drum ? ShellFem::kDrumExtra : kExtra;
+        if (!(base.valid && base.outline == o && base.clamped == clamped && base.modes == M)) {
             base = Base {};
+            base.modes = M;
             base.outline = o;
             base.clamped = clamped;
             base.standard = isStandardOutline(o);
@@ -286,13 +289,13 @@ private:
                 base.fem = std::make_unique<ShellFem>();
                 base.fem->init(base.mesh, clamped);
                 ++initDone;
-                const auto& fr = base.fem->flatModes(M + kExtra);  // 出発ブロックも同時にできる
+                const auto fr = drum ? base.fem->drumFlat(M + X) : base.fem->flatModes(M + X);  // 出発ブロックも同時にできる
                 ++initDone;
                 outline::gridDims(base.mesh.bbox, base.nx, base.ny);
                 base.x0 = base.mesh.bbox[0] - outline::kSpacing;
                 base.y0 = base.mesh.bbox[1] - outline::kSpacing;
                 base.flatF0 = fr.freqs[0];
-                const int G = base.mesh.ng, ME = M + kExtra;
+                const int G = base.mesh.ng, ME = M + X;
                 base.flatAxis.assign((size_t(2) + size_t(G)) * S * M, 0.f);
                 for (int m = 0; m < M; ++m) {
                     const double f = fr.freqs[size_t(m)];
@@ -324,7 +327,7 @@ private:
             base.fem = std::make_unique<ShellFem>();
             base.fem->init(base.mesh, clamped);
             ++initDone;
-            base.fem->flatStart(M + kExtra);
+            base.fem->flatStart(M + X);
             ++initDone;
         }
         setTableHeader();
@@ -334,7 +337,7 @@ private:
     // 同点なら比が今の輪郭に近いもの。帯の中で鳴るものがなければ、比が最も近いものにして警告を出す)
     void chooseTargets()
     {
-        const int M = work.nModes;
+        const int M = std::min(base.modes, kDrivenModes);
         // 今の輪郭の比 (埋め込んだ平板の表から)
         double ref[3];
         const float* fr0 = flatOf(base.clamped);
@@ -414,8 +417,9 @@ private:
     void build(const Heights& h, const Outline& o)
     {
         const auto t0 = std::chrono::steady_clock::now();
-        const int M = work.nModes, S = work.nSteps;
+        const int S = work.nSteps;
         const bool drum = wantDrum.load();
+        const int M = drum ? ShellFem::kDrumModes : work.nModes, X = drum ? ShellFem::kDrumExtra : kExtra;
         builtDrum = drum;
         builtClamped = wantClamped.load();
         const bool clamped = builtClamped || drum;  // ドラムヘッドは縁を固定
@@ -427,7 +431,7 @@ private:
         initDone = 0; femDone = 0; mapDone = 0;
         previewDone = false;
         mapMissing = false;
-        const bool sameBase = base.valid && base.outline == o && base.clamped == clamped;
+        const bool sameBase = base.valid && base.outline == o && base.clamped == clamped && base.modes == M;
         const bool standard = isStandardOutline(o);
         {
             std::lock_guard<std::mutex> lk(mx);
@@ -435,7 +439,7 @@ private:
             // 弓の地図: 今の輪郭では k=0.25〜1 (k=0 は平板の地図)、ほかの輪郭では k=0 も
             mapSims = flat ? 1 : 300;  // ほかの輪郭では、モードを選ぶ分を chooseTargets で足す
         }
-        prepareBase(o, clamped, !flat);
+        prepareBase(o, clamped, !flat, drum);
 
         Engine::BowPoint bow[3][5];
         bool bowable[3] = {true, true, true};
@@ -458,8 +462,8 @@ private:
         float lowest = 1e30f;
         for (int m = 0; m < M; ++m) lowest = std::min(lowest, flatF[m]);
         auto solve = [&](const std::vector<int>& steps) {
-            if (!drum) return base.fem->buildAxis(h, flatF, flatV, M, kExtra, S, nThreads, &femDone, nullptr, steps, &keep, &newer);
-            auto blob = base.fem->buildTensionAxis([S](double k) { return ShellFem::drumTension(k, S); }, flatF, flatV, M, kExtra, S,
+            if (!drum) return base.fem->buildAxis(h, flatF, flatV, M, X, S, nThreads, &femDone, nullptr, steps, &keep, &newer);
+            auto blob = base.fem->buildTensionAxis([S](double k) { return ShellFem::drumTension(k, S); }, flatF, flatV, M, X, S,
                                                    nThreads, nullptr, &femDone, steps, &keep, &newer);
             if (!blob.empty()) ShellFem::normalizeDrumAxis(blob, M, S, lowest);
             return blob;

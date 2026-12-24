@@ -127,8 +127,8 @@ int main(int argc, char** argv)
         const auto t0 = std::chrono::steady_clock::now();
         const auto a = air::axisAir(tab, "drum", poly, 8);
         std::printf("\n3) standard drumhead table (%.2f s for %d steps x %d modes)\n",
-                    std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), tab.nSteps, tab.nModes);
-        const int S = tab.nSteps, M = tab.nModes;
+                    std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), tab.nSteps, tab.modes("drum"));
+        const int S = tab.nSteps, M = tab.modes("drum");
         std::vector<double> fAll(size_t(S) * M);
         tab.stepFreqs("drum", fAll.data());
         for (int st : {0, S / 2, S - 1}) {

@@ -53,7 +53,7 @@ int main(int argc, char** argv)
     tab.load(dir + "/" + (sub ? sub : "tables"), axisNames);
     readPair("BZ_BOW", PLACE.bowX, PLACE.bowY);
     readPair("BZ_PICKUP", PLACE.pickX, PLACE.pickY);
-    const int nm = tab.nModes;
+    const int nm = std::min(tab.modes(axisNames[0]), kDrivenModes);
     std::vector<const char*> axes;
     for (const auto& n : axisNames) axes.push_back(n.c_str());
     std::vector<int> TARGETS {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};

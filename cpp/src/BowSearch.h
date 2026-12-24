@@ -49,8 +49,8 @@ struct Shape { std::vector<float> w, sig, pb, pp, ps; };
 inline Shape makeShape(const ShapeTable& tab, const std::string& axis, double k, int target, const Place& p,
                        double noteRatio = 1.0, double* ratioOut = nullptr)
 {
-    const int nm = tab.nModes;
-    std::vector<double> f(nm), pb(nm), pp(nm), ps(nm);
+    const int all = tab.modes(axis), nm = std::min(all, kDrivenModes);
+    std::vector<double> f(all), pb(all), pp(all), ps(all);
     tab.freqs(axis, k, f.data());
     tab.values(axis, k, p.bowX, p.bowY, pb.data());
     tab.values(axis, k, p.pickX, p.pickY, pp.data());

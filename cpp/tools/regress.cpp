@@ -182,6 +182,29 @@ void testVoices(Engine& eng)
 }
 
 // Low bright: C4 以上は変わらず、低音は高域が増える。音量は大きく変わらず、2 度当たりしない
+// ドラムヘッドのマレットは 80 モード (低い音で硬いマレットの高域が出る)。40 モードでは C2 の Wood の 2 kHz より上は -50 dB 以下だった
+void testDrumModes(Engine& eng)
+{
+    Engine::Params p;
+    p.surface = kDrumSurface;
+    p.shape = 0.5f;
+    p.mallet = 3;
+    eng.allSoundOff();
+    const auto x = play(eng, p, 0.2, [&](double t) { if (t == 0) eng.noteOn(36, 0.8f); });
+    // 表の 41〜80 番目 (C2・Morph 0.5 で約 0.8〜1.5 kHz) の帯の強さを、ゲルツェルで全体と比べる
+    double hi = 0, all = 0;
+    for (double f = 50; f < 3000; f += 5) {
+        const double w = 2 * 3.14159265358979 * f / SR;
+        double re = 0, im = 0;
+        for (size_t i = 0; i < x.size(); ++i) { re += x[i] * std::cos(w * double(i)); im += x[i] * std::sin(w * double(i)); }
+        const double e = re * re + im * im;
+        all += e;
+        if (f > 880) hi += e;
+    }
+    const double db = 10 * std::log10(hi / all);
+    check(db > -40, "drum mallet has the upper modes: C2 Wood above 880 Hz " + num(db) + " dB");
+}
+
 // 音量の差は 3 dB まで。Off でも 2 度当たりする組 (Drum の Wood) は、当たり直しの位相で変わるので 3.5 dB まで
 void testLowBright(Engine& eng)
 {
@@ -299,6 +322,7 @@ int main(int argc, char** argv)
     eng.loadRodBowMap(text(dir + "/bowmap/bowmap_rod.txt"));
 
     testVoices(eng);
+    testDrumModes(eng);
     testLowBright(eng);
     testEffects();
     eng.prepare(SR);

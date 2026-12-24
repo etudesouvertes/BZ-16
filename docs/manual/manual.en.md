@@ -44,7 +44,7 @@ At the bottom are the output waveform and spectrum (Mini Scope, chapter 8) and t
 
 A struck plate vibrates in several fixed patterns at once, called **modes**. Each mode has its own frequency (pitch) and decay rate, and together they make the timbre of the plate. Unlike strings and pipes, the mode frequencies of a metal plate are not whole-number multiples of each other, which gives a bell- or gong-like sound.
 
-BZ-16 computes these modes from the shape of the plate with the finite element method, and plays 40 of them together. It shifts the pitch of the whole plate to match the key you play.
+BZ-16 computes these modes from the shape of the plate with the finite element method, and plays 40 of them together (80 when you strike the Drum with a mallet). It shifts the pitch of the whole plate to match the key you play.
 
 - With the mallet, the lowest mode sounds at the pitch of the key (with Edge set to Free, the lowest mode of the flat plate; with Clamped, the lowest mode of the shape at the moment you play).
 - With the bow and feedback, the bowed mode (Bow mode) sounds at the pitch of the key.
@@ -80,7 +80,7 @@ The **Drum** body is a flat plate with a clamped edge under tension. Like a drum
 - Turning Morph does not change the pitch: the lowest mode stays at the pitch of the key and only the overtones change. A real drum goes up in pitch when tightened, but here that would move the note by several octaves as Morph changes.
 - The edge is always clamped (Edge is not shown).
 - **Shape** (Drum shape) selects the outline of the membrane. **Standard** is the rounded square; **Custom** is the outline drawn on the Shape page (you can make a round drum, for example). The heights are not used.
-  - With a Custom outline, the membrane for that outline is computed (about 15 seconds; until then it plays the rounded square membrane). The Shape page shows the progress.
+  - With a Custom outline, the membrane for that outline is computed (about 25 to 30 seconds; until then it plays the rounded square membrane). The Shape page shows the progress.
   - The drawn outline is shared with the Plate Custom shape. Switching between the Plate Custom and the Drum Custom also recomputes.
 - With the rounded square outline, the Mid Bow mode of the bow and feedback plays a slightly higher mode than Mid on a clamped plate (the clamped plate's mode bows poorly around Morph 0.5). With other outlines the modes are chosen per outline, as on a clamped plate.
 - The air around the head can be approximated with Air, and the air inside a closed shell with Kettle (both on the Modulation page). The ring of the shell itself (a wooden or metal tube) can be added with Shell. With Air Off it sounds more metallic than a real drum.
@@ -256,7 +256,7 @@ The calculation starts shortly after you release the mouse. It takes from a few 
 - With the bow or feedback, about 1 second is added to work out how to bow the new shape.
 - When it is finished, "Ready (seconds)" appears. If a mode is hard to bow on this shape, its name is shown.
 - The drawn shape is also computed again when a project is opened. Until it is ready, Custom plays a flat plate.
-- When your DAW renders offline, BZ-16 waits for the drawn shape before it renders (the render may seem to pause for a few seconds to about 15 seconds at the start). It does not wait in a real-time render, so start one after "Ready" appears.
+- When your DAW renders offline, BZ-16 waits for the drawn shape before it renders (the render may seem to pause for a few seconds to about 30 seconds at the start). It does not wait in a real-time render, so start one after "Ready" appears.
 - Switching Edge also recomputes the drawn shape for that edge. For a clamped shape, the "Ready" line says "clamped edge".
 
 ### 3D view
@@ -481,7 +481,7 @@ Select them with "Factory..." in the top row. They also appear in your DAW's pro
 - **Feedback:** feedback sounds.
 - **Morph:** sounds whose shape changes as they play, through Morph or Modulation.
 - **Bar, Rod:** bars and rods (Marimba Bar, Tuning Fork, Triangle and others).
-- **Drum:** Drum sounds, using Tension bend, Air, Kettle, Shell, Snare and Release mute (Timpani, Wood Tom, Snare, Bowed Kettle and others). The round ones take about 15 seconds of computing after you select them before they sound with their outline.
+- **Drum:** Drum sounds, using Tension bend, Air, Kettle, Shell, Snare and Release mute (Timpani, Wood Tom, Snare, Bowed Kettle and others). The round ones take about 25 to 30 seconds of computing after you select them before they sound with their outline.
 
 ### Saving and loading
 
@@ -524,6 +524,6 @@ With Edge set to Clamped, the bow and feedback keep sounding in the high range a
 
 ## 13. Performance
 
-- With 16 notes sounding at once, the CPU load is about 15–20% of one core (measured on a Ryzen 9 8940HX). All four effects together add less than 1%.
+- With 16 notes sounding at once, the CPU load is about 15–20% of one core (measured on a Ryzen 9 8940HX). Drum with Snare and the other extras can reach about 30–35%. All four effects together add less than 1%.
 - Internally, BZ-16 runs at twice your DAW's sample rate.
 - The drawn shape is computed on a separate thread, so the sound does not stop during the calculation.

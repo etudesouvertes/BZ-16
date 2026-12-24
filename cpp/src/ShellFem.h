@@ -271,6 +271,8 @@ public:
     // ---- ドラムヘッド (標準の表 drumtables と、描いた輪郭の計算 CustomBuilder で共通) ----
     // 張力の段: β = T R² / D (R は同じ面積 0.06 m² の円の半径)。11 段、2 番目と 40 番目のモードの比の変化がほぼ均等
     static constexpr int kDrumSteps = 11;
+    // モード数 (2026-12-24、板は 40)。硬いマレットの低音で高域が出るように。予備は追跡の入れ替わりの分
+    static constexpr int kDrumModes = 80, kDrumExtra = 24;
     static constexpr double kDrumBetas[kDrumSteps] = {0, 2, 4.5, 8, 13, 21, 35, 60, 120, 400, 10000};
     static double drumBeta(double k, int nSteps = kDrumSteps)
     {
@@ -282,6 +284,9 @@ public:
         const double R = std::sqrt(0.06 / 3.141592653589793);
         return drumBeta(k, nSteps) * D / (R * R);
     }
+    // ドラムヘッドの軸の段 0 (張力 0 の固定した平板)。ほかの段と同じく面内の動きを止めて解く
+    // (flatModes では 41 番目より上に、たわみのない面内のモードが混ざり、次の段の別のモードに対応づけられた)
+    Modes drumFlat(int nModes) const { return solveTension(tensionMatrix(true), 0.0, nModes); }
     // 張力の軸 (buildTensionAxis の結果) の周波数を、段ごとに最低モードが lowest になるようにそろえ、減衰の列も合わせる
     // (張力では音程を変えず音色だけを変える)。lowest は平板 (段 0) の最低モード
     static void normalizeDrumAxis(std::vector<float>& blob, int M, int S, double lowest)

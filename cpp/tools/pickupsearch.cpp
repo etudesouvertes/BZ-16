@@ -31,7 +31,7 @@ int main(int argc, char** argv)
     Vec2 bowL {Positions::bowPickupX, Positions::bowPickupY}, malletL {Positions::pickupX, Positions::pickupY};
     if (const char* e = std::getenv("BZ_BOWL")) sscanf_s(e, "%lf,%lf", &bowL.x, &bowL.y);
     if (const char* e = std::getenv("BZ_MALLETL")) sscanf_s(e, "%lf,%lf", &malletL.x, &malletL.y);
-    const int S = tab.nSteps, M = tab.nModes, A = int(axes.size());
+    const int S = tab.nSteps, M = tab.modes(axes[0]), A = int(axes.size());
     const auto poly = outline::polygon(outline::standard());
 
     // 候補: 5mm 格子、縁から 12mm 以上内側

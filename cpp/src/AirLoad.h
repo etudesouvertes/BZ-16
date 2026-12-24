@@ -74,7 +74,7 @@ inline void modeImpedance(const std::vector<double>& x, const std::vector<double
 // poly は表の格子の輪郭 (内側の点だけで積分する)
 inline std::vector<float> axisAir(const ShapeTable& t, const std::string& axis, const std::vector<Vec2>& poly, int nThreads = 4)
 {
-    const int S = t.nSteps, M = t.nModes;
+    const int S = t.nSteps, M = t.modes(axis);
     std::vector<int> pts;
     std::vector<double> x, y;
     for (int iy = 0; iy < t.ny; ++iy)
@@ -121,7 +121,7 @@ constexpr double kKettleDepth = 0.1;   // Kettle = 1 の胴の深さ (m)。Kettl
 // Kettle = K のとき、C4 に合わせた板のモードの ω² (rad²/s²) に K·p_m·p_n が加わる。poly は内側の点を選ぶ輪郭
 inline std::vector<float> axisKettle(const ShapeTable& t, const std::string& axis, const std::vector<Vec2>& poly)
 {
-    const int S = t.nSteps, M = t.nModes;
+    const int S = t.nSteps, M = t.modes(axis);
     const double c = std::sqrt(kRho0 * kC * kC / (kArea * kKettleDepth) * kMassRatio) * t.dx * t.dx;
     std::vector<double> acc(size_t(S) * M, 0.0);
     for (int iy = 0; iy < t.ny; ++iy)

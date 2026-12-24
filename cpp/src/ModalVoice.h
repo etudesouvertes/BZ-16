@@ -17,10 +17,8 @@
 
 namespace bz16 {
 
-#ifndef BZ_MAX_MODES
-#define BZ_MAX_MODES 64  // 試作 (cpp/tools/modes80) だけ増やす。8 の倍数
-#endif
-constexpr int kMaxModes = BZ_MAX_MODES;
+constexpr int kMaxModes = 80;  // 8 の倍数 (ドラムヘッドが 80、ほかは 40)
+constexpr int kDrivenModes = 40;  // 弓・フィードバックで使うモード数の上限 (80 にしても音は変わらず、負荷だけ増えた)
 constexpr int kMaxSnare = 8;
 
 template <typename T>
@@ -79,6 +77,9 @@ struct ModalVoice {
     // 1 点ずつ陰的に解く (その点の自分の項だけ。点どうしの結び付きはそのサンプルの中では陽的: 全点の変位を先に求めてから力を足す)。
     // 変位はモードごとに 8 点まとめて足す (snPhiT、AVX で 8 点を同時に)。snN = 0 なら使わない
     int snN = 0;
+    // 線とぶつかるのは低い 40 モードだけ (ドラムヘッドを 80 モードにしたとき、全部では 16 音で +20% 重くなった。ザラつきは線の側の音)
+    static constexpr int kSnareModes = 40;
+    int snNm = 0;
     alignas(32) T snPhi[kMaxSnare][kMaxModes] {};
     alignas(32) T snPhiD[kMaxSnare][kMaxModes] {};  // φ / (1 + σdt)
     alignas(32) T snPhiT[kMaxModes][kMaxSnare] {};  // snPhi の転置 (モードごとに 8 点。使わない点は 0)
@@ -326,13 +327,14 @@ struct ModalVoice {
     template <typename S>
     void setSnare(int n, const S* const* phi, T mass, T k, T c, T kc, T rest)
     {
+        snNm = std::min(nm, kSnareModes);
         snN = n;
         snM = mass; snK = k; snC = c; snKc = kc; snRest = rest;
-        for (int i = 0; i < nm; ++i)
+        for (int i = 0; i < snNm; ++i)
             for (int j = 0; j < kMaxSnare; ++j) snPhiT[i][j] = j < n ? T(phi[j][i]) : T(0);
         for (int j = 0; j < n; ++j) {
             T g2 = 0;
-            for (int i = 0; i < nm; ++i) {
+            for (int i = 0; i < snNm; ++i) {
                 snPhi[j][i] = T(phi[j][i]);
                 snPhiD[j][i] = T(phi[j][i]) * dinv[i];
                 g2 += T(phi[j][i]) * T(phi[j][i]) * dt * dt * dinv[i];
@@ -351,7 +353,7 @@ struct ModalVoice {
         for (int j = 0; j < n; ++j) {
             for (int k = 0; k < n; ++k) {
                 T sjk = 0;
-                for (int i = 0; i < nm; ++i)
+                for (int i = 0; i < snNm; ++i)
                     if (w2[i] > 0) sjk += snPhi[j][i] * snPhi[k][i] / w2[i];
                 A[j][k] = snK * sjk + (j == k ? T(1) + snK / snKc : T(0));
             }
@@ -369,7 +371,7 @@ struct ModalVoice {
             for (int k = r + 1; k < n; ++k) acc -= A[r][k] * Fs[k];
             Fs[r] = acc / A[r][r];
         }
-        for (int i = 0; i < nm; ++i) {
+        for (int i = 0; i < snNm; ++i) {
             T qs = 0;
             if (w2[i] > 0)
                 for (int j = 0; j < n; ++j) qs += snPhi[j][i] * Fs[j] / w2[i];
@@ -378,7 +380,7 @@ struct ModalVoice {
         }
         for (int j = 0; j < n; ++j) {
             T wj = 0;
-            for (int i = 0; i < nm; ++i) wj += snPhi[j][i] * q[i];
+            for (int i = 0; i < snNm; ++i) wj += snPhi[j][i] * q[i];
             snY[j] = wj + Fs[j] / snKc;
             snV[j] = 0;
         }
@@ -398,7 +400,7 @@ private:
         if constexpr (std::is_same_v<T, float> && kMaxSnare == 8) {
             // 8 点を 1 本の AVX のレジスタで同時に足す (コンパイラはこのループをベクトル化しなかった)
             __m256 ad = _mm256_setzero_ps(), ah = _mm256_setzero_ps();
-            for (int i = 0; i < nm; ++i) {
+            for (int i = 0; i < snNm; ++i) {
                 const __m256 ph = _mm256_load_ps(snPhiT[i]);
                 ad = _mm256_fmadd_ps(ph, _mm256_set1_ps(q[i] + dt * vt[i]), ad);
                 ah = _mm256_fmadd_ps(ph, _mm256_set1_ps(vt[i]), ah);
@@ -408,7 +410,7 @@ private:
         } else
 #endif
         {
-            for (int i = 0; i < nm; ++i) {
+            for (int i = 0; i < snNm; ++i) {
                 const T qi = q[i] + dt * vt[i], vi = vt[i];
                 for (int j = 0; j < kMaxSnare; ++j) {
                     dd[j] += snPhiT[i][j] * qi;
@@ -431,13 +433,13 @@ private:
                 const T fdt2 = Fc * dt;
 #if defined(__AVX2__)
                 if constexpr (std::is_same_v<T, float>) {
-                    // 配列は kMaxModes (8 の倍数) まであり、nm より先の snPhiD は 0 なので、8 個ずつ切り上げて足してよい
+                    // 配列は kMaxModes (8 の倍数) まであり、snNm (40) は 8 の倍数なので、8 個ずつ切り上げて足してよい
                     const __m256 f = _mm256_set1_ps(fdt2);
-                    for (int i = 0; i < nm; i += 8)
+                    for (int i = 0; i < snNm; i += 8)
                         _mm256_store_ps(vt + i, _mm256_fmadd_ps(_mm256_load_ps(snPhiD[j] + i), f, _mm256_load_ps(vt + i)));
                 } else
 #endif
-                for (int i = 0; i < nm; ++i) vt[i] += snPhiD[j][i] * fdt2;
+                for (int i = 0; i < snNm; ++i) vt[i] += snPhiD[j][i] * fdt2;
                 if (Fc > snPen) snPen = Fc;
             }
         }

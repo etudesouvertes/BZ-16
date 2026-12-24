@@ -28,7 +28,7 @@ int main(int argc, char** argv)
     if (argc < 3) { std::fprintf(stderr, "usage: drumtables <data> <out> [threads] [betas]\n"); return 1; }
     const std::string dir = argv[1], out = argv[2];
     const int threads = argc > 3 ? std::atoi(argv[3]) : 8;
-    constexpr int M = 40, E = 8, S = 11;
+    constexpr int M = ShellFem::kDrumModes, E = ShellFem::kDrumExtra, S = 11;
     constexpr double kPi = 3.141592653589793;
     std::vector<double> kBetas(std::begin(ShellFem::kDrumBetas), std::end(ShellFem::kDrumBetas));  // 既定は ShellFem の段
     if (argc > 4) {
@@ -47,7 +47,7 @@ int main(int argc, char** argv)
     ShellFem fem;
     fem.init(mesh, true);
     fem.blockDepth = 0;  // Spectra
-    const auto& flat = fem.flatModes(M + E);
+    const auto flat = fem.drumFlat(M + E);
     const int G = mesh.ng;
     std::vector<float> flatF(size_t(M + E)), flatV(size_t(G) * M);
     for (int m = 0; m < M + E; ++m) flatF[size_t(m)] = float(flat.freqs[size_t(m)]);
@@ -77,7 +77,7 @@ int main(int argc, char** argv)
         const float* f = &blob[size_t(s) * M];
         std::printf("段 %2d  β=%7g  最低 %8.1f Hz (倍率 %6.3f)  比:", s, beta(double(s) / (S - 1)), lows[size_t(s)], lows[size_t(s)] / flat.freqs[0]);
         for (int m = 1; m < 9; ++m) std::printf(" %.3f", f[m] / f[0]);
-        std::printf("  40 番目 %.2f\n", f[M - 1] / f[0]);
+        std::printf("  40 番目 %.2f  %d 番目 %.2f\n", f[39] / f[0], M, f[M - 1] / f[0]);
     }
     // 段の間のモード値の一致 (MAC が 0.95 未満のもの)
     const float* V = &blob[size_t(S) * M * 2];
@@ -91,7 +91,7 @@ int main(int argc, char** argv)
             if (ab * ab / (aa * bb) < 0.95) std::printf("  段 %d→%d モード %d: MAC %.2f\n", s - 1, s, m + 1, ab * ab / (aa * bb));
         }
     // 進み具合 (0 = 板、1 = β 最大): 2 番目と 40 番目のモードの比
-    for (int m : {1, M - 1}) {
+    for (int m : {1, 39, M - 1}) {
         std::printf("進み具合 (%d 番目):", m + 1);
         const double r0 = blob[size_t(m)] / blob[0], r1 = blob[size_t(S - 1) * M + m] / blob[size_t(S - 1) * M];
         for (int s = 0; s < S; ++s) std::printf(" %.2f", (r0 - blob[size_t(s) * M + m] / blob[size_t(s) * M]) / (r0 - r1));
