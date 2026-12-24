@@ -50,6 +50,12 @@ OUTLINES = {
 }
 
 
+# 描いた Bar の削り (barcheck tune の 1:3:6)
+XYLO = [0.742, 0.788, 0.846, 0.913, 0.98]
+# 描いた Rod: 巻きの半径が 10cm → 2cm と小さくなる渦 (曲げ 13 点)。少しねじって立体にする (ねじれ 13 点)
+COIL = [round(10 * 5 ** (i / 12), 2) for i in range(13)] + [2.0] * 13
+
+
 # surface は以前の Surface の名前 (Dome〜Free・Custom・Drumhead・Bar・Rod)。書き出しでは Body と形に分ける (plugin/Source/BodyParams.h)
 PLATE_SHAPES = ("Dome", "Saddle", "Gutter", "Free", "Custom")
 
@@ -61,15 +67,16 @@ def body_of(surface):
 def preset(name, note, surface="Dome", shape=0.0, mallet="Classic", hardness=0.5,
            decay=1.0, volume=-6.0, custom=FLAT, outline="Rounded square",
            material="Aluminium", width=0.7, edge="Free", envamount=0.0, envattack=0.0, envdecay=1.0, lforate=1.0, lfodepth=0.0,
-           tensionbend=0.0, releasemute=0.0, air=0.0, kettle=0.0, shell=0.0, shelltune=0.0, snare=0.0, rodshape="Straight"):
-    return name, {
+           tensionbend=0.0, releasemute=0.0, air=0.0, kettle=0.0, shell=0.0, shelltune=0.0, snare=0.0, rodshape="Straight",
+           lowbright=0.0, barcustom=None, rodcustom=None):
+    data = {
         "format": "BZ-16 preset",
         "version": 1,
         "note": note,
         "params": {
             "body": body_of(surface), "plateshape": surface if surface in PLATE_SHAPES else "Dome",
             "drumshape": "Custom" if surface == "Drumhead" and outline != "Rounded square" else "Standard",
-            "barprofile": "Standard", "shape": shape,
+            "barprofile": "Custom" if barcustom else "Standard", "shape": shape,
             "mallet": mallet, "hardness": hardness, "decay": decay, "volume": volume,
             "material": material, "width": width, "edge": edge, "rodshape": rodshape,
             "envamount": envamount, "envattack": envattack, "envdecay": envdecay,
@@ -80,6 +87,14 @@ def preset(name, note, surface="Dome", shape=0.0, mallet="Classic", hardness=0.5
         "custom": [round(x, 4) for x in custom],
         "outline": OUTLINES[outline],
     }
+    # 使うプリセットにだけ書く (ないファイルは、プラグインが既定にする)
+    if lowbright:
+        data["params"]["lowbright"] = lowbright
+    if barcustom:
+        data["barcustom"] = barcustom  # 中央から端への 5 点の厚さの割合
+    if rodcustom:
+        data["rodcustom"] = rodcustom  # 曲げ 13 点、ねじれ 13 点 (1/m)
+    return name, data
 
 
 PRESETS = [
@@ -144,6 +159,28 @@ PRESETS = [
            surface="Rod", rodshape="Fork", mallet="Rubber", hardness=0.4, decay=2.0, material="Steel", volume=3.5),
     preset("Rod - Triangle", "A steel triangle struck with a metal beater. Bright and shimmering.",
            surface="Rod", rodshape="Triangle", mallet="Metal", hardness=0.7, decay=1.5, material="Steel", volume=3.0),
+    # 打楽器の追加 (2026-12-25)
+    preset("Morph - Pressure Gong", "A round steel plate. Hold the key and press (aftertouch), or push the mod wheel, to bend it into a saddle.",
+           surface="Custom", shape=0.0, mallet="Felt", hardness=0.6, decay=2.0, material="Steel", volume=-3.5, custom=SADDLE, outline="Circle"),
+    preset("Drum - Conga", "A tight round drumhead with a hard rubber hit and a short shell ring. Conga-like.",
+           surface="Drumhead", shape=0.9, mallet="Rubber", hardness=0.8, decay=0.5, volume=5.5, outline="Circle",
+           tensionbend=0.6, releasemute=0.3, air=0.7, kettle=0.15, shell=0.5, shelltune=3.0),
+    preset("Bar - Xylophone", "A wooden bar carved for 1:3:6 overtones, struck with a hard mallet. Short and bright.",
+           surface="Bar", shape=1.0, mallet="Wood", hardness=0.5, decay=0.8, material="Wood", volume=9.0, barcustom=XYLO),
+    preset("Bar - Glockenspiel", "A plain steel bar struck with a metal beater. Play it high for a glassy ring.",
+           surface="Bar", shape=0.0, mallet="Metal", hardness=0.5, decay=1.2, material="Steel", volume=4.5),
+    preset("Bar - Deep Marimba", "A long-ringing wooden bar for the low octaves. Low bright keeps the attack clear down there.",
+           surface="Bar", shape=1.0, mallet="Rubber", hardness=0.3, decay=2.0, material="Wood", volume=6.0, lowbright=0.7),
+    preset("Bar - Wood Block", "A solid block, very short and dry.",
+           surface="Bar", shape=0.0, mallet="Wood", hardness=0.7, decay=0.45, material="Wood", volume=11.5),
+    preset("Rod - Helix Chime", "A steel coil tapped with a wooden mallet. Dense, shimmering overtones.",
+           surface="Rod", rodshape="Helix", mallet="Wood", hardness=0.5, decay=2.0, material="Steel", volume=3.0),
+    preset("Rod - Wire Bell", "A crooked brass wire struck with a metal beater. An uneven, clangy bell.",
+           surface="Rod", rodshape="Wire", mallet="Metal", hardness=0.5, decay=1.5, material="Brass", volume=-2.0),
+    preset("Rod - Muted Triangle", "A steel triangle that stops when you release the key. Hold for open notes, tap for closed ones.",
+           surface="Rod", rodshape="Triangle", mallet="Metal", hardness=0.6, decay=1.5, material="Steel", volume=3.0, releasemute=0.9),
+    preset("Rod - Clock Coil", "A steel rod wound into a loose spiral (Custom), like the gong of an old clock.",
+           surface="Rod", rodshape="Custom", mallet="Felt", hardness=0.8, decay=2.5, material="Steel", volume=3.5, rodcustom=COIL),
 ]
 
 

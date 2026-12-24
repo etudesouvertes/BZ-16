@@ -15,6 +15,8 @@
 //   <秒> ramp <名前> <始め> <終わり> <かける秒>   名前 = shape・strikex・strikey・bowx・bowy・pressure・speed・hardness
 //                                     (位置は 0〜1。ramp の前と後は、始めと終わりの値のまま)
 #include "../../plugin/Source/CustomShape.h"
+#include "../../plugin/Source/BarBuilder.h"
+#include "../../plugin/Source/RodBuilder.h"
 #include "../../plugin/Source/Effects.h"
 #include "../../plugin/Source/BodyParams.h"
 
@@ -68,9 +70,10 @@ static std::string str(const std::string& s, const std::string& key)
 }
 static double num(const std::string& s, const std::string& key) { return std::stod(s.substr(findKey(s, key))); }
 static bool has(const std::string& s, const std::string& key) { return s.find("\"" + key + "\"") != std::string::npos; }
-static std::array<double, 16> arr(const std::string& s, const std::string& key)
+template <size_t N = 16>
+static std::array<double, N> arr(const std::string& s, const std::string& key)
 {
-    std::array<double, 16> v {};
+    std::array<double, N> v {};
     size_t p = s.find('[', findKey(s, key)) + 1;
     for (auto& x : v) {
         size_t used = 0;
@@ -156,6 +159,12 @@ int main(int argc, char** argv)
     const std::string jsonCs(jsonC.begin(), jsonC.end());
     builder.setClampedData(jsonCs, flatC.data(), flatC.size());
 
+    // 描いた Bar の削り・Rod の曲げ
+    const auto jsonR = readAll(dir + "/tables_rod/tables.json");
+    BarBuilder barBuilder(eng, std::string(jsonR.begin(), jsonR.end()));
+    RodBuilder rodBuilder(eng, std::string(jsonR.begin(), jsonR.end()));
+    if (std::getenv("BZ_MALLETONLY")) barBuilder.setMalletOnly(true);
+
     const std::vector<std::string> surfaces {"Dome", "Saddle", "Gutter", "Free", "Custom", "Drumhead", "Bar", "Rod"};
     const std::vector<std::string> exciters {"Mallet", "Bow", "Feedback"};
     const std::vector<std::string> modes {"Low", "Mid", "High"};
@@ -199,7 +208,8 @@ int main(int argc, char** argv)
             for (int i = 0; i < kNumMaterials; ++i) if (m == kMaterials[i].name) p.material = i;
         }
         if (has(s, "edge")) p.edge = str(s, "edge") == "Clamped" ? 1 : 0;
-        p.rodShape = has(s, "rodshape") ? indexOf(std::vector<std::string> {"Straight", "Fork", "Triangle", "Helix", "Wire"}, str(s, "rodshape")) : 0;
+        p.rodShape = has(s, "rodshape") ? indexOf(std::vector<std::string> {"Straight", "Fork", "Triangle", "Helix", "Wire", "Custom"}, str(s, "rodshape")) : 0;
+        p.barCustom = has(s, "barprofile") && str(s, "barprofile") == "Custom";
         builder.setClamped(p.edge == 1);
         builder.setDrum(p.surface == kDrumSurface && drumShapeCustom);
         if (has(s, "mallet")) {
@@ -296,6 +306,35 @@ int main(int argc, char** argv)
                     break;
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+        }
+
+        // 描いた Bar・Rod (ないファイルは、プラグインと同じ初期値)
+        auto waitFor = [](auto& b) { while (!b.settled()) std::this_thread::sleep_for(std::chrono::milliseconds(20)); };
+        if (p.surface == kBarSurface && p.barCustom) {
+            barBuilder.setWanted(true);
+            barBuilder.request(has(s, "barcustom") ? arr<kBarCtrl>(s, "barcustom") : barDefaultCtrl());
+            waitFor(barBuilder);
+            const auto st = barBuilder.status();
+            char buf[64];
+            std::snprintf(buf, sizeof buf, "  ratios 1:%.3f:%.3f", st.r2, st.r3);
+            warn += buf;
+        }
+        if (p.surface == kRodSurface && p.rodShape == kNumRodShapes) {
+            RodCtrl c = rodcurve::preset(rodcurve::Preset::Fork);
+            if (has(s, "rodcustom")) {
+                const auto v = arr<2 * kRodCtrl>(s, "rodcustom");
+                for (size_t i = 0; i < size_t(kRodCtrl); ++i) { c.kappa[i] = v[i]; c.tau[i] = v[kRodCtrl + i]; }
+            }
+            rodBuilder.setWanted(true);
+            rodBuilder.request(c);
+            waitFor(rodBuilder);
+            const auto st = rodBuilder.status();
+            warn += "  ratios 1";
+            for (size_t i = 1; i < st.freqs.size() && i < 6; ++i) {
+                char buf[16];
+                std::snprintf(buf, sizeof buf, ":%.2f", st.freqs[i] / st.freqs[0]);
+                warn += buf;
             }
         }
 

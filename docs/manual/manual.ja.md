@@ -447,9 +447,9 @@ Edge が Clamped のときと Drum では、縁がほとんど動かないので
 上段の「Factory...」で選びます。DAW のプログラムの一覧にも出ます。名前の前半は分類です。
 
 - **Mallet:** 叩いた音。
-- **Morph:** Morph や Modulation で、鳴らしながら形が変わる音。
-- **Bar・Rod:** 棒の音（Marimba Bar・Tuning Fork・Triangle など）。
-- **Drum:** Drum の音。Tension bend・Air・Kettle・Shell・Snare・Release mute を使っています（Timpani・Wood Tom・Snare など）。丸い輪郭のものは、選んでから約 25〜30 秒の計算の後にその輪郭の音になります。
+- **Morph:** Morph や Modulation で、鳴らしながら形が変わる音。Pressure Gong は、鍵を押さえたまま押し込む（アフタータッチ）か、モジュレーションホイールを上げると板が曲がります。
+- **Bar・Rod:** 棒の音（Marimba Bar・Xylophone・Glockenspiel・Tuning Fork・Triangle・Clock Coil など）。Deep Marimba は低い鍵盤、Glockenspiel は高い鍵盤に向きます。Muted Triangle は、鍵を離すと音が止まります。
+- **Drum:** Drum の音。Tension bend・Air・Kettle・Shell・Snare・Release mute を使っています（Timpani・Wood Tom・Snare・Conga など）。丸い輪郭のものは、選んでから約 25〜30 秒の計算の後にその輪郭の音になります。
 
 ### 保存と読み込み
 

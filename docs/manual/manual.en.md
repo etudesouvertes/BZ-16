@@ -441,9 +441,9 @@ Up to 16 notes can sound at once. Beyond that, the oldest note is stopped.
 Select them with "Factory..." in the top row. They also appear in your DAW's program list. The first part of the name is the category:
 
 - **Mallet:** struck sounds.
-- **Morph:** sounds whose shape changes as they play, through Morph or Modulation.
-- **Bar, Rod:** bars and rods (Marimba Bar, Tuning Fork, Triangle and others).
-- **Drum:** Drum sounds, using Tension bend, Air, Kettle, Shell, Snare and Release mute (Timpani, Wood Tom, Snare and others). The round ones take about 25 to 30 seconds of computing after you select them before they sound with their outline.
+- **Morph:** sounds whose shape changes as they play, through Morph or Modulation. With Pressure Gong, hold a key and press harder (aftertouch), or raise the modulation wheel, to bend the plate.
+- **Bar, Rod:** bars and rods (Marimba Bar, Xylophone, Glockenspiel, Tuning Fork, Triangle, Clock Coil and others). Deep Marimba suits the low keys and Glockenspiel the high keys. Muted Triangle stops when you release the key.
+- **Drum:** Drum sounds, using Tension bend, Air, Kettle, Shell, Snare and Release mute (Timpani, Wood Tom, Snare, Conga and others). The round ones take about 25 to 30 seconds of computing after you select them before they sound with their outline.
 
 ### Saving and loading
 
