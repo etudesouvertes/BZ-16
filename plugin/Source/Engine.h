@@ -735,6 +735,9 @@ public:
             v.hz = false;
             v.contactSamples = 0;
         }
+        for (auto& f : fades) f.left = 0;
+        fading = 0;
+        fadeLen = std::max(1, int((stealFadeOverride >= 0 ? stealFadeOverride : kStealFadeSec) * sr));
         dec.prepare();
         decR.prepare();
         kCur = params.shape;
@@ -791,6 +794,7 @@ public:
                 if (held(x) != held(*v)) { if (held(x) < held(*v)) v = &x; continue; }
                 if (x.age > v->age || (x.age == v->age && x.startSeq < v->startSeq)) v = &x;
             }
+            fadeOut(*v);  // 奪われた音は、短く下げながら別に鳴らし切る (急に切れるとクリックになる)
             v->active = false;
         }
         const bool fresh = !v->active;
@@ -973,6 +977,7 @@ public:
     // All Sound Off (CC120)・ホストの reset: すぐに全部止める
     void allSoundOff()
     {
+        for (auto& f : fades) f.left = 0;
         for (auto& v : voices) {
             v.active = false;
             v.mv.reset();
@@ -1004,9 +1009,8 @@ public:
                 if (blockPos == 0) startBlock();
                 float y = 0, y2 = 0;
                 const float w = params.width;
-                for (auto& v : voices) {
-                    if (!v.active) continue;
-                    if (v.startDelay > 0) { --v.startDelay; continue; }
+                // 1 つのボイスを 1 サンプル進め、g 倍して足す
+                auto mix = [&](Voice& v, float g) {
                     float a = tickVoice(v) * v.gain;
                     float b = v.mv.y2 * v.gainR;
                     if (v.snareAmt > 0.f) {
@@ -1020,8 +1024,22 @@ public:
                         b += sh * v.gainR;
                     }
                     // 声ごとに Width で混ぜてから、ユニゾンの定位で左右に振る (1 声なら 1 倍)
-                    y += a * v.panL;
-                    y2 += ((1.f - w) * a + w * b) * v.panR;
+                    y += g * (a * v.panL);
+                    y2 += g * (((1.f - w) * a + w * b) * v.panR);
+                };
+                for (auto& v : voices) {
+                    if (!v.active) continue;
+                    if (v.startDelay > 0) { --v.startDelay; continue; }
+                    mix(v, 1.f);
+                }
+                if (fading > 0) {
+                    fading = 0;
+                    for (auto& f : fades) {
+                        if (f.left <= 0) continue;
+                        const float u = float(f.left) / float(fadeLen);
+                        mix(f.v, u * u * (3.f - 2.f * u));
+                        if (--f.left > 0) ++fading;
+                    }
                 }
                 s[j] = y;
                 s2[j] = y2;
@@ -1047,6 +1065,7 @@ public:
         for (auto& v : voices) v.press = 0.f;
     }
 
+    double stealFadeOverride = -1;  // 試験用: 奪われた音を下げる秒数 (prepare の前に)
     // 試験用: マレットの物理モデルで接触していたサンプル数の最大 (内部レート)
     int maxContactSamples() const
     {
@@ -1316,6 +1335,24 @@ private:
     double sr = 88200;
     Params params;
     std::array<Voice, kVoices> voices;
+    // 奪われたボイスの写し。形は奪われたときのまま (setShape しないので、枠や表には触らない)、kStealFadeSec で 0 まで下げる
+    struct Fade { Voice v; int left = 0; };
+    static constexpr double kStealFadeSec = 0.005;
+    std::array<Fade, kVoices> fades;
+    int fading = 0, fadeLen = 1;      // 下げている途中の数、下げる長さ (内部サンプル)
+    void fadeOut(const Voice& v)
+    {
+        // まだ鳴り始めていない声 (同じ瞬間の和音で奪い合ったときなど) は、下げるものがない
+        if (v.startDelay > 0) return;
+        float e = 0;
+        for (int m = 0; m < v.mv.nm; ++m) e += v.mv.v[m] * v.mv.v[m];
+        if (e == 0.f) return;
+        auto* f = &fades[0];
+        for (auto& x : fades) if (x.left < f->left) f = &x;  // 空き。なければ、いちばん小さくなっているもの
+        f->v = v;
+        f->left = fadeLen;
+        ++fading;
+    }
     std::uint64_t startCounter = 0;   // 打鍵の通し番号 (Voice::startSeq)
     std::minstd_rand uniRng {12345};  // ユニゾンの位相 (弓・フィードバックの鳴り始めの遅れ)
     std::array<Slot, kSlots> slots;

@@ -181,6 +181,50 @@ void testVoices(Engine& eng)
     }
 }
 
+// 奪われた音が急に切れてクリックにならない。大きな低音 1 つと、ごく弱い 15 音を鳴らし、ごく弱い 17 音目で低音を奪う。
+// 奪った前後 20 ms の、約 6 kHz より上 (4 階差分) のピークを、低音のピークとの比で見る
+void testStealClick(Engine& eng)
+{
+    struct Case { const char* name; int surface; int exciter; float shape; int note; };
+    const Case cases[] = {{"plate C2", 0, 0, 0.f, 36}, {"plate C4", 0, 0, 0.f, 60}, {"dome C3", 0, 0, 1.f, 48}, {"drum C2", kDrumSurface, 0, 0.5f, 36}, {"drum C4", kDrumSurface, 0, 0.5f, 60},
+                          {"bar C2", kBarSurface, 0, 1.f, 36}, {"rod C4", kRodSurface, 0, 0.f, 60}};
+    for (const auto& c : cases) {
+        double worst[2] = {-200, -200}, base = -200;
+        for (int fade = 0; fade < 2; ++fade)
+            for (int k = 0; k < 6; ++k) {  // 波のどこで奪うかで大きさが変わる
+                eng.stealFadeOverride = fade ? -1 : 0;
+                Engine::Params p;
+                p.surface = c.surface;
+                p.shape = c.shape;
+                p.decay = 3;
+                const int hit = 40 + k;  // 奪うブロック
+                int b = 0;
+                const auto x = play(eng, p, 0.3, [&](double) {
+                    if (b == 0) {
+                        eng.noteOn(c.note, 1.f);
+                        for (int i = 0; i < 15; ++i) eng.noteOn(80 + i, 1e-6f);
+                    }
+                    if (b++ == hit) eng.noteOn(100, 1e-6f);
+                });
+                auto peak = [&](int from, int to, bool high) {
+                    double m = 1e-12;
+                    for (int i = from; i < to; ++i) {
+                        const auto* y = x.data() + i;
+                        m = std::max(m, std::abs(high ? (double(y[-2]) - 4.0 * y[-1] + 6.0 * y[0] - 4.0 * y[1] + y[2]) / 16 : double(y[0])));
+                    }
+                    return 20 * std::log10(m);
+                };
+                const int at = hit * BLOCK, w = SR / 50;
+                const double ref = peak(at - w, at, false);
+                worst[fade] = std::max(worst[fade], peak(at, at + w, true) - ref);
+                if (fade) base = std::max(base, peak(at - w, at, true) - ref);
+            }
+        eng.stealFadeOverride = -1;
+        check(worst[1] < std::max(-60.0, base + 3), std::string("no click when a voice is stolen, ") + c.name + ": cut " + num(worst[0]) + ", now " + num(worst[1])
+                                                       + ", the note itself " + num(base) + " dB");
+    }
+}
+
 // Low bright: C4 以上は変わらず、低音は高域が増える。音量は大きく変わらず、2 度当たりしない
 // ドラムヘッドのマレットは 80 モード (低い音で硬いマレットの高域が出る)。40 モードでは C2 の Wood の 2 kHz より上は -50 dB 以下だった
 void testDrumModes(Engine& eng)
@@ -322,6 +366,7 @@ int main(int argc, char** argv)
     eng.loadRodBowMap(text(dir + "/bowmap/bowmap_rod.txt"));
 
     testVoices(eng);
+    testStealClick(eng);
     testDrumModes(eng);
     testLowBright(eng);
     testEffects();
