@@ -84,6 +84,12 @@ public:
     {
         if (wanted.exchange(w) != w && w) cv.notify_all();
     }
+    // 頼まれた削りを渡し終えたか (オフラインの書き出しで待つのに使う)
+    bool settled() const
+    {
+        std::lock_guard<std::mutex> lk(mx);
+        return !haveWant && !tuneWant && !st.busy;
+    }
     BarStatus status() const
     {
         std::lock_guard<std::mutex> lk(mx);

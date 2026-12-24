@@ -44,6 +44,7 @@ public:
     AudioTap scopeTap;  // Scope ページ用の出力のコピー (左右の平均)
     // モジュレーションホイールとアフタータッチ (0〜1)。MIDI と画面の確認用スライダーの、最後に動かした方
     std::atomic<float> wheel {0.f}, channelPressure {0.f};
+    std::atomic<float> pitchWheel {0.f};        // ピッチベンド (−1〜1)。同じく MIDI と画面のスライダー
     std::atomic<bool> pendingSoundOff {false};  // reset() を受けた (次のブロックの初めに全部の音を止める)  // 画面の鍵盤 (PC のキーボードでも弾ける)
 
     // 描いた形 (Surface = Custom)。高さは apvts.state のプロパティ "custom"、輪郭は "outline" に16個の数で保存する
@@ -123,6 +124,10 @@ private:
     bz16::fx::Chain fxChain;
     bz16::fx::Params fxParams() const;
     double hostBpm = 120;
+    // オフラインの書き出しで、これから鳴らす形の計算が終わるまで待つ (kShapeWaitSec 秒まで)
+    static constexpr double kShapeWaitSec = 120;
+    bool shapeWaitGaveUp = false;  // 待ちきれなかった (終わるまでは、ブロックごとに待ち直さない)
+    void waitForShapes(const bz16::Engine::Params& p);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BZ16Processor)
 };

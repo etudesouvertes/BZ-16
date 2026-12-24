@@ -262,6 +262,8 @@ public:
         float uniSpread = 0.5f;   // 左右の広がり 0〜1
         // 右 = 左と右の収音点を Width で混ぜたもの (声ごとに混ぜてから左右に振る)。1 なら右の収音点のまま (確認用ツールの既定)
         float width = 1.f;
+        // ピッチベンド (半音)。鳴っている音全部にかかる (音ごとに約 5ms でなめらかに追う)
+        float pitchBend = 0.f;
     };
     static constexpr int kMaxUnison = 8;
     // 半陰的オイラー法の周波数のずれの補正。ModalVoice の更新 (v' = c1·v − c2·q、q' = q + dt·v') の 1 サンプルで進む位相 θ は
@@ -728,6 +730,7 @@ public:
         dec.prepare();
         decR.prepare();
         kCur = params.shape;
+        pedal = false;
         blockPos = 0;
         const double blockSec = kShapeBlock / sr;
         kAlpha = float(1.0 - std::exp(-blockSec / 0.03));      // 変形量のなめらかさ (時定数 30ms)
@@ -735,7 +738,15 @@ public:
         gateStep = float(1.0 / (0.03 * sr));                    // 弓を当てる・離す速さ (30ms)
     }
 
-    void setParams(const Params& p) { params = p; }
+    void setParams(const Params& p)
+    {
+        params = p;
+        // 何も鳴っていなければ、変形量はすぐ今の値にする (プロジェクトを開いてすぐの打鍵が、前の値から
+        // 動く途中の形で鳴り始めたり、その形で音程を合わせたりしないように)
+        for (const auto& v : voices)
+            if (v.active) return;
+        kCur = wantK();
+    }
 
     void noteOn(int note, float velocity)
     {
@@ -765,10 +776,11 @@ public:
                    // どれも age 0 なので、これがないと同じボイスばかり奪い、ユニゾン・和音の声が消えた)
             // 弓・フィードバックで押さえたままの音は、ほかに奪えるものがある間は奪わない (離した音や打撃の余韻に負けて、
             // 押さえた低音が消えないように。2026-12-24)
-            auto held = [](const Voice& x) { return x.exciter != int(Exciter::Mallet) && x.gateTarget > 0.f; };
+            // ペダルだけで延ばしている音 (1) は、鍵盤で押さえている音 (2) より先に奪う
+            auto held = [](const Voice& x) { return x.exciter == int(Exciter::Mallet) || x.gateTarget <= 0.f ? 0 : x.sustained ? 1 : 2; };
             v = &voices[0];
             for (auto& x : voices) {
-                if (held(x) != held(*v)) { if (held(*v)) v = &x; continue; }
+                if (held(x) != held(*v)) { if (held(x) < held(*v)) v = &x; continue; }
                 if (x.age > v->age || (x.age == v->age && x.startSeq < v->startSeq)) v = &x;
             }
             v->active = false;
@@ -822,6 +834,7 @@ public:
         v->vel2 = velocity * velocity;
         v->bendPeak = 0;
         v->released = false;
+        v->sustained = false;
         v->muteMix = 0;
         if (fresh) {
             v->k = voiceK(*v);
@@ -838,6 +851,9 @@ public:
             // ユニゾンの音程のずれ (Detune を動かしたら startBlock で追う)
             v->uniDetApplied = params.uniDetune;
             if (v->uniPos != 0.f) v->ratio *= std::exp2(double(v->uniPos) * double(params.uniDetune) / 1200.0);
+            v->bendSt = params.pitchBend;
+            v->pitchMul = float(std::exp2(double(v->bendSt) / 12.0));
+            if (v->bendSt != 0.f) v->ratio *= std::exp2(double(v->bendSt) / 12.0);
             v->note = note;  // 胴の共鳴の高さに使う
             v->shellBp = {};
             v->fbKettleK = -1;
@@ -918,14 +934,20 @@ public:
         }
     }
 
-    // All Notes Off (CC123): 全部の音を離鍵したのと同じ
+    // All Notes Off (CC123): 全部の音を離鍵したのと同じ。サステインペダルを踏んでいても離す
+    // (DAW の停止でペダルが戻らなくても、弓が鳴り続けないように)
     void allNotesOff()
     {
         for (auto& v : voices)
-            if (v.active) {
-                if (v.exciter != int(Exciter::Mallet)) v.gateTarget = 0.f;
-                v.released = true;
-            }
+            if (v.active) releaseVoice(v);
+    }
+    // サステインペダル (CC64): 踏んでいる間に離した鍵は、ペダルを戻すまで離鍵しない
+    void setSustain(bool on)
+    {
+        pedal = on;
+        if (on) return;
+        for (auto& v : voices)
+            if (v.active && v.sustained) releaseVoice(v);
     }
     // All Sound Off (CC120)・ホストの reset: すぐに全部止める
     void allSoundOff()
@@ -944,8 +966,8 @@ public:
     {
         for (auto& v : voices)
             if (v.active && v.note == note) {
-                if (v.exciter != int(Exciter::Mallet)) v.gateTarget = 0.f;
-                v.released = true;  // Release mute が 0 なら鳴り続ける (マレットで叩いた板も)
+                if (!pedal) releaseVoice(v);
+                else if (!v.released) v.sustained = true;
             }
     }
 
@@ -1120,6 +1142,8 @@ private:
         // 張力による音程の揺れ (ドラムヘッドのマレット)、離鍵で止める
         float vel2 = 0, bendPeak = 0, bendMul = 1;
         bool released = false;
+        bool sustained = false;                // 鍵は離したが、ペダルで延ばしている
+        float bendSt = 0, pitchMul = 1;        // かけてあるピッチベンド (半音) と、その周波数の倍率
         std::uint64_t startSeq = 0;  // 打鍵の順番 (奪うボイスを選ぶとき、同じ age なら先に始めたもの)
         float muteMix = 0;                     // 離鍵後 20ms で 0 → 1
         // 胴の鳴り (ドラムヘッド): 膜の押しのける体積の速さ Σ shellQ_m v_m を共鳴体 3 つに通す
@@ -1348,11 +1372,15 @@ private:
     {
         // posComp: フィードバックの位置を動かした分の補正 (既定の位置でのモード値 / 今の位置のモード値)。
         // 弓は補正しない (poscheck: 弓圧を ψ² や ψ で補正すると、節の近くでほかのモードが鳴って失敗が増えた)
-        v.fb = v.fb0 * v.pm;
+        // 弓圧・駆動の強さは音程に比例させる (打鍵のときと同じ) ので、ピッチベンドの倍率もかける
+        v.fb = v.fb0 * v.pm * v.pitchMul;
         v.vb = v.vb0 * v.sm;
-        v.fbGain = v.fbGain0 * v.pm * v.posComp;
+        v.fbGain = v.fbGain0 * v.pm * v.posComp * v.pitchMul;
     }
     float kCur = 0, kAlpha = 0.1f, kVoiceAlpha = 0.5f, gateStep = 0.001f;
+
+    // Morph とモジュレーションホイールで決まる変形量
+    float wantK() const { return params.shape + std::clamp(params.wheel, 0.f, 1.f) * (1.f - params.shape); }
 
     // 落ち着いた後の変形量 (エンベロープが戻った後、Hold なら上がりきった後。LFO は中心)
     float restK() const
@@ -1466,17 +1494,29 @@ private:
         v.panR = std::sqrt(2.f) * std::sin(angle) * g;
     }
 
-    void startBlock()
+    void releaseVoice(Voice& v)
     {
-        // ユニゾン: Detune・Spread を動かしたら鳴っている声も追う
-        for (auto& v : voices) {
-            if (!v.active || v.uniCount <= 1) continue;
-            if (v.uniDetApplied != params.uniDetune) {
-                v.ratio *= std::exp2(double(v.uniPos) * double(params.uniDetune - v.uniDetApplied) / 1200.0);
-                v.uniDetApplied = params.uniDetune;
-            }
-            updatePan(v);
-        }
+        if (v.exciter != int(Exciter::Mallet)) v.gateTarget = 0.f;
+        v.released = true;  // Release mute が 0 なら鳴り続ける (マレットで叩いた板も)
+        v.sustained = false;
+    }
+
+    // ピッチベンド: 音ごとに約 5ms でなめらかに追う
+    void followPitchBend(Voice& v)
+    {
+        if (v.bendSt == params.pitchBend) return;
+        const float d = params.pitchBend - v.bendSt;
+        const float next = std::abs(d) < 1e-3f ? params.pitchBend : v.bendSt + kVoiceAlpha * d;
+        v.ratio *= std::exp2(double(next - v.bendSt) / 12.0);
+        v.bendSt = next;
+        v.pitchMul = std::exp2(next / 12.f);
+    }
+
+public:
+    // 作る側が渡した形 (枠・描いた棒の軸) に切り替え、使っているものを知らせる。ブロックの初めに自分でも呼ぶ。
+    // 打鍵の前に呼べば、渡されたばかりの形がその打鍵から鳴る
+    void adoptShapes()
+    {
         const int p = pending.exchange(-1);
         if (p >= 0) { curSlot = p; curSlotShared.store(p); }
         for (int pool = 0; pool < 2; ++pool) {
@@ -1492,6 +1532,24 @@ private:
         for (const auto& v : voices)
             if (v.active && v.surface == kCustomSurface) b |= 1u << v.slot;
         busy.store(b);
+    }
+
+private:
+    bool pedal = false;  // サステインペダルを踏んでいる
+
+    void startBlock()
+    {
+        // ユニゾン: Detune・Spread を動かしたら鳴っている声も追う
+        for (auto& v : voices) {
+            if (!v.active || v.uniCount <= 1) continue;
+            if (v.uniDetApplied != params.uniDetune) {
+                v.ratio *= std::exp2(double(v.uniPos) * double(params.uniDetune - v.uniDetApplied) / 1200.0);
+                v.uniDetApplied = params.uniDetune;
+            }
+            updatePan(v);
+        }
+        adoptShapes();
+        const unsigned b = busy.load();
         // 位置が動いたら計算し直す。使っている曲面と枠だけ (ほかは使うときに計算する。空いた枠は作る側が
         // 書いているかもしれないので触らない)
         wantPos = PosKey::of(params);
@@ -1541,8 +1599,7 @@ private:
             }
             for (int j = 0; j < 3; ++j) edgeCouplingShared[size_t(j)].store(ec[j]);
         }
-        const float kWant = params.shape + std::clamp(params.wheel, 0.f, 1.f) * (1.f - params.shape);
-        kCur += kAlpha * (kWant - kCur);
+        kCur += kAlpha * (wantK() - kCur);
         // 弓圧・弓速の倍率は約 30ms でなめらかに追従させる (弓が安定領域から急に外れないように)
         const float aMul = float(kShapeBlock / (0.03 * sr));
         const int quietBlocks = int(0.2 * sr / kShapeBlock);
@@ -1567,6 +1624,7 @@ private:
                 else v.k += kVoiceAlpha * (voiceK(v) - v.k);
             }
             if (v.released && params.releaseMute > 0.f) v.muteMix = std::min(1.f, v.muteMix + float(kShapeBlock / (0.02 * sr)));
+            followPitchBend(v);
             updateBend(v);
             if (v.exciter != int(Exciter::Mallet)) {
                 v.pm += aMul * (pressureMul(v) - v.pm);
@@ -1819,7 +1877,7 @@ private:
         const bool shell = params.shell > 0.f && drumVoice(v) && !c.kettleP.empty();
         if (shell) {
             for (int m = 0; m < nm; ++m) v.shellQ[m] = w[m] > 0 ? u * c.kettleP[o0 + m] + t * c.kettleP[o1 + m] : 0.f;
-            const double key = kC4 * std::pow(2.0, (v.note - 60) / 12.0) * std::pow(2.0, double(params.shellTune) / 12.0);
+            const double key = kC4 * std::pow(2.0, (v.note - 60) / 12.0) * std::pow(2.0, double(params.shellTune) / 12.0) * v.pitchMul;
             for (int j = 0; j < 3; ++j) v.shellBp.set(j, key * kShellRatio[j], kShellQ[j], sr);
         } else if (v.shellOn) {
             v.shellBp = {};

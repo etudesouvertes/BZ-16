@@ -56,6 +56,12 @@ public:
     {
         if (wanted.exchange(w) != w && w) cv.notify_all();
     }
+    // 頼まれた形を渡し終えたか (オフラインの書き出しで待つのに使う)
+    bool settled() const
+    {
+        std::lock_guard<std::mutex> lk(mx);
+        return !haveWant && !st.busy;
+    }
     RodStatus status() const
     {
         std::lock_guard<std::mutex> lk(mx);

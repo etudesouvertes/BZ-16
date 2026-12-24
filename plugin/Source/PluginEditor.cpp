@@ -180,9 +180,9 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         modKnobs[1].slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " s"; };
         modKnobs[3].slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " Hz"; };
         for (int i : {1, 2, 3}) modKnobs[size_t(i)].slider.updateText();
-        const char* sids[] = {"tensionbend", "air", "kettle", "shell", "shelltune", "snare", "releasemute"};
-        const char* snames[] = {"Tension bend", "Air", "Kettle", "Shell", "Shell tune", "Snare", "Release mute"};
-        for (int i = 0; i < 7; ++i) {
+        const char* sids[] = {"tensionbend", "air", "kettle", "shell", "shelltune", "snare", "releasemute", "bendrange"};
+        const char* snames[] = {"Tension bend", "Air", "Kettle", "Shell", "Shell tune", "Snare", "Release mute", "Bend range"};
+        for (int i = 0; i < 8; ++i) {
             auto& k = strikeKnobs[size_t(i)];
             k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
             k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 64, 16);
@@ -252,6 +252,11 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
             l.setFont(juce::FontOptions(11.f));
             addAndMakeVisible(l);
         };
+        setup(bendSlider, bendLabel, "Bend", p.pitchWheel);
+        bendSlider.setRange(-1.0, 1.0);
+        bendSlider.setScrollWheelEnabled(false);  // ホイールで動かすと真ん中に戻らない
+        bendSlider.setValue(0.0, juce::dontSendNotification);
+        bendSlider.onDragEnd = [this] { bendSlider.setValue(0.0, juce::sendNotificationSync); };
         setup(wheelSlider, wheelLabel, "Wheel", p.wheel);
         setup(pressSlider, pressLabel, "Press", p.channelPressure);
     }
@@ -382,7 +387,7 @@ void BZ16Editor::applyLanguage()
     modTitle.setText(tr("Morph modulation（音ごと）: 打鍵ごとに、エンベロープと LFO で Morph が動きます。Morph つまみとモジュレーションホイールの分に足されます",
                         "Morph modulation (per note): Morph moves on each note by an envelope and an LFO, added to the Morph knob and the mod wheel"),
                      juce::dontSendNotification);
-    strikeTitle.setText(tr("ドラムヘッドと離鍵", "Drum and release"), juce::dontSendNotification);
+    strikeTitle.setText(tr("ドラムヘッド・離鍵・ピッチベンド", "Drum, release and pitch bend"), juce::dontSendNotification);
     strikeKnobs[0].slider.setTooltip(tr("Drumhead のマレット: 叩いた直後に膜の張力が増えて上がる音程（強さ 1 のとき、半音）。揺れが減ると鍵盤の音程に戻ります。弱く叩くほど小さく（強さの 2 乗）",
                                         "Drumhead with a mallet: how far the pitch rises right after a hit, as the membrane tension grows (semitones at velocity 1). It falls back to the key pitch as the vibration dies away; softer hits bend less (velocity squared)"));
     strikeKnobs[1].slider.setTooltip(tr("Drumhead のまわりの空気。1 で本物の太鼓の膜の重さ。膜が空気を押すので、膜全体が同じ向きに動くモードほど音程が下がり、早く消えます。"
@@ -405,6 +410,10 @@ void BZ16Editor::applyLanguage()
                                         "The value is the weight of the wires, taken when the key is played. With the bow on Low the wires keep rattling and the note may not sustain"));
     strikeKnobs[6].slider.setTooltip(tr("鍵盤を離したら響きを止めます（手で押さえるように）。数値は止まるまでの時間。Off なら鳴り続けます。全部の Surface で効きます",
                                         "Stops the ring when the key is released, like a hand on the plate. The value is the time to die away. Off: it keeps ringing. Works on every surface"));
+    strikeKnobs[7].slider.setTooltip(tr("ピッチベンドを端まで動かしたときの音程の幅（半音）。鳴っている音全部にかかります。Off なら効きません",
+                                        "Pitch range of the pitch bend wheel at its ends (semitones). Affects all sounding notes. Off: no effect"));
+    bendSlider.setTooltip(tr("ピッチベンド: 離すと真ん中に戻ります。幅は Modulation ページの Bend range",
+                             "Pitch bend: springs back to the centre when released. The range is Bend range on the Modulation page"));
     saveButton.setTooltip(tr("全部の設定と描いた形をファイルに保存します", "Save all settings and the custom shape to a file"));
     loadButton.setTooltip(tr("設定と描いた形をファイルから読み込みます", "Load settings and the custom shape from a file"));
     factoryBox.setTooltip(tr("工場出荷のプリセット", "Factory presets"));
@@ -443,7 +452,7 @@ void BZ16Editor::setMiniKeyboardShown(bool shown)
 {
     proc.miniKeyboardShown = shown;
     miniKeyboardButton.setToggleState(shown, juce::dontSendNotification);
-    for (juce::Component* c : std::initializer_list<juce::Component*> {&octDown, &octUp, &keysHint, &wheelSlider, &wheelLabel, &pressSlider, &pressLabel})
+    for (juce::Component* c : std::initializer_list<juce::Component*> {&octDown, &octUp, &keysHint, &bendSlider, &bendLabel, &wheelSlider, &wheelLabel, &pressSlider, &pressLabel})
         c->setVisible(shown);
     updateWindowSize();
 }
@@ -855,7 +864,7 @@ void BZ16Editor::layoutContent()
         row.removeFromLeft(10);
         keysHint.setBounds(row);
         bottom.removeFromTop(6);
-        for (auto [s, l] : {std::pair {&wheelSlider, &wheelLabel}, std::pair {&pressSlider, &pressLabel}}) {
+        for (auto [s, l] : {std::pair {&bendSlider, &bendLabel}, std::pair {&wheelSlider, &wheelLabel}, std::pair {&pressSlider, &pressLabel}}) {
             auto c = bottom.removeFromLeft(40);
             l->setBounds(c.removeFromBottom(16));
             s->setBounds(c);

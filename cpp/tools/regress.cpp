@@ -143,6 +143,24 @@ void testVoices(Engine& eng)
             check(b < a - 25, "all notes off releases the bow: " + num(a) + " -> " + num(b) + " dB");
         }
     }
+    // ペダルで延ばした音は、押さえている音より先に奪う
+    {
+        Engine::Params p;
+        p.exciter = int(Exciter::Bow);
+        bool a = false, b = false;
+        const auto x = play(eng, p, 4, [&](double t) {
+            if (!a) {
+                a = true;
+                eng.noteOn(48, 0.7f);  // いちばん古いが、押さえたまま
+                eng.setSustain(true);
+                for (int i = 1; i < 16; ++i) { eng.noteOn(48 + i, 0.7f); eng.noteOff(48 + i); }
+            }
+            if (!b && t >= 1.5) { b = true; eng.noteOn(76, 0.7f); }
+        });
+        const double kept = toneDb(x, 3.4, keyHz(48)), taken = toneDb(x, 3.4, keyHz(49)), y = toneDb(x, 3.4, keyHz(76));
+        check(kept > -30 && taken < y - 20 && y > -30,
+              "a pedalled note is taken before a held one: held " + num(kept) + ", pedalled " + num(taken) + ", new " + num(y) + " dB");
+    }
     // Drumhead のフィードバックは、押さえたまま Kettle を動かしても続く
     {
         Engine::Params p;

@@ -405,6 +405,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
         l.add(std::make_unique<AudioParameterInt>(ParameterID {"unison", 1}, "Unison", 1, bz16::Engine::kMaxUnison, 1));
         fl("unidetune", "Unison detune", {0.f, 50.f}, 10.f, unit("ct", 1));
         fl("unispread", "Unison spread", {0.f, 100.f}, 50.f, unit("%", 0));
+        l.add(std::make_unique<AudioParameterInt>(ParameterID {"bendrange", 1}, "Bend range", 0, 24, 2,
+                                                  AudioParameterIntAttributes().withStringFromValueFunction([](int v, int) {
+                                                      return v <= 0 ? String("Off") : String::fromUTF8("±") + String(v) + " st"; })
+                                                                               .withValueFromStringFunction([](const String& t) {
+                                                      return t.retainCharacters("0123456789").getIntValue(); })));
     }
     return l;
 }
@@ -465,6 +470,24 @@ bool BZ16Processor::isBusesLayoutSupported(const BusesLayout& layouts) const
     return out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo();
 }
 
+// オフラインの書き出しは実時間より速く進むので、描いた形の計算を待たないと、前の形や平らな板の音で書き出されてしまう
+void BZ16Processor::waitForShapes(const bz16::Engine::Params& p)
+{
+    const bool slot = p.surface == bz16::kCustomSurface || (p.surface == bz16::kDrumSurface && p.drumCustom);
+    const bool bar = p.surface == bz16::kBarSurface && p.barCustom;
+    const bool rod = p.surface == bz16::kRodSurface && p.rodShape == bz16::kNumRodShapes;
+    auto done = [&] {
+        return (!slot || builder->settled()) && (!bar || barBuilder->settled()) && (!rod || rodBuilder->settled());
+    };
+    if (done()) { shapeWaitGaveUp = false; return; }
+    if (shapeWaitGaveUp) return;
+    const auto t0 = juce::Time::getMillisecondCounterHiRes();
+    while (!done()) {
+        if (juce::Time::getMillisecondCounterHiRes() - t0 > kShapeWaitSec * 1000) { shapeWaitGaveUp = true; return; }
+        juce::Thread::sleep(5);
+    }
+}
+
 void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
@@ -492,6 +515,8 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     if (rodBuilder) rodBuilder->setWanted(p.rodShape == bz16::kNumRodShapes);
     p.drumCustom = drumOutlineCustom() && outlineCustom.load();
     p.wheel = wheel.load();
+    const float bendRange = apvts.getRawParameterValue("bendrange")->load();
+    p.pitchBend = pitchWheel.load() * bendRange;
     p.envAmount = apvts.getRawParameterValue("envamount")->load();
     p.envAttack = apvts.getRawParameterValue("envattack")->load();
     p.envDecay = apvts.getRawParameterValue("envdecay")->load();
@@ -520,11 +545,23 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     builder->setNeedBowMap(p.exciter != int(bz16::Exciter::Mallet));
     builder->setClamped(p.edge == int(bz16::Edge::Clamped));  // 変わったら描いた形を計算し直す
     builder->setDrum(drumOutlineCustom());                      // Plate の Custom と Drum の Custom を切り替えても計算し直す
+    if (isNonRealtime()) waitForShapes(p);
+    engine.adoptShapes();  // 渡されたばかりの形を、このブロックの打鍵から鳴らす
     engine.setChannelPressure(channelPressure.load());
     volume.setTargetValue(juce::Decibels::decibelsToGain(apvts.getRawParameterValue("volume")->load()));
 
     int fxClearAt = -1;  // このサンプルの前でエフェクトの残響も消す (CC120・reset)
-    if (pendingSoundOff.exchange(false)) { engine.allSoundOff(); fxClearAt = 0; }
+    auto setBend = [&](float w) {
+        pitchWheel.store(w);
+        p.pitchBend = w * bendRange;
+        engine.setParams(p);
+    };
+    if (pendingSoundOff.exchange(false)) {
+        engine.allSoundOff();
+        engine.setSustain(false);  // 止めた後に、踏んだまま・曲げたままにならないように
+        setBend(0.f);
+        fxClearAt = 0;
+    }
     keyboardState.processNextMidiBuffer(midi, 0, n, true);  // 画面の鍵盤の操作を MIDI に混ぜる
     // DAW のテンポ (ディレイの Sync)
     if (auto* ph = getPlayHead())
@@ -545,6 +582,14 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
             wheel.store(float(msg.getControllerValue()) / 127.f);
             p.wheel = wheel.load();
             engine.setParams(p);
+        } else if (msg.isPitchWheel()) {
+            const int w = msg.getPitchWheelValue() - 8192;
+            setBend(float(w) / (w > 0 ? 8191.f : 8192.f));
+        } else if (msg.isController() && msg.getControllerNumber() == 64) {
+            engine.setSustain(msg.getControllerValue() >= 64);
+        } else if (msg.isResetAllControllers()) {  // CC121: ペダルとピッチベンドを戻す
+            engine.setSustain(false);
+            setBend(0.f);
         } else if (msg.isChannelPressure()) {
             channelPressure.store(float(msg.getChannelPressureValue()) / 127.f);
             engine.setChannelPressure(channelPressure.load());
@@ -705,7 +750,7 @@ juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce:
             // ないものは今の値のまま。ただし後から足したマレットの種類・縁・位置は、ない古いファイルでは既定 (以前の音) にする
             static const juce::StringArray resetIfMissing {"mallet", "edge", "rodshape", "barprofile", "drumshape", "strikex", "strikey", "bowx", "bowy", "pickup",
                                                            "pickuplx", "pickuply", "pickuprx", "pickupry", "tensionbend", "releasemute", "air", "kettle", "shell", "shelltune", "snare",
-                                                           "unison", "unidetune", "unispread"};
+                                                           "unison", "unidetune", "unispread", "bendrange"};
             // エフェクトがない古いファイルは、エフェクトを全部既定 (Off) にする
             const bool fx = rp->getParameterID().startsWith("chorus") || rp->getParameterID().startsWith("flanger")
                             || rp->getParameterID().startsWith("delay") || rp->getParameterID().startsWith("reverb");

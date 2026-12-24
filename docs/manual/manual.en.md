@@ -256,6 +256,7 @@ The calculation starts shortly after you release the mouse. It takes from a few 
 - With the bow or feedback, about 1 second is added to work out how to bow the new shape.
 - When it is finished, "Ready (seconds)" appears. If a mode is hard to bow on this shape, its name is shown.
 - The drawn shape is also computed again when a project is opened. Until it is ready, Custom plays a flat plate.
+- When your DAW renders offline, BZ-16 waits for the drawn shape before it renders (the render may seem to pause for a few seconds to about 15 seconds at the start). It does not wait in a real-time render, so start one after "Ready" appears.
 - Switching Edge also recomputes the drawn shape for that edge. For a clamped shape, the "Ready" line says "clamped edge".
 
 ### 3D view
@@ -269,7 +270,7 @@ The view on the left shows the drawn shape in 3D. It is for viewing only.
 
 ![Figure 4 Modulation page (factory preset "Drum - Snare")](images/en/modulation.png)
 
-The upper row (Morph modulation) bends the plate on each note, separately for each note. This is added to the bending set by Morph and the mod wheel. The lower row (Drum and release) is described in the "Drum and release" section below.
+The upper row (Morph modulation) bends the plate on each note, separately for each note. This is added to the bending set by Morph and the mod wheel. The lower row (Drum, release and pitch bend) is described in the "Drum, release and pitch bend" section below.
 
 | Name | What it does |
 |---|---|
@@ -282,7 +283,7 @@ The upper row (Morph modulation) bends the plate on each note, separately for ea
 - Playing a sounding note again restarts the envelope and the LFO.
 - The bow and feedback are tuned to the shape after the movement settles (after the envelope returns; the centre of the LFO).
 
-### Drum and release
+### Drum, release and pitch bend
 
 | Name | What it does |
 |---|---|
@@ -293,6 +294,7 @@ The upper row (Morph modulation) bends the plate on each note, separately for ea
 | Shell tune | Pitch of the shell resonances (−12 to +12 semitones) |
 | Snare | Snare wires under the Drum (0 to 1, the weight of the wires). Off: no effect |
 | Release mute | Stops the ring when the key is released, like a hand on the plate. The value is the time it takes to die away (about 0.1 s at 1). Off: it keeps ringing as before |
+| Bend range | Pitch range of the pitch bend wheel at its ends (0 to 24 semitones, ±2 at first). Off (0): no effect |
 
 - **Tension bend:** a drumhead stretches more the harder it is hit, so its tension and pitch rise. As the vibration dies away the pitch falls back to the key, so each hit swoops down.
   - The rise grows with the square of the velocity (a quarter at velocity 0.5).
@@ -326,7 +328,8 @@ The upper row (Morph modulation) bends the plate on each note, separately for ea
   - With the bow or feedback the wires keep rattling, so their sound is quieter (1/4). On bow Low the wires can take away enough energy that the note does not sustain (a notice appears).
   - Limits of the approximation: on a real snare the wires touch the bottom head; here they touch the single head directly. The buzz is the difference between the speeds of the wires and the head, added to the output.
   - It works only on the Drum (otherwise it is greyed out).
-- **Release mute:** works on every body and exciter. Mallet notes can ring only while the key is held.
+- **Release mute:** works on every body and exciter. Mallet notes can ring only while the key is held. While the sustain pedal is down, releasing the key does not stop them.
+- **Bend range:** works on every body and exciter. It moves the pitch of all sounding notes, including released ones that are still ringing. It is saved in presets.
 
 ## 7. Position page
 
@@ -445,7 +448,7 @@ Adds the reverberation of a room or hall.
 - **Mini Keyboard** in the top row shows or hides the keyboard row at the bottom. Hiding it makes the window shorter.
 - It starts shown in the Standalone version and hidden in the VST3 version. The setting is saved with the project.
 - The keyboard covers the full MIDI range (C-1 to G9). Where you click sets the velocity (lower is stronger).
-- **Wheel / Press:** vertical sliders on the screen that stand in for the mod wheel and aftertouch.
+- **Bend / Wheel / Press:** vertical sliders on the screen that stand in for the pitch bend wheel (it springs back to the centre), the mod wheel and aftertouch.
 
 ### Computer keyboard
 
@@ -459,9 +462,11 @@ Adds the reverberation of a room or hall.
 |---|---|
 | Notes (0–127) | Pitch. Velocity sets the mallet strength and how fast the bow starts (faster when stronger) |
 | Mod wheel (CC1) | Moves Morph from the knob value up to 1 |
+| Pitch bend | Moves the pitch up and down. The range is Bend range on the Modulation page (±2 semitones at first) |
+| Sustain pedal (CC64) | Holds notes released while the pedal is down until you lift it. Bow and feedback notes keep sounding; on mallet notes Release mute does not start |
 | Aftertouch (channel and poly) | Bow pressure, bow speed and feedback strength, up to ×1.3 |
 
-Up to 16 notes can sound at once. Beyond that, the oldest note is stopped.
+Up to 16 notes can sound at once. Beyond that, the oldest note is stopped. Bow and feedback notes whose keys are held are kept as long as another note can be stopped (notes held only by the pedal are stopped before notes whose keys are held).
 
 ## 11. Presets
 

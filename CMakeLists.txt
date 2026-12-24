@@ -116,5 +116,21 @@ target_link_libraries(BZ16
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
 
+# プラグイン本体 (プロセッサー) を DAW なしで動かす試験: MIDI・状態の保存・オフラインの書き出し
+# cmake --build build --config Release --target BZ16_ProcTest のあと ctest --test-dir build -C Release -R proctest -V
+juce_add_console_app(BZ16_ProcTest PRODUCT_NAME "BZ16_ProcTest")
+set_target_properties(BZ16_ProcTest PROPERTIES EXCLUDE_FROM_ALL TRUE)
+target_sources(BZ16_ProcTest PRIVATE plugin/Tests/proctest.cpp)
+target_include_directories(BZ16_ProcTest PRIVATE $<TARGET_PROPERTY:BZ16,INCLUDE_DIRECTORIES>)
+target_compile_definitions(BZ16_ProcTest PRIVATE $<TARGET_PROPERTY:BZ16,COMPILE_DEFINITIONS>)
+target_link_libraries(BZ16_ProcTest PRIVATE BZ16)
+if(MSVC)
+    target_compile_options(BZ16_ProcTest PRIVATE /utf-8 /arch:AVX2 /bigobj)
+endif()
+enable_testing()
+add_test(NAME proctest_midi COMMAND BZ16_ProcTest midi)
+add_test(NAME proctest_offline1 COMMAND BZ16_ProcTest offline1)
+add_test(NAME proctest_offline2 COMMAND BZ16_ProcTest offline2)
+
 # エンジン単体の照合・速度測定ツール（cpp/）
 add_subdirectory(cpp)

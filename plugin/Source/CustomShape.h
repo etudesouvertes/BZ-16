@@ -114,6 +114,13 @@ public:
         return s;
     }
 
+    // 頼まれた形を仕上げまで渡し終えたか (今の縁・ドラムヘッド・弓の地図の要る / 要らないで)。オフラインの書き出しで待つのに使う
+    bool settled() const
+    {
+        std::lock_guard<std::mutex> lk(mx);
+        return !hasWant && !st.busy && !(mapMissing && needBow) && wantClamped == builtClamped && wantDrum == builtDrum;
+    }
+
     static bool isFlat(const Heights& h) { return isFlatHeights(h); }
 
 private:
@@ -156,16 +163,16 @@ private:
     std::atomic<bool> newer {false};  // 計算中に新しい形が頼まれた
     std::atomic<bool> needBow {false}; // 弓の地図が要る (励振が弓・フィードバック)
     std::atomic<bool> wantClamped {false}; // 縁を固定した板にする (音を作るスレッドが書く)
-    bool builtClamped = false;         // いま鳴っている (計算を始めた) 形の縁 (作る側だけが使う。最初の枠は自由端の平板)
+    std::atomic<bool> builtClamped {false};         // いま鳴っている (計算を始めた) 形の縁 (作る側だけが書く。最初の枠は自由端の平板)
     std::atomic<bool> wantDrum {false};    // ドラムヘッドにする (音を作るスレッドが書く)
-    bool builtDrum = false;            // 計算を始めた形がドラムヘッドか (作る側だけが使う)
+    std::atomic<bool> builtDrum {false};            // 計算を始めた形がドラムヘッドか (作る側だけが使う)
     // 最後に全段を渡した形 (同じものを頼まれたら計算しない。作る側だけが使う)
     bool pubValid = false, pubClamped = false, pubDrum = false;
     Heights pubH {};
     Outline pubO = standardOutline();
     Heights lastH {};                  // 最後に頼まれた形 (縁を切り替えたときに計算し直す。作る側だけが使う)
     Outline lastO = standardOutline();
-    bool mapMissing = false;           // いま鳴っている形の弓の地図を作っていない (作る側だけが使う)
+    std::atomic<bool> mapMissing {false};           // いま鳴っている形の弓の地図を作っていない (作る側だけが書く)
     bool mapOnlyRun = false;           // mx で守る (弓の地図だけを作っている)
     // いま鳴っている形 (地図だけを後で作るときに使う。作る側だけが使う)
     Heights curH {};
@@ -198,6 +205,7 @@ private:
                     try {
                         buildBowMap(std::chrono::steady_clock::now());
                     } catch (...) {
+                        mapMissing = false;  // 作れなかった: 平板の動作点のまま鳴らす (同じ失敗を繰り返さない)
                     }
                     lk.lock();
                     mapOnlyRun = false;
