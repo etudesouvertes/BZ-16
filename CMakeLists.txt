@@ -25,7 +25,7 @@ juce_add_plugin(BZ16
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Icons/etudesouvertes-dark.svg"
     ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Icons/etudesouvertes-dark.svg")
 
-# 形状テーブル（python/export_tables.py が作る data/tables）と弓の地図（cpp/tools/bowmap が作る data/bowmap）を埋め込む
+# 形状テーブル（python/export_tables.py が作る data/tables）を埋め込む
 juce_add_binary_data(BZ16Tables
     HEADER_NAME TablesData.h
     NAMESPACE TablesData
@@ -35,11 +35,10 @@ juce_add_binary_data(BZ16Tables
         data/tables/saddle.bin
         data/tables/gutter.bin
         data/tables/free.bin
-        data/bowmap/bowmap.txt
         data/mesh/mesh.bin)
 target_link_libraries(BZ16 PUBLIC BZ16Tables)
-# 縁を固定した板の表（cpp/tools/clamptables）と弓の地図。ファイル名が同じなので別の名前空間にする。
-# ドラムヘッドの表（cpp/tools/drumtables）と弓の地図もここに入れる
+# 縁を固定した板の表（cpp/tools/clamptables）。ファイル名が同じなので別の名前空間にする。
+# ドラムヘッドの表（cpp/tools/drumtables）もここに入れる
 juce_add_binary_data(BZ16TablesClamped
     HEADER_NAME TablesClampedData.h
     NAMESPACE TablesClampedData
@@ -50,9 +49,7 @@ juce_add_binary_data(BZ16TablesClamped
         data/tables_clamped/gutter.bin
         data/tables_clamped/free.bin
         data/tables_clamped/drum.bin
-        data/tables_clamped/drum_air.bin
-        data/bowmap/bowmap_clamped.txt
-        data/bowmap/bowmap_drum.txt)
+        data/tables_clamped/drum_air.bin)
 target_link_libraries(BZ16 PUBLIC BZ16TablesClamped)
 # 棒 (Bar・Rod、python/rod/export_rod_tables.py が作る)。ファイル名が同じものがあるので名前空間を分ける
 juce_add_binary_data(BZ16TablesRod
@@ -66,8 +63,7 @@ juce_add_binary_data(BZ16TablesRod
         data/tables_rod/triangle.bin
         data/tables_rod/helix.bin
         data/tables_rod/wire.bin
-        data/tables_rod/rod_geom.json
-        data/bowmap/bowmap_rod.txt)
+        data/tables_rod/rod_geom.json)
 target_link_libraries(BZ16 PUBLIC BZ16TablesRod)
 
 # 工場出荷のプリセット (python/make_factory_presets.py が作る presets/factory/NN Category - Name.bz16、中身は JSON)

@@ -45,12 +45,6 @@ BZ16Processor::BZ16Processor()
         const char* bin = TablesClampedData::getNamedResource("drum_air_bin", size);
         engine.setDrumAir(reinterpret_cast<const float*>(bin), size_t(size) / sizeof(float));
     }
-    const char* map = TablesData::getNamedResource("bowmap_txt", size);
-    engine.loadBowMap(std::string(map, size_t(size)));
-    const char* mapC = TablesClampedData::getNamedResource("bowmap_clamped_txt", size);
-    engine.loadBowMap(std::string(mapC, size_t(size)), true);
-    const char* mapD = TablesClampedData::getNamedResource("bowmap_drum_txt", size);
-    engine.loadBowMap(std::string(mapD, size_t(size)), true);
     {  // 棒 (Bar・Rod)。形は固定で、表は軸ごと (bar・straight・fork・triangle・helix・wire)
         const char* jsonR = TablesRodData::getNamedResource("tables_json", size);
         tablesJsonR.assign(jsonR, size_t(size));
@@ -60,10 +54,7 @@ BZ16Processor::BZ16Processor()
             tableR.addAxis(bz16::rodKey(s), bin, size_t(size));
         }
         engine.setRodTable(tableR);
-        const char* mapR = TablesRodData::getNamedResource("bowmap_rod_txt", size);
-        engine.loadRodBowMap(std::string(mapR, size_t(size)));
         barBuilder = std::make_unique<bz16::BarBuilder>(engine, tablesJsonR);
-        barBuilder->setMalletOnly(true);
         barBuilder->request(bz16::barDefaultCtrl());  // 計算は Bar profile: Custom を使うまで待つ
         tuneSaver = std::make_unique<TuneSaver>(*this);
         tuneSaver->startTimer(200);
@@ -77,7 +68,6 @@ BZ16Processor::BZ16Processor()
     builder = std::make_unique<bz16::CustomBuilder>(engine, tablesJson, flat, size_t(flatSize), mesh, size_t(meshSize));
     const char* flatC = TablesClampedData::getNamedResource("dome_bin", flatSize);
     builder->setClampedData(tablesJsonC, flatC, size_t(flatSize));
-    builder->setMalletOnly(true);
 
     // 工場出荷のプリセット: ファイル名 "NN Category - Name.bz16" の順に並べ、名前は "Category - Name"
     for (int i = 0; i < FactoryPresets::namedResourceListSize; ++i) {
@@ -497,7 +487,6 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     p.shape = apvts.getRawParameterValue("shape")->load();
     p.hardness = apvts.getRawParameterValue("hardness")->load();
     p.decay = apvts.getRawParameterValue("decay")->load();
-    p.exciter = int(bz16::Exciter::Mallet);  // プラグインで使うのはマレットだけ
     p.material = int(apvts.getRawParameterValue("material")->load());
     p.mallet = int(apvts.getRawParameterValue("mallet")->load());
     p.edge = int(apvts.getRawParameterValue("edge")->load());

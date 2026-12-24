@@ -258,7 +258,7 @@ void RodView::timerCallback()
                        + "/" + juce::String(int(status.busy)) + juce::String(int(status.tuning)) + juce::String(int(status.ready))
                        + "/" + juce::String(status.seconds, 3);
     for (double c : ctrl) key << "/" << juce::String(c, 4);
-    key << "/" << int(rodStatus.busy) << int(rodStatus.ready) << juce::String(rodStatus.seconds, 3) << rodStatus.targets[0] << rodStatus.targets[1] << rodStatus.targets[2];
+    key << "/" << int(rodStatus.busy) << int(rodStatus.ready) << juce::String(rodStatus.seconds, 3);
     for (double c : rodCtrl.kappa) key << "/" << juce::String(c, 2);
     for (double c : rodCtrl.tau) key << "/" << juce::String(c, 2);
     if (key != shownKey) {

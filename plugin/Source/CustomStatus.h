@@ -41,14 +41,11 @@ struct CustomStatus {
     bool busy = false;                     // 計算中 (待ちを含む)
     float progress = 0.f;                  // 0〜1
     bool ready = false;                    // 1つでも計算が終わった形がある
-    bool bowable[3] = {true, true, true};  // Low・Mid・High が全部の変形量で鳴るか
-    int targets[3] = {1, 7, 11};           // Low・Mid・High で鳴らすモードの番号 (輪郭を変えると変わる)
     CustomHeights heights {};              // いま鳴っている (渡した) 形
     CustomOutline outline = standardOutline();  // いま鳴っている輪郭
     double seconds = 0;                    // 直近の計算時間
     bool preview = false;                  // いま鳴っている形は試し鳴らし (k=0.5・1 だけ解いて間を補間した表)
     double previewSeconds = 0;             // 試し鳴らしが鳴るまでの時間
-    bool bowMapped = true;                 // 弓の地図を作った (false なら bowable は未確認。マレットのときは作らない)
     bool clamped = false;                  // いま鳴っている形は縁を固定した板として計算したもの
     bool drum = false;                     // いま鳴っている形はドラムヘッド (描いた輪郭に張力) として計算したもの
     bool failed = false;                   // 直近の形の計算に失敗した (前の形のまま鳴っている)

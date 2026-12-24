@@ -1,10 +1,9 @@
-// BZ-16: 描いた Bar の削り → 有限要素法 (cpp/src/BarFem.h) → 弓の簡易な地図 → Engine に渡す。別スレッドで計算する。
+// BZ-16: 描いた Bar の削り → 有限要素法 (cpp/src/BarFem.h) → Engine に渡す。別スレッドで計算する。
 // Eigen を含むので PluginProcessor.cpp だけが include する (CustomShape.h と同じ理由)。
 // 計算中に新しい削りが来たら、今の計算の後に最新のものだけを計算する。音源が Bar profile: Custom を使っていなければ計算しない
 // (setWanted。音を作るスレッドが毎ブロック呼ぶ)。
 #pragma once
 #include "../../cpp/src/BarFem.h"
-#include "../../cpp/src/BowSearch.h"
 #include "BarStatus.h"
 #include "Engine.h"
 
@@ -24,8 +23,6 @@ public:
     BarBuilder(Engine& e, const std::string& tablesJson) : engine(e)
     {
         work.parseHeader(tablesJson);
-        const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
-        nThreads = int(std::clamp(hw / 2, 1u, 8u));
         th = std::thread([this] { run(); });
     }
     ~BarBuilder()
@@ -80,8 +77,6 @@ public:
         out = st.tunedCtrl;
         return true;
     }
-    // マレットだけで使う (プラグイン): 弓の地図を作らない
-    void setMalletOnly(bool b) { malletOnly.store(b); }
     void setWanted(bool w)
     {
         if (wanted.exchange(w) != w && w) cv.notify_all();
@@ -101,7 +96,6 @@ public:
 private:
     Engine& engine;
     ShapeTable work;  // 軸 "barc" だけ (作る側のスレッドだけが触る)
-    int nThreads = 1;
     std::thread th;
     mutable std::mutex mx;
     std::condition_variable cv;
@@ -113,7 +107,6 @@ private:
     unsigned tuneEpoch = 0;    // 新しい依頼のたびに増える (計算中に増えていたら Tune の結果を捨てる)
     void dropTune() { tunePending = false; ++tuneEpoch; }  // mx の中で呼ぶ
     std::atomic<bool> wanted {false};
-    std::atomic<bool> malletOnly {false};
     BarStatus st;
     BarCtrl built {};
     bool haveBuilt = false;
@@ -173,34 +166,19 @@ private:
         }
     }
 
-    // 削り c の表と弓の地図を作って渡す (終了を頼まれたら false)
+    // 削り c の表を作って渡す (終了を頼まれたら false)
     bool build(const BarCtrl& c, std::chrono::steady_clock::time_point t0)
     {
         std::vector<std::array<double, 3>> rs;
         const auto raw = barfem::buildAxis([&](double k) { return barfem::elemProfile(c, k, 200); }, work.nSteps, work.nModes, work.nx,
                                            work.ny, &rs);
         work.addAxis("barc", raw.data(), raw.size() * sizeof(float));
-        using P = RodPositions;
-        const bow::Place place {P::barBow, 0.0, P::barPickL, 0.0, P::barStrike, 0.0};
-        const std::vector<double> ks {0.0, 0.25, 0.5, 0.75, 1.0};
-        Engine::BowPoint bow[3][5];
-        bool bowable[3] = {true, true, true};
-        if (!malletOnly.load()) {
-            const auto map = bow::quickMap(work, "barc", {kBowModesRod[0][0], kBowModesRod[0][1], kBowModesRod[0][2]}, place, nThreads, 0.02,
-                                           nullptr, nullptr, ks);
-            for (int i = 0; i < 3; ++i)
-                for (int k = 0; k < 5; ++k) {
-                    const auto& p = map[size_t(i)][size_t(k)];
-                    bow[i][k] = {float(p.fb), float(p.vb)};
-                    if (p.robust == 0) bowable[i] = false;
-                }
-        }
         int a;
-        while ((a = engine.freeBarAxis()) < 0) {  // 弓で押さえたままの音などで空きがなければ待つ
+        while ((a = engine.freeBarAxis()) < 0) {  // 余韻の長い音などで空きがなければ待つ
             std::unique_lock<std::mutex> lk(mx);
             if (cv.wait_for(lk, std::chrono::milliseconds(50), [&] { return quit; })) return false;
         }
-        engine.writeBarAxis(a, work, "barc", bow);
+        engine.writeBarAxis(a, work, "barc");
         std::lock_guard<std::mutex> lk(mx);
         built = c;
         haveBuilt = true;
@@ -209,7 +187,6 @@ private:
         st.ctrl = c;
         st.r2 = rs.back()[1];
         st.r3 = rs.back()[2];
-        for (int i = 0; i < 3; ++i) st.bowable[i] = bowable[i];
         st.nSteps = work.nSteps;
         st.freqs.assign(size_t(work.nSteps) * BarStatus::kStatusModes, 0.f);
         for (int s = 0; s < work.nSteps; ++s)

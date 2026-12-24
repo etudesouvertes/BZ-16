@@ -1,7 +1,6 @@
-// BZ-16: 1ボイス分のモード系。弓 (Bilbao の摩擦曲線、接点でスカラー Newton 法) と
-// マレット (打点への力) を同時に加えられる。python/reference.py の modal_sim と同じ計算。
+// BZ-16: 1ボイス分のモード系。マレット (打点への力) で鳴らす。python/reference.py の modal_sim のマレットの部分と同じ計算。
 //
-// 各モード: q'' + 2σ q' + ω² q = φ_b F_bow + φ_s F_mallet  (半陰的オイラー)
+// 各モード: q'' + 2σ q' + ω² q = φ_s F_mallet  (半陰的オイラー)
 // 形状パラメータ (ω, σ, φ) は setShape でブロックごとに差し替える。モードの状態 (q, v) は保つ。
 #pragma once
 #ifdef _MSC_VER
@@ -18,7 +17,6 @@
 namespace bz16 {
 
 constexpr int kMaxModes = 80;  // 8 の倍数 (ドラムヘッドが 80、ほかは 40)
-constexpr int kDrivenModes = 40;  // 弓・フィードバックで使うモード数の上限 (80 にしても音は変わらず、負荷だけ増えた)
 constexpr int kMaxSnare = 8;
 
 template <typename T>
@@ -43,15 +41,8 @@ struct ModalVoice {
 #else
     static constexpr bool kVec = false;
 #endif
-    struct PI {
-        int target = -1;
-        bool enabled = false;
-        T setpoint = T(0.1), kp = T(0.5), ki = T(4.0), mMin = T(0.5), mMax = T(2.0);
-    };
-
     int nm = 0;
-    T dt = 0, a = T(100), s2a = 0;
-    int ctrlBlock = 882;  // 10ms (88.2kHz)
+    T dt = 0;
 
     alignas(32) T q[kMaxModes] {};
     alignas(32) T v[kMaxModes] {};
@@ -61,8 +52,6 @@ struct ModalVoice {
     alignas(32) T c1[kMaxModes] {};    // (1 - σdt) / (1 + σdt)
     alignas(32) T c2[kMaxModes] {};    // ω² dt / (1 + σdt)
     alignas(32) T dinv[kMaxModes] {};  // 1 / (1 + σdt)
-    alignas(32) T phb[kMaxModes] {};
-    alignas(32) T phbd[kMaxModes] {};  // φ_b / (1 + σdt)
     alignas(32) T phsd[kMaxModes] {};  // φ_s / (1 + σdt)
     alignas(32) T phs[kMaxModes] {};   // φ_s (打点の変位・速度を求める用)
     alignas(32) T php[kMaxModes] {};
@@ -88,21 +77,12 @@ struct ModalVoice {
     T snM = 1, snK = 0, snC = 0, snKc = 0, snRest = 0;
     T snPen = 0;                                     // 試験用: 接触の力の最大
     T snOut = 0;                                     // 線と膜の速度の差の和 (離れてぶつかる音。膜と一緒に動いている間は 0)
-    T g = 0;  // Σ φ_b² dt / (1 + σdt)
     T gs = 0; // Σ φ_s² dt² / (1 + σdt): 打点に力 F を加えたときの、1 サンプル後の打点の変位の増え方 (変位 = 自由な変位 + gs·F)
 
-    // 弓の状態
-    T vr = 0, mult = 1, integ = 0;
-    PI pi;
-    int sampleCount = 0;
-
-    void prepare(int numModes, double sampleRate, double friction = 100.0)
+    void prepare(int numModes, double sampleRate)
     {
         nm = numModes;
         dt = T(1.0 / sampleRate);
-        a = T(friction);
-        s2a = std::sqrt(T(2) * a);
-        ctrlBlock = int(0.01 * sampleRate);
         reset();
     }
 
@@ -110,14 +90,13 @@ struct ModalVoice {
     {
         std::fill(q, q + kMaxModes, T(0));
         std::fill(v, v + kMaxModes, T(0));
-        vr = 0; mult = 1; integ = 0; sampleCount = 0;
     }
 
     template <typename S>
-    void setShape(const S* w, const S* sig, const S* phB, const S* phP, const S* phS, const S* phP2 = nullptr, const S* phK = nullptr)
+    void setShape(const S* w, const S* sig, const S* phP, const S* phS, const S* phP2 = nullptr, const S* phK = nullptr)
     {
         kOn = phK != nullptr;
-        T gg = 0, ggs = 0;
+        T ggs = 0;
         for (int i = 0; i < nm; ++i) {
             const T s = T(sig[i]), ww = T(w[i]);
             const T di = T(1) / (T(1) + s * dt);
@@ -125,101 +104,64 @@ struct ModalVoice {
             dinv[i] = di;
             c1[i] = (T(1) - s * dt) * di;
             c2[i] = ww * ww * dt * di;
-            phb[i] = T(phB[i]);
-            phbd[i] = T(phB[i]) * di;
             phsd[i] = T(phS[i]) * di;
             phs[i] = T(phS[i]);
             php[i] = T(phP[i]);
             php2[i] = phP2 ? T(phP2[i]) : T(0);
             pk[i] = phK ? T(phK[i]) : T(0);
             pkd[i] = pk[i] * di;
-            gg += T(phB[i]) * T(phB[i]) * dt * di;
             ggs += T(phS[i]) * T(phS[i]) * dt * dt * di;
         }
-        g = gg;
         gs = ggs;
         // 8 個ずつ切り上げて回すので、nm より先の係数を 0 にしておく
         for (int i = nm; i < kMaxModes; ++i) {
-            w2[i] = dinv[i] = c1[i] = c2[i] = phb[i] = phbd[i] = phsd[i] = phs[i] = php[i] = php2[i] = pk[i] = pkd[i] = T(0);
+            w2[i] = dinv[i] = c1[i] = c2[i] = phsd[i] = phs[i] = php[i] = php2[i] = pk[i] = pkd[i] = T(0);
             q[i] = v[i] = vt[i] = T(0);
         }
     }
 
-    // 1サンプル進める。Fb: 弓圧 (0 なら弓なし)、vb: 弓速、Fm: マレットの力。戻り値は収音点の速度。
-    // energy が非 null なら、制御ブロックの末尾でモードエネルギーを書き込み true を返す。
-    // Fd: 弓の位置に加える外力 (フィードバック駆動用、既定 0)
-    T tick(T Fb, T vb, T Fm, T* energy = nullptr, bool* wroteEnergy = nullptr, T Fd = 0)
+    // 1サンプル進める。Fm: マレットの力。戻り値は収音点の速度
+    T tick(T Fm)
     {
-        const T fmdt = Fm * dt, fddt = Fd * dt;
-        T vfree = 0;
+        const T fmdt = Fm * dt;
 #if defined(__AVX2__)
         if constexpr (kVec) {
-            const __m256 fm = _mm256_set1_ps(fmdt), fd = _mm256_set1_ps(fddt);
-            __m256 acc = _mm256_setzero_ps();
+            const __m256 fm = _mm256_set1_ps(fmdt);
             if (kOn) {
                 const __m256 fk = _mm256_set1_ps(-kettleVolume() * dt);
                 for (int i = 0; i < nm; i += 8) {
                     __m256 x = _mm256_fnmadd_ps(_mm256_load_ps(c2 + i), _mm256_load_ps(q + i), _mm256_mul_ps(_mm256_load_ps(v + i), _mm256_load_ps(c1 + i)));
                     x = _mm256_fmadd_ps(_mm256_load_ps(phsd + i), fm, x);
-                    x = _mm256_fmadd_ps(_mm256_load_ps(phbd + i), fd, x);
                     x = _mm256_fmadd_ps(_mm256_load_ps(pkd + i), fk, x);
                     _mm256_store_ps(vt + i, x);
-                    acc = _mm256_fmadd_ps(_mm256_load_ps(phb + i), x, acc);
                 }
             } else {
                 for (int i = 0; i < nm; i += 8) {
                     __m256 x = _mm256_fnmadd_ps(_mm256_load_ps(c2 + i), _mm256_load_ps(q + i), _mm256_mul_ps(_mm256_load_ps(v + i), _mm256_load_ps(c1 + i)));
                     x = _mm256_fmadd_ps(_mm256_load_ps(phsd + i), fm, x);
-                    x = _mm256_fmadd_ps(_mm256_load_ps(phbd + i), fd, x);
                     _mm256_store_ps(vt + i, x);
-                    acc = _mm256_fmadd_ps(_mm256_load_ps(phb + i), x, acc);
                 }
             }
-            vfree = hsum(acc);
         } else
 #endif
         if (kOn) {
             const T fkdt = -kettleVolume() * dt;
             for (int i = 0; i < nm; ++i) {
-                vt[i] = v[i] * c1[i] - c2[i] * q[i] + phsd[i] * fmdt + phbd[i] * fddt + pkd[i] * fkdt;
-                vfree += phb[i] * vt[i];
+                vt[i] = v[i] * c1[i] - c2[i] * q[i] + phsd[i] * fmdt + pkd[i] * fkdt;
             }
         } else {
             for (int i = 0; i < nm; ++i) {
-                vt[i] = v[i] * c1[i] - c2[i] * q[i] + phsd[i] * fmdt + phbd[i] * fddt;
-                vfree += phb[i] * vt[i];
+                vt[i] = v[i] * c1[i] - c2[i] * q[i] + phsd[i] * fmdt;
             }
         }
-        T F = 0;
-        if (Fb > 0) {
-            const T c = vfree - vb * mult;
-            const T k = g * Fb;
-            // 収束判定: double は Python と同じ 1e-12。float ではそこまで届かないので、vr の数 ulp で止める
-            const T tol = std::max(T(1e-12), T(8) * std::numeric_limits<T>::epsilon() * std::abs(vr));
-            for (int it = 0; it < 30; ++it) {
-                const T e = std::exp(-a * vr * vr + T(0.5));
-                const T G = vr - c + k * s2a * vr * e;
-                const T dG = T(1) + k * s2a * e * (T(1) - T(2) * a * vr * vr);
-                const T st = G / dG;
-                vr -= st;
-                if (std::abs(st) < tol) break;
-            }
-            F = -Fb * s2a * vr * std::exp(-a * vr * vr + T(0.5));
-        }
-        const T fdt = F * dt;
         T y = 0, yy = 0;
 #if defined(__AVX2__)
         if constexpr (kVec) {
-            if (snN > 0) {
-                const __m256 f = _mm256_set1_ps(fdt);
-                for (int i = 0; i < nm; i += 8)
-                    _mm256_store_ps(vt + i, _mm256_fmadd_ps(_mm256_load_ps(phbd + i), f, _mm256_load_ps(vt + i)));
-                snareContact();
-            }
-            const __m256 f = _mm256_set1_ps(snN > 0 ? 0.f : fdt), d = _mm256_set1_ps(dt);
+            if (snN > 0) snareContact();
+            const __m256 d = _mm256_set1_ps(dt);
             __m256 ay = _mm256_setzero_ps(), ayy = _mm256_setzero_ps();
             for (int i = 0; i < nm; i += 8) {
-                const __m256 vv = _mm256_fmadd_ps(_mm256_load_ps(phbd + i), f, _mm256_load_ps(vt + i));
+                const __m256 vv = _mm256_load_ps(vt + i);
                 _mm256_store_ps(v + i, vv);
                 _mm256_store_ps(q + i, _mm256_fmadd_ps(d, vv, _mm256_load_ps(q + i)));
                 ay = _mm256_fmadd_ps(_mm256_load_ps(php + i), vv, ay);
@@ -229,43 +171,17 @@ struct ModalVoice {
             yy = hsum(ayy);
         } else
 #endif
-        if (snN > 0) {
-            for (int i = 0; i < nm; ++i) vt[i] += phbd[i] * fdt;
-            snareContact();
+        {
+            if (snN > 0) snareContact();
             for (int i = 0; i < nm; ++i) {
                 v[i] = vt[i];
                 q[i] += dt * v[i];
                 y += php[i] * v[i];
                 yy += php2[i] * v[i];
             }
-        } else {
-            for (int i = 0; i < nm; ++i) {
-                v[i] = vt[i] + phbd[i] * fdt;
-                q[i] += dt * v[i];
-                y += php[i] * v[i];
-                yy += php2[i] * v[i];
-            }
         }
         y2 = yy;
-        if (++sampleCount == ctrlBlock) {
-            sampleCount = 0;
-            controlBlock(Fb, energy);
-            if (wroteEnergy) *wroteEnergy = energy != nullptr;
-        } else if (wroteEnergy) {
-            *wroteEnergy = false;
-        }
         return y;
-    }
-
-    // 弓の位置での板の速度 (フィードバックの検出用)
-    T bowPointVelocity() const
-    {
-#if defined(__AVX2__)
-        if constexpr (kVec) return dot8(phb, v);
-#endif
-        T s = 0;
-        for (int i = 0; i < nm; ++i) s += phb[i] * v[i];
-        return s;
     }
 
     // 打点の変位・速度 (マレットの接触の計算用)
@@ -278,7 +194,7 @@ struct ModalVoice {
         for (int i = 0; i < nm; ++i) s += phs[i] * q[i];
         return s;
     }
-    // 力を加えなかったときの、1 サンプル後の打点の変位 (弓・外力もないとして)
+    // 力を加えなかったときの、1 サンプル後の打点の変位 
     T strikeFreeDisp() const
     {
 #if defined(__AVX2__)
@@ -446,18 +362,6 @@ private:
         snOut = out;
     }
 
-    void controlBlock(T Fb, T* energy)
-    {
-        if (energy)
-            for (int i = 0; i < nm; ++i) energy[i] = modeEnergy(i);
-        if (pi.enabled && pi.target >= 0 && Fb > 0) {
-            const T amp = std::sqrt(T(2) * modeEnergy(pi.target));
-            const T err = std::log((pi.setpoint + T(1e-12)) / (amp + T(1e-12)));
-            integ += err * T(ctrlBlock) * dt;
-            const T lm = std::clamp(pi.kp * err + pi.ki * integ, T(-3), T(3));
-            mult = std::clamp(std::exp(lm), pi.mMin, pi.mMax);
-        }
-    }
 };
 
 }  // namespace bz16

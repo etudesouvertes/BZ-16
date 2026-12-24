@@ -1,19 +1,15 @@
 // ステレオの右チャンネル用の収音点を探す (今の収音点を左に残す)。
-// 弓・フィードバック用: Low・Mid・High (モード 1・7・11) が4形状・全変形量で節にかからない。
-//   (全部で左と同じ符号になる点はなかったので、エンジンではボイスごとに右の極性を狙ったモードで左に合わせる)
-//   評価は「最小の音量 (そのモードの格子全体の RMS に対する dB)」と「音量の幅」。
 // マレット用: 最低モードが節にかからず左と同じ符号。左とのモード値の相関が小さい (広がる) ほど良い。
 //   足したときに大きく打ち消すモードの割合 (|L+R| < 0.5·max(|L|,|R|)) も表示する。
 // 使い方: pickupsearch <data ディレクトリ>
-// 環境変数 (縁を固定した板など): BZ_TABLES=表のサブディレクトリ、BZ_BOWMODES=a,b,c (Low・Mid・High)、
-// BZ_BOWL=x,y (弓・フィードバックの左)、BZ_MALLETL=x,y (マレットの左)
+// 環境変数 (縁を固定した板など): BZ_TABLES=表のサブディレクトリ、BZ_AXES=dome,saddle,... (既定は 4 曲面)、BZ_MALLETL=x,y (左の収音点)
 #include "../../plugin/Source/Engine.h"
 #include "../src/OutlineMesh.h"
-#include "../src/BowSearch.h"
 
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -22,14 +18,16 @@ using namespace bz16;
 int main(int argc, char** argv)
 {
     const std::string dir = argc > 1 ? argv[1] : "../data";
-    const std::vector<std::string> axes = bow::axesFromEnv();  // BZ_AXES (既定は 4 曲面)
+    std::vector<std::string> axes {"dome", "saddle", "gutter", "free"};
+    if (const char* e = std::getenv("BZ_AXES")) {
+        axes.clear();
+        std::stringstream ss(e);
+        for (std::string a; std::getline(ss, a, ',');) axes.push_back(a);
+    }
     ShapeTable tab;
     const char* sub = std::getenv("BZ_TABLES");
     tab.load(dir + "/" + (sub ? sub : "tables"), axes);
-    int bowModes[3] = {kBowModes[0], kBowModes[1], kBowModes[2]};
-    if (const char* e = std::getenv("BZ_BOWMODES")) sscanf_s(e, "%d,%d,%d", &bowModes[0], &bowModes[1], &bowModes[2]);
-    Vec2 bowL {Positions::bowPickupX, Positions::bowPickupY}, malletL {Positions::pickupX, Positions::pickupY};
-    if (const char* e = std::getenv("BZ_BOWL")) sscanf_s(e, "%lf,%lf", &bowL.x, &bowL.y);
+    Vec2 malletL {Positions::pickupX, Positions::pickupY};
     if (const char* e = std::getenv("BZ_MALLETL")) sscanf_s(e, "%lf,%lf", &malletL.x, &malletL.y);
     const int S = tab.nSteps, M = tab.modes(axes[0]), A = int(axes.size());
     const auto poly = outline::polygon(outline::standard());
@@ -65,41 +63,6 @@ int main(int argc, char** argv)
         for (int a = 0; a < A; ++a) tab.stepValues(axes[size_t(a)], p.x, p.y, &v[size_t(a * S * M)]);
         return v;
     };
-
-    // 弓・フィードバック用
-    {
-        const Vec2 L = bowL;
-        const auto vl = valuesAt(L);
-        struct R { size_t c; double minDb, range; };
-        std::vector<R> res;
-        for (size_t c = 0; c < N; ++c) {
-            if (std::hypot(cand[c].x - L.x, cand[c].y - L.y) < 0.06) continue;
-            double mn = 1e9, mx = -1e9;
-            bool ok = true;
-            for (int a = 0; a < A && ok; ++a)
-                for (int s = 0; s < S && ok; ++s)
-                    for (int T : bowModes) {
-                        const float r = at(c, a, s, T), l = vl[size_t((a * S + s) * M + T)];
-                        (void)l;  // 符号は問わない (ボイスごとに右の極性を狙ったモードに合わせる)
-                        const double db = 20 * std::log10(std::abs(r) / rmsOf(a, s, T));
-                        mn = std::min(mn, db); mx = std::max(mx, db);
-                    }
-            if (ok) res.push_back({c, mn, mx - mn});
-        }
-        std::sort(res.begin(), res.end(), [](const R& x, const R& y) { return x.minDb - 0.5 * x.range > y.minDb - 0.5 * y.range; });
-        std::printf("\n弓・フィードバック (左 %.3f, %.3f)  条件を満たす点 %zu\n", L.x, L.y, res.size());
-        for (size_t i = 0; i < std::min<size_t>(8, res.size()); ++i)
-            std::printf("  (%.3f, %.3f)  最小 %.1f dB  幅 %.1f dB\n", cand[res[i].c].x, cand[res[i].c].y, res[i].minDb, res[i].range);
-        // 左自身の値 (比較用)
-        double mn = 1e9, mx = -1e9;
-        for (int a = 0; a < A; ++a)
-            for (int s = 0; s < S; ++s)
-                for (int T : bowModes) {
-                    const double db = 20 * std::log10(std::abs(vl[size_t((a * S + s) * M + T)]) / rmsOf(a, s, T));
-                    mn = std::min(mn, db); mx = std::max(mx, db);
-                }
-        std::printf("  左: 最小 %.1f dB  幅 %.1f dB\n", mn, mx - mn);
-    }
 
     // マレット用
     {

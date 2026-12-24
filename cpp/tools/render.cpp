@@ -7,7 +7,6 @@
 #include <cstdio>
 #include <fstream>
 #include <functional>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -80,48 +79,26 @@ int main(int argc, char** argv)
     tab.load(dir + "/tables", {"dome", "saddle", "gutter", "free"});
     Engine e;
     e.init(tab);
-    {
-        std::ifstream f(dir + "/bowmap/bowmap.txt");
-        std::stringstream ss; ss << f.rdbuf();
-        e.loadBowMap(ss.str());
-    }
     const int sr = 48000;
 
     auto flat = [](double) { return 0.0; };
     auto curved = [](double) { return 1.0; };
     auto swell = [](double t) { return t < 1 ? 0.0 : t < 5 ? 0.5 - 0.5 * std::cos(3.14159 * (t - 1) / 2) : 0.0; };
-    auto mk = [](int surface, int exciter, int bowMode, float hard) {
-        Engine::Params p; p.surface = surface; p.exciter = exciter; p.bowMode = bowMode; p.hardness = hard; return p;
+    auto mk = [](int surface, float hard) {
+        Engine::Params p; p.surface = surface; p.hardness = hard; return p;
     };
     const int scaleNotes[] = {48, 52, 55, 60, 64, 67, 72, 76};
-    std::vector<Note> scale, chord, dense, bowScale, bowChord, bowRange;
+    std::vector<Note> scale, chord, dense;
     for (int i = 0; i < 8; ++i) scale.push_back({0.1 + 0.5 * i, 0, scaleNotes[i], 0.8f});
     for (int i = 0; i < 4; ++i) chord.push_back({0.1 + 0.01 * i, 0, scaleNotes[i + 2], 0.9f});
     for (int i = 0; i < 64; ++i) dense.push_back({0.05 + 0.06 * i, 0.05, 36 + (i * 7) % 48, 1.0f});
-    for (int i = 0; i < 8; ++i) bowScale.push_back({0.1 + 1.0 * i, 0.8, scaleNotes[i], 0.6f});
-    for (int i = 0; i < 4; ++i) bowChord.push_back({0.1, 6.0, scaleNotes[i + 2], 0.6f});
-    const int range[] = {36, 48, 60, 72, 84};
-    for (int i = 0; i < 5; ++i) bowRange.push_back({0.1 + 1.6 * i, 1.3, range[i], 0.6f});
-
-    const int M = int(Exciter::Mallet), B = int(Exciter::Bow), F = int(Exciter::Feedback);
     const std::vector<Demo> demos = {
-        {"bz16_scale_flat", mk(0, M, 0, 0.5f), 6.0, scale, flat},
-        {"bz16_scale_dome", mk(0, M, 0, 0.5f), 6.0, scale, curved},
-        {"bz16_chord_morph_dome", mk(0, M, 0, 0.5f), 8.0, chord, swell},
-        {"bz16_chord_morph_gutter", mk(2, M, 0, 0.5f), 8.0, chord, swell},
-        {"bz16_chord_morph_free", mk(3, M, 0, 0.5f), 8.0, chord, swell},
-        {"bz16_dense_morph_stress", mk(1, M, 0, 0.8f), 6.0, dense, [](double t) { return 0.5 - 0.5 * std::cos(3.14159 * t); }},
-        {"bz16_bow_scale_low", mk(0, B, 0, 0.5f), 9.0, bowScale, flat},
-        {"bz16_bow_scale_mid", mk(0, B, 1, 0.5f), 9.0, bowScale, flat},
-        {"bz16_bow_scale_high", mk(0, B, 2, 0.5f), 9.0, bowScale, flat},
-        {"bz16_bow_range_low", mk(0, B, 0, 0.5f), 8.5, bowRange, flat},
-        {"bz16_bow_chord_morph_dome", mk(0, B, 0, 0.5f), 8.0, bowChord, swell},
-        {"bz16_bow_chord_morph_free", mk(3, B, 0, 0.5f), 8.0, bowChord, swell},
-        {"bz16_bow_on_dome", mk(0, B, 0, 0.5f), 9.0, bowScale, curved},
-        {"bz16_feedback_scale_low", mk(0, F, 0, 0.5f), 9.0, bowScale, flat},
-        {"bz16_feedback_scale_mid", mk(0, F, 1, 0.5f), 9.0, bowScale, flat},
-        {"bz16_feedback_scale_high", mk(0, F, 2, 0.5f), 9.0, bowScale, flat},
-        {"bz16_feedback_chord_morph_dome", mk(0, F, 0, 0.5f), 8.0, bowChord, swell},
+        {"bz16_scale_flat", mk(0, 0.5f), 6.0, scale, flat},
+        {"bz16_scale_dome", mk(0, 0.5f), 6.0, scale, curved},
+        {"bz16_chord_morph_dome", mk(0, 0.5f), 8.0, chord, swell},
+        {"bz16_chord_morph_gutter", mk(2, 0.5f), 8.0, chord, swell},
+        {"bz16_chord_morph_free", mk(3, 0.5f), 8.0, chord, swell},
+        {"bz16_dense_morph_stress", mk(1, 0.8f), 6.0, dense, [](double t) { return 0.5 - 0.5 * std::cos(3.14159 * t); }},
     };
     // ステップ4の比較用の音
     auto morph = [](double t) { return t < 0.5 || t > 6.5 ? 0.0 : 0.5 - 0.5 * std::cos(2 * 3.14159265 * (t - 0.5) / 6); };
@@ -129,16 +106,12 @@ int main(int argc, char** argv)
     const char* names[] = {"C3", "C4", "C5"};
     for (int i = 0; i < 3; ++i)
         for (int v = 0; v < 2; ++v)
-            compare.push_back({std::string("cmp1_mallet_") + names[i] + (v ? "_strong" : "_soft"), mk(0, M, 0, 0.5f), 4.0,
+            compare.push_back({std::string("cmp1_mallet_") + names[i] + (v ? "_strong" : "_soft"), mk(0, 0.5f), 4.0,
                                {{0.1, 0, 48 + 12 * i, v ? 1.0f : 0.4f}}, flat});
-    compare.push_back({"cmp2_bow_C3", mk(0, B, 0, 0.5f), 6.0, {{0.1, 4.0, 48, 0.6f}}, flat});
-    compare.push_back({"cmp2_feedback_C3", mk(0, F, 0, 0.5f), 6.0, {{0.1, 4.0, 48, 0.6f}}, flat});
     const std::vector<Note> triad = {{0.1, 0, 60, 0.9f}, {0.11, 0, 64, 0.9f}, {0.12, 0, 67, 0.9f}};
-    const std::vector<Note> bowTriad = {{0.1, 6.5, 60, 0.6f}, {0.1, 6.5, 64, 0.6f}, {0.1, 6.5, 67, 0.6f}};
     const char* surf[] = {"dome", "saddle", "gutter", "free"};
     for (int s = 0; s < 4; ++s) {
-        compare.push_back({std::string("cmp3_mallet_morph_") + surf[s], mk(s, M, 0, 0.5f), 8.0, triad, morph});
-        compare.push_back({std::string("cmp4_bow_morph_") + surf[s], mk(s, B, 0, 0.5f), 8.5, bowTriad, morph});
+        compare.push_back({std::string("cmp3_mallet_morph_") + surf[s], mk(s, 0.5f), 8.0, triad, morph});
     }
     const bool cmp = argc > 3 && std::string(argv[3]) == "compare";
     for (const auto& d : cmp ? compare : demos) {

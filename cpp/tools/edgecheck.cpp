@@ -1,33 +1,32 @@
-// 縁を固定した板 (Edge = Clamped、2026-12-11) の確認。
-//   edgecheck <data> gain   : 音量合わせ。平板・C4・強さ 0.6 で、自由端と縁を固定した板の RMS (左・右) を比べる。
-//                             マレットは打鍵から 0.3 秒、弓・フィードバックは 1.2〜1.7 秒 (持続部)
-//   edgecheck <data> [step] : 縁を固定した板の 4 曲面 × Shape 0・0.5・1 × マレット 3 種・弓・フィードバック × ノート。
-//                             ピーク・RMS・音程 (マレットはいちばん低い山、弓・フィードバックはいちばん強い山の、鍵盤からのセント)・
-//                             持続しなかった知らせ (WARN)・NaN
-//   edgecheck <data> full   : 同じものを MIDI の全域 (ノート 0〜127) で、Shape 0・1
+// マレットの音の確認 (縁を固定した板・ドラムヘッド・棒・描いた形)。音程はいちばん低い山の、鍵盤からのセント。
+//   edgecheck <data> gain   : 音量合わせ。平板・C4・強さ 0.6 で、自由端と縁を固定した板の RMS (左・右、打鍵から 0.3 秒) を比べる
+//   edgecheck <data> [step] : 縁を固定した板の 4 曲面 × Morph 0・0.5・1 × マレット 3 種 × ノート。ピーク・RMS・音程・NaN
+//   edgecheck <data> full   : 同じものを MIDI の全域 (ノート 0〜127) で、Morph 0・1
+//   edgecheck <data> loud   : 曲面 × Morph × マレットで、縁を固定した板と自由端の RMS の差
+//   edgecheck <data> near   : 打点・収音点を縁へ動かしたときの、縁への近さの目安と音量
 //   edgecheck <data> custom : 描いた形を縁を固定した板として計算させ (今の輪郭・円)、同じように鳴らす。
 //                             途中で Edge を Free に戻して、計算し直されることも確かめる
 //   edgecheck <data> drumcustom : 描いた輪郭 (円) のドラムヘッド。山の比を円形の膜と比べ、Custom との行き来も確かめる
-//   edgecheck <data> drum   : ドラムヘッド (Surface = Drumhead)。縁を固定した平板との RMS の差 (Shape 0・0.5・1、C4・強さ 0.6、
-//                             全励振) と、Shape 0・0.5・1 × 励振 × ノート 36〜96 (12 ごと) の音程・知らせ・NaN
-//   edgecheck <data> bend   : Tension bend (ドラムヘッドのマレット)。打鍵後の時刻ごとのいちばん低い山の音程 (セント) を、
+//   edgecheck <data> drum   : ドラムヘッド。縁を固定した平板との RMS の差 (Morph 0・0.5・1、C4・強さ 0.6) と、
+//                             Morph 0・0.5・1 × マレット × ノート 36〜96 (12 ごと) の音程・NaN
+//   edgecheck <data> bend   : Tension bend。打鍵後の時刻ごとのいちばん低い山の音程 (セント) を、
 //                             Tension bend 2・7、強さ 0.2・0.6・1、マレット 5 種、ノート 36〜84 で
-//   edgecheck <data> plastic: 材質 Plastic。曲面 × 励振 × ノート 48・60・72 で、マレットは 40dB 下がるまでの時間、
-//                             弓・フィードバックは持続 (知らせ)・音程。NaN
-//   edgecheck <data> air    : Air (ドラムヘッドのまわりの空気)。Shape 0・0.5・1 × Air 0.5・1 × 励振 × ノート 36〜96 の音程
-//                             (マレットはいちばん低い山、弓・フィードバックはいちばん強い山)・持続しなかった知らせ・NaN。
+//   edgecheck <data> plastic: 材質 Plastic。曲面 × マレット × ノート 48・60・72 で、40dB 下がるまでの時間・NaN
+//   edgecheck <data> air    : Air (ドラムヘッドのまわりの空気)。Morph 0・0.5・1 × Air 0.5・1 × マレット × ノート 36〜96 の音程・NaN と、
 //                             Air 0 との違い (C4 Classic の 40dB 下がるまでの時間)
 //   edgecheck <data> kettle : Kettle (閉じた胴の中の空気)。air と同じ試験を Air 0 で Kettle 0.5・1、Air 1 で Kettle 1
-//   edgecheck <data> shell  : Shell (胴の鳴り) の大きさ (膜に対する dB)・ピーク・NaN。Shell tune −12・0・12 × Shape 0・0.5・1
-//   edgecheck <data> snare  : 響き線。Snare 1 と 0 の高い帯域・全体の RMS の差を、強さ・励振・Shape・音域ごとに。NaN・ピーク
-//   edgecheck <data> bench  : ドラムヘッドの負荷 (Air・Kettle・Shell・Snare それぞれと全部、マレット 16 音・弓・フィードバック 16 音)
-//   edgecheck <data> rodcustom : 描いた Rod (Rod shape: Custom)。初期値 5 つを RodBuilder で計算して渡し、選んだモード・時間、
-//                             決まった形 (Straight〜Helix) との音量の差 (C4・強さ 0.6、L と R−L)、励振 × ノート 36〜96 の音程・知らせ・NaN、
-//                             弓で鳴らしたままの差し替え
-//   edgecheck <data> barcustom : 描いた Bar (Bar profile: Custom)。初期値・マリンバ (1:4:10)・シロフォン (1:3:6)・深い削り (1:2:4) を
-//                             BarBuilder で計算して渡し、Morph 0・0.5・1 × 励振 × ノート 36〜96 の音程・知らせ・NaN と、
-//                             標準の Bar との音量の差 (C4・強さ 0.6)。弓で鳴らしたまま削りを差し替えても跳び・NaN がないか
-//   edgecheck <data> mute   : Release mute。離鍵後に 40dB 下がるまでの時間 (秒) を、曲面・励振・Mute ごとに
+//   edgecheck <data> shell  : Shell (胴の鳴り) の大きさ (膜に対する dB)・ピーク・NaN。Shell tune −12・0・12 × Morph 0・0.5・1
+//   edgecheck <data> snare  : 響き線。Snare 1 と 0 の高い帯域・全体の RMS の差を、強さ・マレット・Morph・音域ごとに。NaN・ピーク
+//   edgecheck <data> bench  : ドラムヘッドの負荷 (Air・Kettle・Shell・Snare それぞれと全部、16 音)
+//   edgecheck <data> tickbench / fxbench : 音源の本体だけ・エフェクトだけの負荷
+//   edgecheck <data> rodgain / rod : 棒。平板との音量の差 (rodgain) と、全形 × マレット × 音域の音程・NaN (rod)
+//   edgecheck <data> rodcustom : 描いた Rod。初期値 5 つを RodBuilder で計算して渡し、倍音の比・時間、
+//                             決まった形 (Straight〜Helix) との音量の差 (C4・強さ 0.6、L と R−L)、マレット × ノート 36〜96 の音程・NaN、
+//                             鳴らしたままの差し替え
+//   edgecheck <data> barcustom : 描いた Bar。初期値・マリンバ (1:4:10)・シロフォン (1:3:6)・深い削り (1:2:4) を
+//                             BarBuilder で計算して渡し、Morph 0・0.5・1 × マレット × ノート 36〜96 の音程・NaN と、
+//                             標準の Bar との音量の差 (C4・強さ 0.6)。鳴らしたまま削りを差し替えても跳び・NaN がないか
+//   edgecheck <data> mute   : Release mute。離鍵後に 40dB 下がるまでの時間 (秒) を、曲面・Mute ごとに
 #include "../../plugin/Source/CustomShape.h"
 #include "../../plugin/Source/BarBuilder.h"
 #include "../../plugin/Source/RodBuilder.h"
@@ -104,14 +103,13 @@ static double peakHz(const std::vector<float>& x, size_t start, int sr, bool low
 
 constexpr int SR = 48000, BLOCK = 128;
 
-struct Take { std::vector<float> l, r; int nan = 0; double peak = 0; bool warned = false; };
+struct Take { std::vector<float> l, r; int nan = 0; double peak = 0; };
 
 // 0.1 秒に打鍵、hold 秒押さえて離し、全体で dur 秒
 static Take play(Engine& eng, const Engine::Params& p, int note, float vel, double hold = 2.0, double dur = 3.1)
 {
     eng.setParams(p);  // prepare より先に (prepare が変形量を今の Shape から始める)
     eng.prepare(SR);
-    const int warn0 = eng.sustainWarning().count;
     const int n = int(dur * SR);
     Take t;
     t.l.resize(size_t(n));
@@ -126,7 +124,6 @@ static Take play(Engine& eng, const Engine::Params& p, int note, float vel, doub
             if (!std::isfinite(*s)) { ++t.nan; *s = 0; }
             t.peak = std::max(t.peak, double(std::abs(*s)));
         }
-    t.warned = eng.sustainWarning().count != warn0;
     return t;
 }
 
@@ -158,21 +155,18 @@ static double rmsDb(const std::vector<float>& x, double a, double b)
     return 10 * std::log10(e / double(i1 - i0) + 1e-20);
 }
 
-struct Case { const char* name; int exciter, mode, mallet; };
-static const Case kCases[] = {{"Classic", 0, 0, 0}, {"Felt", 0, 0, 1}, {"Metal", 0, 0, 4},
-                              {"Bow Low", 1, 0, 0}, {"Bow Mid", 1, 1, 0}, {"Bow High", 1, 2, 0},
-                              {"FB Low", 2, 0, 0}, {"FB Mid", 2, 1, 0}, {"FB High", 2, 2, 0}};
+struct Case { const char* name; int mallet; };
+static const Case kCases[] = {{"Classic", 0}, {"Felt", 1}, {"Metal", 4}};
 
 // 1 行: ピーク・RMS・音程
 static int report(const Take& t, const Case& c, int note)
 {
-    const bool mallet = c.exciter == 0;
-    const double a = mallet ? 0.12 : 1.2;
+    const double a = 0.12;
     const double keyHz = 261.6255653 * std::pow(2.0, (note - 60) / 12.0);
-    const double f = peakHz(t.l, size_t(a * SR), SR, mallet);
+    const double f = peakHz(t.l, size_t(a * SR), SR, true);
     const double cents = 1200 * std::log2(f / keyHz);
-    std::printf("  %-8s %3d: peak %6.1f  rms %6.1f  %+7.0f c (%.1f Hz)%s%s%s\n", c.name, note, 20 * std::log10(t.peak + 1e-20),
-                rmsDb(t.l, a, a + 0.5), cents, f, t.nan ? "  NaN!" : "", t.peak > 1.0 ? "  CLIP" : "", t.warned ? "  WARN" : "");
+    std::printf("  %-8s %3d: peak %6.1f  rms %6.1f  %+7.0f c (%.1f Hz)%s%s\n", c.name, note, 20 * std::log10(t.peak + 1e-20),
+                rmsDb(t.l, a, a + 0.5), cents, f, t.nan ? "  NaN!" : "", t.peak > 1.0 ? "  CLIP" : "");
     return (t.nan ? 1 : 0) + (std::abs(cents) > 20 ? 1 : 0);
 }
 
@@ -185,12 +179,6 @@ int main(int argc, char** argv)
     tabC.load(dir + "/tables_clamped", {"dome", "saddle", "gutter", "free", "drum"});
     Engine eng;
     eng.init(tab, &tabC);
-    const auto map = readAll(dir + "/bowmap/bowmap.txt");
-    eng.loadBowMap(std::string(map.begin(), map.end()));
-    const auto mapC = readAll(dir + "/bowmap/bowmap_clamped.txt");
-    eng.loadBowMap(std::string(mapC.begin(), mapC.end()), true);
-    const auto mapD = readAll(dir + "/bowmap/bowmap_drum.txt");
-    eng.loadBowMap(std::string(mapD.begin(), mapD.end()), true);
     {
         const auto airD = readAll(dir + "/tables_clamped/drum_air.bin");
         eng.setDrumAir(reinterpret_cast<const float*>(airD.data()), airD.size() / sizeof(float));
@@ -198,15 +186,8 @@ int main(int argc, char** argv)
     ShapeTable tabR;  // 棒 (data/tables_rod)
     tabR.load(dir + "/tables_rod", {"bar", "straight", "fork", "triangle", "helix", "wire"});
     eng.setRodTable(tabR);
-    {
-        const auto mapR = readAll(dir + "/bowmap/bowmap_rod.txt");
-        eng.loadRodBowMap(std::string(mapR.begin(), mapR.end()));
-    }
-
-    if (mode == "rodgain" || mode == "rod") {  // 棒: 平板 (自由端) との音量の差 (C4・強さ 0.6)、全形 × 励振 × 音域の音程・NaN・持続
-        const Case all[] = {{"Classic", 0, 0, 0}, {"Felt", 0, 0, 1}, {"Rubber", 0, 0, 2}, {"Wood", 0, 0, 3}, {"Metal", 0, 0, 4},
-                            {"Bow Low", 1, 0, 0}, {"Bow Mid", 1, 1, 0}, {"Bow High", 1, 2, 0},
-                            {"FB Low", 2, 0, 0}, {"FB Mid", 2, 1, 0}, {"FB High", 2, 2, 0}};
+    if (mode == "rodgain" || mode == "rod") {  // 棒: 平板 (自由端) との音量の差 (C4・強さ 0.6)、全形 × マレット × 音域の音程・NaN
+        const Case all[] = {{"Classic", 0}, {"Felt", 1}, {"Rubber", 2}, {"Wood", 3}, {"Metal", 4}};
         struct Body { const char* name; int surface, shape; float k; };
         const Body bodies[] = {{"Bar 0", kBarSurface, 0, 0.f}, {"Bar 0.5", kBarSurface, 0, 0.5f}, {"Bar 1", kBarSurface, 0, 1.f},
                                {"Straight", kRodSurface, 0, 0.f}, {"Fork", kRodSurface, 1, 0.f}, {"Triangle", kRodSurface, 2, 0.f},
@@ -216,8 +197,6 @@ int main(int argc, char** argv)
             p.surface = b.surface;
             p.rodShape = b.shape;
             p.shape = b.k;
-            p.exciter = c.exciter;
-            p.bowMode = c.mode;
             p.mallet = c.mallet;
             return p;
         };
@@ -226,9 +205,9 @@ int main(int argc, char** argv)
         std::printf("\n");
         for (const auto& c : all) {
             Engine::Params p0;
-            p0.exciter = c.exciter; p0.bowMode = c.mode; p0.mallet = c.mallet;
+            p0.mallet = c.mallet;
             const auto t0 = play(eng, p0, 60, 0.6f);
-            const double a = c.exciter == 0 ? 0.1 : 1.2, b = c.exciter == 0 ? 0.4 : 1.7;
+            const double a = 0.1, b = 0.4;
             const double ref = rmsDb(t0.l, a, b);
             std::printf("%-9s", c.name);
             for (const auto& bd : bodies) {
@@ -239,17 +218,16 @@ int main(int argc, char** argv)
             std::printf("\n");
         }
         if (mode == "rodgain") return 0;
-        int bad = 0, warns = 0;
+        int bad = 0;
         for (const auto& bd : bodies) {
             std::printf("== %s\n", bd.name);
             for (const auto& c : all)
                 for (int note = 36; note <= 96; note += 12) {
                     const auto tk = play(eng, params(bd, c), note, 0.6f);
                     bad += report(tk, c, note);
-                    warns += tk.warned;
                 }
         }
-        std::printf("音程のずれ・NaN %d、持続しなかった知らせ %d\n", bad, warns);
+        std::printf("音程のずれ・NaN %d\n", bad);
         return 0;
     }
 
@@ -270,10 +248,8 @@ int main(int argc, char** argv)
         pr.surface = kRodSurface;
         pr.rodShape = kNumRodShapes;  // Custom
         eng.setParams(pr);
-        const Case all[] = {{"Classic", 0, 0, 0}, {"Felt", 0, 0, 1}, {"Metal", 0, 0, 4},
-                            {"Bow Low", 1, 0, 0}, {"Bow Mid", 1, 1, 0}, {"Bow High", 1, 2, 0},
-                            {"FB Low", 2, 0, 0}, {"FB Mid", 2, 1, 0}, {"FB High", 2, 2, 0}};
-        int bad = 0, warns = 0;
+        const Case all[] = {{"Classic", 0}, {"Felt", 1}, {"Metal", 4}};
+        int bad = 0;
         for (int pi = 0; pi < rodcurve::kNumRodPresets; ++pi) {
             const auto pre = rodcurve::Preset(pi);
             const RodCtrl c = rodcurve::preset(pre);
@@ -281,16 +257,14 @@ int main(int argc, char** argv)
             rb.request(c);
             waitBuilt(c);
             const auto st = rb.status();
-            std::printf("== %s: modes %d/%d/%d (ratio %.3f/%.3f/%.3f)  bowable %d%d%d  %.2f s (build %.2f s)\n", rodcurve::presetName(pre),
-                        st.targets[0], st.targets[1], st.targets[2], st.freqs[size_t(st.targets[0])] / st.freqs[0],
-                        st.freqs[size_t(st.targets[1])] / st.freqs[0], st.freqs[size_t(st.targets[2])] / st.freqs[0], st.bowable[0],
-                        st.bowable[1], st.bowable[2], std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), st.seconds);
+            std::printf("== %s: 1:%.3f:%.3f:%.3f  %.2f s (build %.2f s)\n", rodcurve::presetName(pre), st.freqs[1] / st.freqs[0], st.freqs[2] / st.freqs[0],
+                        st.freqs[3] / st.freqs[0], std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), st.seconds);
             // 決まった形との音量の差 (Free は Straight と比べる)
             std::printf("  level vs fixed %s (C4, L / R-L of each):", pi < 4 ? rodcurve::presetName(pre) : "Straight");
             for (const auto& cs : all) {
                 Engine::Params p = pr;
-                p.exciter = cs.exciter; p.bowMode = cs.mode; p.mallet = cs.mallet;
-                const double a = cs.exciter == 0 ? 0.1 : 1.2, b = cs.exciter == 0 ? 0.4 : 1.7;
+                p.mallet = cs.mallet;
+                const double a = 0.1, b = 0.4;
                 const auto tc = play(eng, p, 60, 0.6f);
                 p.rodShape = pi < 4 ? pi : 0;
                 const auto ts = play(eng, p, 60, 0.6f);
@@ -301,15 +275,13 @@ int main(int argc, char** argv)
             for (const auto& cs : all)
                 for (int note = 36; note <= 96; note += 12) {
                     Engine::Params p = pr;
-                    p.exciter = cs.exciter; p.bowMode = cs.mode; p.mallet = cs.mallet;
+                    p.mallet = cs.mallet;
                     const auto tk = play(eng, p, note, 0.6f);
                     bad += report(tk, cs, note);
-                    warns += tk.warned;
                 }
         }
-        {  // 弓 (Low) で鳴らしたまま形を差し替える
+        {  // 鳴らしたまま形を差し替える
             Engine::Params p = pr;
-            p.exciter = 1;
             eng.setParams(p);
             eng.prepare(SR);
             const int n = 6 * SR;
@@ -328,9 +300,9 @@ int main(int argc, char** argv)
                 if (!std::isfinite(l[size_t(i)])) ++nan;
                 else jump = std::max(jump, double(std::abs(l[size_t(i)] - l[size_t(i - 1)])));
             }
-            std::printf("hot swap: NaN %d, max step %.4f, rms 1.2-1.7 s %.1f dB, 5.0-5.5 s %.1f dB\n", nan, jump, rmsDb(l, 1.2, 1.7), rmsDb(l, 5.0, 5.5));
+            std::printf("hot swap: NaN %d, max step %.4f, rms 1.2-1.7 s %.1f dB, 4.1-4.6 s %.1f dB\n", nan, jump, rmsDb(l, 1.2, 1.7), rmsDb(l, 4.1, 4.6));
         }
-        std::printf("音程のずれ・NaN %d、持続しなかった知らせ %d\n", bad, warns);
+        std::printf("音程のずれ・NaN %d\n", bad);
         return 0;
     }
 
@@ -354,10 +326,8 @@ int main(int argc, char** argv)
         eng.setParams(pb);
         struct T { const char* name; double r2, r3; };
         const T tunes[] = {{"default", 0, 0}, {"marimba 1:4:10", 4, 10}, {"xylophone 1:3:6", 3, 6}, {"deep 1:2:4", 2, 4}};
-        const Case all[] = {{"Classic", 0, 0, 0}, {"Felt", 0, 0, 1}, {"Metal", 0, 0, 4},
-                            {"Bow Low", 1, 0, 0}, {"Bow Mid", 1, 1, 0}, {"Bow High", 1, 2, 0},
-                            {"FB Low", 2, 0, 0}, {"FB Mid", 2, 1, 0}, {"FB High", 2, 2, 0}};
-        int bad = 0, warns = 0;
+        const Case all[] = {{"Classic", 0}, {"Felt", 1}, {"Metal", 4}};
+        int bad = 0;
         for (const auto& t : tunes) {
             const auto t0 = std::chrono::steady_clock::now();
             const int serial0 = bb.status().tuneSerial;
@@ -366,14 +336,14 @@ int main(int argc, char** argv)
             const auto st = bb.status();
             std::printf("== %s: 1:%.3f:%.3f  ctrl", t.name, st.r2, st.r3);
             for (double c : st.ctrl) std::printf(" %.3f", c);
-            std::printf("  bowable %d%d%d  %.2f s (build %.2f s)\n", st.bowable[0], st.bowable[1], st.bowable[2],
+            std::printf("  %.2f s (build %.2f s)\n",
                         std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), st.seconds);
             // 標準の Bar との音量の差 (C4・強さ 0.6、Morph 0.5)
             std::printf("  level vs standard Bar (Morph 0.5, C4):");
             for (const auto& c : all) {
                 Engine::Params p = pb;
-                p.shape = 0.5f; p.exciter = c.exciter; p.bowMode = c.mode; p.mallet = c.mallet;
-                const double a = c.exciter == 0 ? 0.1 : 1.2, b = c.exciter == 0 ? 0.4 : 1.7;
+                p.shape = 0.5f; p.mallet = c.mallet;
+                const double a = 0.1, b = 0.4;
                 const auto tc = play(eng, p, 60, 0.6f);
                 p.barCustom = false;
                 const auto ts = play(eng, p, 60, 0.6f);
@@ -385,18 +355,16 @@ int main(int argc, char** argv)
                 for (const auto& c : all)
                     for (int note = 36; note <= 96; note += 12) {
                         Engine::Params p = pb;
-                        p.shape = k; p.exciter = c.exciter; p.bowMode = c.mode; p.mallet = c.mallet;
+                        p.shape = k; p.mallet = c.mallet;
                         const auto tk = play(eng, p, note, 0.6f);
                         bad += report(tk, c, note);
-                        warns += tk.warned;
                     }
             }
         }
-        // 弓 (Low) で鳴らしたまま削りを差し替える: 発音中の音は前の軸のまま。跳び (隣のサンプルの差) と NaN
+        // 鳴らしたまま削りを差し替える: 発音中の音は前の軸のまま。跳び (隣のサンプルの差) と NaN
         {
             Engine::Params p = pb;
-            p.shape = 1.f; p.exciter = 1;
-            eng.setParams(p);
+            p.shape = 1.f;            eng.setParams(p);
             eng.prepare(SR);
             const int n = 6 * SR;
             std::vector<float> l(static_cast<size_t>(n)), r(static_cast<size_t>(n));
@@ -415,9 +383,9 @@ int main(int argc, char** argv)
                 if (!std::isfinite(l[size_t(i)])) ++nan;
                 else jump = std::max(jump, double(std::abs(l[size_t(i)] - l[size_t(i - 1)])));
             }
-            std::printf("hot swap: NaN %d, max step %.4f, rms 1.2-1.7 s %.1f dB, 5.0-5.5 s %.1f dB\n", nan, jump, rmsDb(l, 1.2, 1.7), rmsDb(l, 5.0, 5.5));
+            std::printf("hot swap: NaN %d, max step %.4f, rms 1.2-1.7 s %.1f dB, 4.1-4.6 s %.1f dB\n", nan, jump, rmsDb(l, 1.2, 1.7), rmsDb(l, 4.1, 4.6));
         }
-        std::printf("音程のずれ・NaN %d、持続しなかった知らせ %d\n", bad, warns);
+        std::printf("音程のずれ・NaN %d\n", bad);
         return 0;
     }
 
@@ -469,13 +437,12 @@ int main(int argc, char** argv)
         return 0;
     }
     if (mode == "plastic") {
-        int nan = 0, warns = 0, bad = 0;
+        int nan = 0;
         struct S { const char* name; int surface; float shape; int edge; };
         const S ss[] = {{"Dome 0.5", 0, 0.5f, 0}, {"Free 1", 3, 1.f, 0}, {"Gutter 0.5 clamped", 2, 0.5f, 1}, {"Drumhead 1", kDrumSurface, 1.f, 1}};
-        const Case cs[] = {{"Classic", 0, 0, 0}, {"Wood", 0, 0, 3}, {"Bow Low", 1, 0, 0}, {"Bow Mid", 1, 1, 0}, {"Bow High", 1, 2, 0},
-                           {"FB Low", 2, 0, 0}, {"FB Mid", 2, 1, 0}, {"FB High", 2, 2, 0}};
+        const Case cs[] = {{"Classic", 0}, {"Wood", 3}};
         for (int matI : {0, 5}) {
-            std::printf("%s%s: mallet = seconds to -40 dB after the strike; bow/FB = cents of the strongest peak (W = not sustained)%s",
+            std::printf("%s%s: seconds to -40 dB after the strike%s",
                         "\n", kMaterials[matI].name, "\n");
             for (const auto& sf : ss)
                 for (const auto& c : cs) {
@@ -485,58 +452,43 @@ int main(int argc, char** argv)
                         p.surface = sf.surface;
                         p.shape = sf.shape;
                         p.edge = sf.edge;
-                        p.exciter = c.exciter;
-                        p.bowMode = c.mode;
                         p.mallet = c.mallet;
                         p.material = matI;
                         const auto t = play(eng, p, note, 0.6f, 2.0, 3.1);
                         nan += t.nan;
-                        if (c.exciter == 0) {
-                            const double ref = rmsDb(t.l, 0.1, 0.12);
-                            double fall = -1;
-                            for (double x = 0.12; x + 0.005 < 3.1; x += 0.005)
-                                if (rmsDb(t.l, x, x + 0.005) < ref - 40) { fall = x - 0.1; break; }
-                            std::printf("  n%d %5.2f s", note, fall);
-                        } else {
-                            const double key = 261.63 * std::pow(2.0, (note - 60) / 12.0);
-                            const double cents = 1200 * std::log2(peakHz(t.l, size_t(1.2 * SR), SR, false) / key);
-                            if (t.warned) ++warns;
-                            if (std::abs(cents) > 20) ++bad;
-                            std::printf("  n%d %+6.1f%s", note, cents, t.warned ? "W" : " ");
-                        }
+                        const double ref = rmsDb(t.l, 0.1, 0.12);
+                        double fall = -1;
+                        for (double x = 0.12; x + 0.005 < 3.1; x += 0.005)
+                            if (rmsDb(t.l, x, x + 0.005) < ref - 40) { fall = x - 0.1; break; }
+                        std::printf("  n%d %5.2f s", note, fall);
                     }
                     std::printf("%s", "\n");
                 }
         }
-        std::printf("NaN %d, not sustained %d, off by > 20 cents %d%s", nan, warns, bad, "\n");
+        std::printf("NaN %d\n", nan);
         return 0;
     }
     if (mode == "air") {
-        int nan = 0, warns = 0, bad = 0;
-        const Case cs[] = {{"Classic", 0, 0, 0}, {"Felt", 0, 0, 1}, {"Metal", 0, 0, 4}, {"Bow Low", 1, 0, 0}, {"Bow Mid", 1, 1, 0},
-                           {"Bow High", 1, 2, 0}, {"FB Low", 2, 0, 0}, {"FB Mid", 2, 1, 0}, {"FB High", 2, 2, 0}};
+        int nan = 0, bad = 0;
+        const Case cs[] = {{"Classic", 0}, {"Felt", 1}, {"Metal", 4}};
         for (float airAmt : {0.5f, 1.f})
             for (float shape : {0.f, 0.5f, 1.f}) {
-                std::printf("Air %.1f, Drumhead Shape %.1f: cents (W = not sustained)\n", airAmt, shape);
+                std::printf("Air %.1f, Drumhead Shape %.1f: cents\n", airAmt, shape);
                 for (const auto& c : cs) {
                     std::printf("  %-9s", c.name);
                     for (int note = 36; note <= 96; note += 12) {
                         Engine::Params p;
                         p.surface = kDrumSurface;
                         p.shape = shape;
-                        p.exciter = c.exciter;
-                        p.bowMode = c.mode;
                         p.mallet = c.mallet;
                         p.air = airAmt;
                         const auto t = play(eng, p, note, 0.6f, 2.0, 3.1);
                         nan += t.nan;
                         const double key = 261.63 * std::pow(2.0, (note - 60) / 12.0);
-                        const bool mal = c.exciter == 0;
-                        const double hz = peakHz(t.l, size_t((mal ? 0.1 : 1.2) * SR), SR, mal);
+                        const double hz = peakHz(t.l, size_t(0.1 * SR), SR, true);
                         const double cents = 1200 * std::log2(hz / key);
-                        if (!mal && t.warned) ++warns;
                         if (std::abs(cents) > 20) ++bad;
-                        std::printf(" %+6.1f%s", cents, !mal && t.warned ? "W" : " ");
+                        std::printf(" %+6.1f", cents);
                     }
                     std::printf("\n");
                 }
@@ -559,36 +511,31 @@ int main(int argc, char** argv)
             }
             std::printf("\n");
         }
-        std::printf("NaN %d, not sustained %d, off by > 20 cents %d\n", nan, warns, bad);
+        std::printf("NaN %d, off by > 20 cents %d\n", nan, bad);
         return 0;
     }
     if (mode == "kettle") {
-        int nan = 0, warns = 0, bad = 0;
-        const Case cs[] = {{"Classic", 0, 0, 0}, {"Felt", 0, 0, 1}, {"Metal", 0, 0, 4}, {"Bow Low", 1, 0, 0}, {"Bow Mid", 1, 1, 0},
-                           {"Bow High", 1, 2, 0}, {"FB Low", 2, 0, 0}, {"FB Mid", 2, 1, 0}, {"FB High", 2, 2, 0}};
+        int nan = 0, bad = 0;
+        const Case cs[] = {{"Classic", 0}, {"Felt", 1}, {"Metal", 4}};
         for (const auto& ka : {std::pair<float, float>{0.f, 0.5f}, {0.f, 1.f}, {1.f, 1.f}})
             for (float shape : {0.f, 0.5f, 1.f}) {
-                std::printf("Air %.1f Kettle %.1f, Drumhead Shape %.1f: cents (W = not sustained)\n", ka.first, ka.second, shape);
+                std::printf("Air %.1f Kettle %.1f, Drumhead Shape %.1f: cents\n", ka.first, ka.second, shape);
                 for (const auto& c : cs) {
                     std::printf("  %-9s", c.name);
                     for (int note = 36; note <= 96; note += 12) {
                         Engine::Params p;
                         p.surface = kDrumSurface;
                         p.shape = shape;
-                        p.exciter = c.exciter;
-                        p.bowMode = c.mode;
                         p.mallet = c.mallet;
                         p.air = ka.first;
                         p.kettle = ka.second;
                         const auto t = play(eng, p, note, 0.6f, 2.0, 3.1);
                         nan += t.nan;
                         const double key = 261.63 * std::pow(2.0, (note - 60) / 12.0);
-                        const bool mal = c.exciter == 0;
-                        const double hz = peakHz(t.l, size_t((mal ? 0.1 : 1.2) * SR), SR, mal);
+                        const double hz = peakHz(t.l, size_t(0.1 * SR), SR, true);
                         const double cents = 1200 * std::log2(hz / key);
-                        if (!mal && t.warned) ++warns;
                         if (std::abs(cents) > 20) ++bad;
-                        std::printf(" %+6.1f%s", cents, !mal && t.warned ? "W" : " ");
+                        std::printf(" %+6.1f", cents);
                     }
                     std::printf("\n");
                 }
@@ -611,14 +558,14 @@ int main(int argc, char** argv)
             }
             std::printf("\n");
         }
-        std::printf("NaN %d, not sustained %d, off by > 20 cents %d\n", nan, warns, bad);
+        std::printf("NaN %d, off by > 20 cents %d\n", nan, bad);
         return 0;
     }
     if (mode == "shell") {
         // 胴の鳴りの大きさ: Shell 1 と 0 の差 (胴の分だけ) の RMS を、膜の RMS と比べる (0.02〜0.5 秒、左)
         int nan = 0;
         double worstPeak = 0;
-        const Case cs[] = {{"Classic", 0, 0, 0}, {"Felt", 0, 0, 1}, {"Metal", 0, 0, 4}, {"Bow Low", 1, 0, 0}, {"FB Low", 2, 0, 0}};
+        const Case cs[] = {{"Classic", 0}, {"Felt", 1}, {"Metal", 4}};
         for (float tune : {-12.f, 0.f, 12.f})
             for (float shape : {0.f, 0.5f, 1.f}) {
                 std::printf("Shell tune %+.0f, Drumhead Shape %.1f: shell / membrane dB (C2 C3 C4 C5 C6), peak dBFS\n", tune, shape);
@@ -629,8 +576,6 @@ int main(int argc, char** argv)
                         Engine::Params p;
                         p.surface = kDrumSurface;
                         p.shape = shape;
-                        p.exciter = c.exciter;
-                        p.bowMode = c.mode;
                         p.mallet = c.mallet;
                         const auto a = play(eng, p, note, 0.8f, 2.0, 2.6);
                         p.shell = 1.f;
@@ -638,7 +583,7 @@ int main(int argc, char** argv)
                         const auto b = play(eng, p, note, 0.8f, 2.0, 2.6);
                         nan += a.nan + b.nan;
                         pk = std::max(pk, b.peak);
-                        const double t0 = c.exciter == 0 ? 0.02 : 1.0, t1 = c.exciter == 0 ? 0.5 : 2.0;
+                        const double t0 = 0.02, t1 = 0.5;
                         std::vector<float> d(b.l.size());
                         for (size_t i = 0; i < d.size(); ++i) d[i] = b.l[i] - a.l[i];
                         std::printf(" %+6.1f", rmsDb(d, t0, t1) - rmsDb(a.l, t0, t1));
@@ -662,10 +607,9 @@ int main(int argc, char** argv)
             }
             return y;
         };
-        int nan = 0, warns = 0;
+        int nan = 0;
         double worst = 0;
-        const Case cs[] = {{"Classic", 0, 0, 0}, {"Felt", 0, 0, 1}, {"Wood", 0, 0, 3}, {"Bow Low", 1, 0, 0}, {"Bow Mid", 1, 1, 0}, {"Bow High", 1, 2, 0},
-                           {"FB Low", 2, 0, 0}, {"FB Mid", 2, 1, 0}, {"FB High", 2, 2, 0}};
+        const Case cs[] = {{"Classic", 0}, {"Felt", 1}, {"Wood", 3}};
         for (float shape : {0.3f, 0.7f, 1.f}) {
             std::printf("Drumhead Shape %.1f: high band dB / total dB (Snare 1 vs 0) at velocity 0.15 0.3 0.6 1.0, C4; peak\n", shape);
             for (const auto& c : cs) {
@@ -675,17 +619,14 @@ int main(int argc, char** argv)
                     Engine::Params p;
                     p.surface = kDrumSurface;
                     p.shape = shape;
-                    p.exciter = c.exciter;
                     p.mallet = c.mallet;
-                    p.bowMode = c.mode;
                     const auto a = play(eng, p, 60, vel, 2.0, 2.6);
                     p.snare = 1.f;
                     const auto b = play(eng, p, 60, vel, 2.0, 2.6);
                     nan += a.nan + b.nan;
                     pk = std::max(pk, b.peak);
-                    if (c.exciter != 0 && b.warned) ++warns;
-                    const double t0 = c.exciter == 0 ? 0.02 : 1.0, t1 = c.exciter == 0 ? 0.3 : 2.0;
-                    std::printf("  %+5.1f/%+5.1f%s", rmsDb(hp(b.l), t0, t1) - rmsDb(hp(a.l), t0, t1), rmsDb(b.l, t0, t1) - rmsDb(a.l, t0, t1), c.exciter != 0 && b.warned ? "W" : " ");
+                    const double t0 = 0.02, t1 = 0.3;
+                    std::printf("  %+5.1f/%+5.1f", rmsDb(hp(b.l), t0, t1) - rmsDb(hp(a.l), t0, t1), rmsDb(b.l, t0, t1) - rmsDb(a.l, t0, t1));
                 }
                 worst = std::max(worst, pk);
                 std::printf("   %+.1f\n", 20 * std::log10(pk + 1e-12));
@@ -704,7 +645,7 @@ int main(int argc, char** argv)
             worst = std::max(worst, b.peak);
             std::printf("  %d: %+5.1f/%+5.1f", note, rmsDb(hp(b.l), 0.02, 0.3) - rmsDb(hp(a.l), 0.02, 0.3), rmsDb(b.l, 0.02, 0.3) - rmsDb(a.l, 0.02, 0.3));
         }
-        std::printf("\nNaN %d, not sustained %d, highest peak %+.1f dBFS\n", nan, warns, 20 * std::log10(worst + 1e-12));
+        std::printf("\nNaN %d, highest peak %+.1f dBFS\n", nan, 20 * std::log10(worst + 1e-12));
         return 0;
     }
     if (mode == "fxbench") {
@@ -734,22 +675,22 @@ int main(int argc, char** argv)
     if (mode == "tickbench") {
         // 音源の本体 (ModalVoice<float>::tick) だけの負荷: 16 音 × 10 秒 (内部 96kHz)、モード数は表と同じ。1 コアに対する割合
         const int nmT = tab.nModes;
-        std::vector<float> tbw(static_cast<size_t>(nmT)), tbsg(static_cast<size_t>(nmT)), tbpb(static_cast<size_t>(nmT)), tbpp(static_cast<size_t>(nmT)), tbps(static_cast<size_t>(nmT)), tbpr(static_cast<size_t>(nmT)), tbpk(static_cast<size_t>(nmT));
+        std::vector<float> tbw(static_cast<size_t>(nmT)), tbsg(static_cast<size_t>(nmT)), tbpp(static_cast<size_t>(nmT)), tbps(static_cast<size_t>(nmT)), tbpr(static_cast<size_t>(nmT)), tbpk(static_cast<size_t>(nmT));
         for (int i = 0; i < nmT; ++i) {
             tbw[size_t(i)] = float(2 * 3.14159265 * 262 * (1 + 0.3 * i)); tbsg[size_t(i)] = 1.2f + 1e-6f * tbw[size_t(i)];
-            tbpb[size_t(i)] = std::sin(1.3f * float(i) + 0.2f); tbpp[size_t(i)] = std::cos(0.7f * float(i));
+            tbpp[size_t(i)] = std::cos(0.7f * float(i));
             tbps[size_t(i)] = std::sin(0.9f * float(i) + 1.f); tbpr[size_t(i)] = std::cos(1.1f * float(i) + 0.5f); tbpk[size_t(i)] = 0.01f * float(i % 3);
         }
-        for (int c = 0; c < 3; ++c) {
+        for (int c = 0; c < 2; ++c) {
             ModalVoice<float> mv;
             mv.prepare(nmT, 2.0 * SR);
-            mv.setShape(tbw.data(), tbsg.data(), tbpb.data(), tbpp.data(), tbps.data(), tbpr.data(), c == 2 ? tbpk.data() : nullptr);
+            mv.setShape(tbw.data(), tbsg.data(), tbpp.data(), tbps.data(), tbpr.data(), c == 1 ? tbpk.data() : nullptr);
             float acc = 0;
             const auto t0 = std::chrono::steady_clock::now();
             const long long N = 16LL * 10 * 2 * SR;
-            for (long long n = 0; n < N; ++n) acc += mv.tick(c == 1 ? 0.3f : 0.f, 0.15f, n % 1000 == 0 ? 1.f : 0.f);
+            for (long long n = 0; n < N; ++n) acc += mv.tick(n % 1000 == 0 ? 1.f : 0.f);
             const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-            std::printf("%-14s %d modes: %5.1f%%  (%.1f ns/tick, %g)\n", c == 0 ? "tick mallet" : c == 1 ? "tick bow" : "tick kettle", nmT,
+            std::printf("%-14s %d modes: %5.1f%%  (%.1f ns/tick, %g)\n", c == 0 ? "tick" : "tick kettle", nmT,
                         100 * sec / 10, 1e9 * sec / double(N), double(acc));
         }
         return 0;
@@ -757,16 +698,15 @@ int main(int argc, char** argv)
     if (mode == "bench") {
         if (std::getenv("BZ_FTZ")) _mm_setcsr(_mm_getcsr() | 0x8040);  // FTZ・DAZ (プラグインは JUCE の ScopedNoDenormals で同じ)
         // 負荷 (1 コアに対する割合、10 秒分): ドラムヘッドで Air・Kettle・Shell・Snare を足したときの増え方。
-        // マレット: 16 音を 0.1 秒ごとに 1 音ずつ (Shape を 0〜1 で動かしながら)。弓・フィードバック: 16 音を押さえたまま
+        // 16 音を 0.1 秒ごとに 1 音ずつ (Morph を 0〜1 で動かしながら)
         struct Cfg { const char* name; float air, kettle, shell, snare; };
         const Cfg cfgs[] = {{"plain", 0, 0, 0, 0}, {"Air", 1, 0, 0, 0}, {"Kettle", 0, 1, 0, 0}, {"Shell", 0, 0, 1, 0},
                             {"Snare", 0, 0, 0, 1}, {"all four", 1, 1, 1, 1}};
-        for (int ex = 0; ex < 3; ++ex) {
-            std::printf("%s\n", ex == 0 ? "Mallet (Classic), 16 notes, one every 0.1 s" : ex == 1 ? "Bow Low, 16 notes held" : "Feedback Low, 16 notes held");
+        std::printf("Mallet (Classic), 16 notes, one every 0.1 s\n");
+        {
             for (const auto& cf : cfgs) {
                 Engine::Params p;
                 p.surface = kDrumSurface;
-                p.exciter = ex;
                 p.shape = 0.5f;
                 p.air = cf.air; p.kettle = cf.kettle; p.shell = cf.shell; p.snare = cf.snare;
                 double best = 1e9;
@@ -776,16 +716,12 @@ int main(int argc, char** argv)
                     std::vector<float> l(BLOCK), r(BLOCK);
                     const auto t0 = std::chrono::steady_clock::now();
                     int next = 0, k = 0;
-                    if (ex != 0)
-                        for (int n = 0; n < 16; ++n) eng.noteOn(40 + n * 3, 0.7f);
                     for (int i = 0; i < 10 * SR; i += BLOCK) {
-                        if (ex == 0 && i >= next) { eng.noteOn(48 + (k * 7) % 36, 0.5f + 0.5f * float(k % 3) / 2); ++k; next += SR / 10; }
+                        if (i >= next) { eng.noteOn(48 + (k * 7) % 36, 0.5f + 0.5f * float(k % 3) / 2); ++k; next += SR / 10; }
                         p.shape = 0.5f + 0.5f * std::sin(float(i) / SR);
                         eng.setParams(p);
                         eng.render(l.data(), r.data(), BLOCK);
                     }
-                    if (ex != 0)
-                        for (int n = 0; n < 16; ++n) eng.noteOff(40 + n * 3);
                     best = std::min(best, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
                 }
                 std::printf("  %-9s %5.1f%%\n", cf.name, 100 * best / 10);
@@ -801,17 +737,14 @@ int main(int argc, char** argv)
         for (float m : mutes) std::printf("  mute %.2f(%5.2f)", m, m > 0 ? Engine::releaseT60(m) : 0.f);
         std::printf("\n");
         int nan = 0;
-        struct S { const char* name; int surface; float shape; int exciter; int mode; };
-        const S ss[] = {{"Dome 0.5 mallet", 0, 0.5f, 0, 0}, {"Free 1 mallet", 3, 1.f, 0, 0}, {"Drumhead 1 mallet", kDrumSurface, 1.f, 0, 0},
-                        {"Dome 0.5 bow Low", 0, 0.5f, 1, 0}, {"Drumhead 1 FB High", kDrumSurface, 1.f, 2, 2}};
+        struct S { const char* name; int surface; float shape; };
+        const S ss[] = {{"Dome 0.5", 0, 0.5f}, {"Free 1", 3, 1.f}, {"Drumhead 1", kDrumSurface, 1.f}};
         for (const auto& c : ss) {
             std::printf("%-20s", c.name);
             for (float m : mutes) {
                 Engine::Params p;
                 p.surface = c.surface;
                 p.shape = c.shape;
-                p.exciter = c.exciter;
-                p.bowMode = c.mode;
                 p.releaseMute = m;
                 const auto tk = play(eng, p, 60, 0.6f, 1.0, 4.1);
                 nan += tk.nan;
@@ -828,9 +761,7 @@ int main(int argc, char** argv)
         return 0;
     }
     if (mode == "drum") {
-        const Case all[] = {{"Classic", 0, 0, 0}, {"Felt", 0, 0, 1}, {"Rubber", 0, 0, 2}, {"Wood", 0, 0, 3}, {"Metal", 0, 0, 4},
-                            {"Bow Low", 1, 0, 0}, {"Bow Mid", 1, 1, 0}, {"Bow High", 1, 2, 0},
-                            {"FB Low", 2, 0, 0}, {"FB Mid", 2, 1, 0}, {"FB High", 2, 2, 0}};
+        const Case all[] = {{"Classic", 0}, {"Felt", 1}, {"Rubber", 2}, {"Wood", 3}, {"Metal", 4}};
         std::printf("drum - clamped flat (dB, L)   Shape 0   0.5     1   | R-L clamped, drum 0.5\n");
         for (const auto& c : all) {
             auto level = [&](int surface, float k, double* rl) {
@@ -838,11 +769,9 @@ int main(int argc, char** argv)
                 p.edge = 1;
                 p.surface = surface;
                 p.shape = k;
-                p.exciter = c.exciter;
-                p.bowMode = c.mode;
                 p.mallet = c.mallet;
                 const auto t = play(eng, p, 60, 0.6f);
-                const double a = c.exciter == 0 ? 0.1 : 1.2, b = c.exciter == 0 ? 0.4 : 1.7;
+                const double a = 0.1, b = 0.4;
                 const double L = rmsDb(t.l, a, b);
                 if (rl) *rl = rmsDb(t.r, a, b) - L;
                 return L;
@@ -853,7 +782,7 @@ int main(int argc, char** argv)
             for (float k : {0.f, 0.5f, 1.f}) std::printf(" %+6.1f", level(kDrumSurface, k, k == 0.5f ? &rlD : nullptr) - ref);
             std::printf("   | %+5.1f %+5.1f\n", rlC, rlD);
         }
-        int bad = 0, warns = 0;
+        int bad = 0;
         for (float k : {0.f, 0.5f, 1.f}) {
             std::printf("== drum, Shape %.1f\n", k);
             for (const auto& c : kCases)
@@ -861,31 +790,26 @@ int main(int argc, char** argv)
                     Engine::Params p;
                     p.surface = kDrumSurface;
                     p.shape = k;
-                    p.exciter = c.exciter;
-                    p.bowMode = c.mode;
                     p.mallet = c.mallet;
                     const auto t = play(eng, p, note, 0.6f);
                     bad += report(t, c, note);
-                    warns += t.warned;
                 }
         }
-        std::printf("音程のずれ・NaN %d、持続しなかった知らせ %d\n", bad, warns);
+        std::printf("音程のずれ・NaN %d\n", bad);
         return 0;
     }
 
     if (mode == "gain") {
         std::printf("case      | free L / R (dB) | clamped L / R (dB) | clamped-free L, (R-L) free, (R-L) clamped\n");
         for (const auto& c : kCases) {
-            if (c.exciter == 0 && c.mallet != 0) continue;
+            if (c.mallet != 0) continue;
             double L[2], R[2];
             for (int e = 0; e < 2; ++e) {
                 Engine::Params p;
                 p.edge = e;
-                p.exciter = c.exciter;
-                p.bowMode = c.mode;
                 p.mallet = c.mallet;
                 const auto t = play(eng, p, 60, 0.6f);
-                const double a = c.exciter == 0 ? 0.1 : 1.2, b = c.exciter == 0 ? 0.4 : 1.7;
+                const double a = 0.1, b = 0.4;
                 L[e] = rmsDb(t.l, a, b);
                 R[e] = rmsDb(t.r, a, b);
             }
@@ -895,10 +819,8 @@ int main(int argc, char** argv)
         return 0;
     }
 
-    if (mode == "loud") {  // 曲面 × 変形量 × 励振で、縁を固定した板と自由端の RMS の差 (左、C4・強さ 0.6)
-        const Case all[] = {{"Classic", 0, 0, 0}, {"Felt", 0, 0, 1}, {"Rubber", 0, 0, 2}, {"Wood", 0, 0, 3}, {"Metal", 0, 0, 4},
-                            {"Bow Low", 1, 0, 0}, {"Bow Mid", 1, 1, 0}, {"Bow High", 1, 2, 0},
-                            {"FB Low", 2, 0, 0}, {"FB Mid", 2, 1, 0}, {"FB High", 2, 2, 0}};
+    if (mode == "loud") {  // 曲面 × 変形量 × マレットで、縁を固定した板と自由端の RMS の差 (左、C4・強さ 0.6)
+        const Case all[] = {{"Classic", 0}, {"Felt", 1}, {"Rubber", 2}, {"Wood", 3}, {"Metal", 4}};
         std::printf("clamped - free (dB)   ");
         for (int s = 0; s < 4; ++s) for (float k : {0.f, 0.3f, 1.f}) std::printf(" %6.6s%.1f", surfaceKey(s), k);
         std::printf("\n");
@@ -910,9 +832,9 @@ int main(int argc, char** argv)
                     for (int e = 0; e < 2; ++e) {
                         Engine::Params p;
                         p.edge = e; p.surface = s; p.shape = k;
-                        p.exciter = c.exciter; p.bowMode = c.mode; p.mallet = c.mallet;
+                        p.mallet = c.mallet;
                         const auto t = play(eng, p, 60, 0.6f);
-                        L[e] = c.exciter == 0 ? rmsDb(t.l, 0.1, 0.4) : rmsDb(t.l, 1.2, 1.7);
+                        L[e] = rmsDb(t.l, 0.1, 0.4);
                     }
                     std::printf(" %+9.1f", L[1] - L[0]);
                 }
@@ -956,7 +878,6 @@ int main(int argc, char** argv)
         CustomBuilder builder(eng, std::string(json.begin(), json.end()), flat.data(), flat.size(), mesh.data(), mesh.size());
         const std::string jc(jsonC.begin(), jsonC.end());
         builder.setClampedData(jc, flatC.data(), flatC.size());
-        builder.setNeedBowMap(true);
         auto ring = [](double r) {
             CustomOutline o {};
             for (int i = 0; i < 8; ++i) {
@@ -980,10 +901,10 @@ int main(int argc, char** argv)
                 eng.render(l.data(), r.data(), BLOCK);
                 const auto st = builder.status();
                 if (!st.busy && st.ready && (drum || st.heights == h) && st.outline == o && st.drum == drum && st.clamped == clamped
-                    && !st.preview && st.bowMapped) break;
+                    && !st.preview) break;
                 if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(90)) {
-                    std::printf("  TIMEOUT busy %d ready %d preview %d mapped %d drum %d clamped %d outline %d heights %d\n", int(st.busy),
-                                int(st.ready), int(st.preview), int(st.bowMapped), int(st.drum), int(st.clamped), int(st.outline == o),
+                    std::printf("  TIMEOUT busy %d ready %d preview %d drum %d clamped %d outline %d heights %d\n", int(st.busy),
+                                int(st.ready), int(st.preview), int(st.drum), int(st.clamped), int(st.outline == o),
                                 int(st.heights == h));
                     std::exit(2);
                 }
@@ -991,10 +912,8 @@ int main(int argc, char** argv)
             }
             for (int i = 0; i < 4; ++i) eng.render(l.data(), r.data(), BLOCK);
             const auto st = builder.status();
-            std::printf("  ready %.1f s (計算 %.1f s), targets %d %d %d, bowable %d %d %d, clamped %d, drum %d\n",
-                        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), st.seconds, st.targets[0],
-                        st.targets[1], st.targets[2], int(st.bowable[0]), int(st.bowable[1]), int(st.bowable[2]), int(st.clamped),
-                        int(st.drum));
+            std::printf("  ready %.1f s (計算 %.1f s), clamped %d, drum %d\n",
+                        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), st.seconds, int(st.clamped), int(st.drum));
         };
         // 音の山 (最大から -45dB 以内の極大) の周波数を、いちばん低い山との比で並べる
         auto peakRatios = [&](const std::vector<float>& x) {
@@ -1020,19 +939,17 @@ int main(int argc, char** argv)
             for (const auto& c : kCases)
                 for (float k : {0.f, 0.5f, 1.f})
                     for (int note : {48, 72}) {
-                        if (c.exciter == 0 && c.mallet != 0 && note == 72) continue;
+                        if (c.mallet != 0 && note == 72) continue;
                         Engine::Params p;
                         p.surface = surface;
                         p.drumCustom = drumCustom;
                         p.edge = clamped;
                         p.shape = k;
-                        p.exciter = c.exciter;
-                        p.bowMode = c.mode;
                         p.mallet = c.mallet;
                         std::printf("  k=%.1f", k);
                         const auto t = play(eng, p, note, 0.7f);
                         bad += report(t, c, note);
-                        if (c.exciter == 0 && c.mallet == 0 && note == 48) peakRatios(t.l);
+                        if (c.mallet == 0 && note == 48) peakRatios(t.l);
                     }
         };
         std::printf("円形の膜の比: 1 1.594 2.136 2.296 2.653 2.917 3.156 3.501 3.600\n");
@@ -1070,7 +987,6 @@ int main(int argc, char** argv)
         CustomBuilder builder(eng, std::string(json.begin(), json.end()), flat.data(), flat.size(), mesh.data(), mesh.size());
         const std::string jc(jsonC.begin(), jsonC.end());
         builder.setClampedData(jc, flatC.data(), flatC.size());
-        builder.setNeedBowMap(true);
         // 音を作るスレッドの代わりに、ブロックを回して枠の切り替えを進めながら待つ
         auto waitReady = [&](const CustomHeights& h, const CustomOutline& o, bool clamped) {
             const auto t0 = std::chrono::steady_clock::now();
@@ -1081,14 +997,12 @@ int main(int argc, char** argv)
             for (;;) {
                 eng.render(l.data(), r.data(), BLOCK);
                 const auto s = builder.status();
-                if (!s.busy && s.ready && s.heights == h && s.outline == o && s.clamped == clamped && !s.preview && s.bowMapped) break;
+                if (!s.busy && s.ready && s.heights == h && s.outline == o && s.clamped == clamped && !s.preview) break;
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
             }
             for (int i = 0; i < 4; ++i) eng.render(l.data(), r.data(), BLOCK);  // 渡された枠に切り替える
             const auto s = builder.status();
-            std::printf("  ready %.1f s, targets %d %d %d, bowable %d %d %d, clamped %d\n",
-                        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), s.targets[0], s.targets[1],
-                        s.targets[2], int(s.bowable[0]), int(s.bowable[1]), int(s.bowable[2]), int(s.clamped));
+            std::printf("  ready %.1f s, clamped %d\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), int(s.clamped));
         };
         auto ring = [](double r) {
             CustomOutline o {};
@@ -1118,15 +1032,13 @@ int main(int argc, char** argv)
             prevO = t.o;
             waitReady(t.h, t.o, t.clamped);
             for (const auto& c : kCases) {
-                if (c.exciter == 0 && c.mallet != 0) continue;
+                if (c.mallet != 0) continue;
                 for (float k : {0.f, 1.f})
                     for (int note : {48, 72}) {
                         Engine::Params p;
                         p.surface = kCustomSurface;
                         p.edge = t.clamped;
                         p.shape = k;
-                        p.exciter = c.exciter;
-                        p.bowMode = c.mode;
                         p.mallet = c.mallet;
                         std::printf("  k=%.0f", k);
                         bad += report(play(eng, p, note, 0.8f), c, note);
@@ -1152,8 +1064,6 @@ int main(int argc, char** argv)
                     p.edge = 1;
                     p.surface = s;
                     p.shape = k;
-                    p.exciter = c.exciter;
-                    p.bowMode = c.mode;
                     p.mallet = c.mallet;
                     bad += report(play(eng, p, note, 0.8f), c, note);
                 }

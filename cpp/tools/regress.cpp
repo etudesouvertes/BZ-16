@@ -83,37 +83,18 @@ bool waitFor(const std::function<bool()>& done, double sec = 60)
 
 void testVoices(Engine& eng)
 {
-    // 弓で押さえた低音が、上の旋律の余韻に奪われない (Unison 3)
+    // 16 音鳴っているときは、新しい音がいちばん古い音を奪って鳴る
     {
         Engine::Params p;
-        p.exciter = int(Exciter::Bow);
-        p.unison = 3;
-        p.uniDetune = 0;
-        int k = -1;
-        const auto x = play(eng, p, 8, [&](double t) {
-            if (t == 0) eng.noteOn(48, 0.7f);
-            const int want = t < 2 ? -1 : std::min(23, int((t - 2) / 0.25));
-            if (want > k) {
-                if (k >= 0) eng.noteOff(67 + k % 12);
-                k = want;
-                eng.noteOn(67 + k % 12, 0.7f);
-            }
-        });
-        const double a = toneDb(x, 1.4, keyHz(48)), b = toneDb(x, 7.4, keyHz(48));
-        check(b > a - 3, "held bow note survives a melody (unison 3): " + num(a) + " -> " + num(b) + " dB");
-    }
-    // 全部のボイスを押さえているときは、新しい音がいちばん古い音を奪って鳴る
-    {
-        Engine::Params p;
-        p.exciter = int(Exciter::Bow);
+        p.decay = 4;
         bool a = false, b = false;
         const auto x = play(eng, p, 4, [&](double t) {
             if (!a) { a = true; for (int i = 0; i < 16; ++i) eng.noteOn(48 + i, 0.7f); }
             if (!b && t >= 1.5) { b = true; eng.noteOn(76, 0.7f); }
         });
         const double y = toneDb(x, 3.4, keyHz(76)), old = toneDb(x, 3.4, keyHz(48)), kept = toneDb(x, 3.4, keyHz(49));
-        check(y > -30 && old < y - 20 && kept > -30,
-              "17th held note takes the oldest voice: new " + num(y) + ", oldest " + num(old) + ", next " + num(kept) + " dB");
+        check(old < y - 20 && kept > y - 15,
+              "17th note takes the oldest voice: new " + num(y) + ", oldest " + num(old) + ", next " + num(kept) + " dB");
     }
     // 同じブロックで始めた声どうしで、同じボイスばかり奪わない (Unison 8 の 3 音目)
     {
@@ -125,10 +106,11 @@ void testVoices(Engine& eng)
         const double a = toneDb(one, 0.2, keyHz(67)), b = toneDb(three, 0.2, keyHz(67));
         check(std::abs(a - b) < 3, "third unison-8 note in one block keeps its voices: alone " + num(a) + ", chord " + num(b) + " dB");
     }
-    // All Notes Off で弓が離れる / All Sound Off ですぐ無音
+    // All Notes Off で離鍵 (Release mute で止まる) / All Sound Off ですぐ無音
     for (bool sound : {false, true}) {
         Engine::Params p;
-        p.exciter = int(Exciter::Bow);
+        p.decay = 4;
+        p.releaseMute = 1;
         bool sent = false;
         const auto x = play(eng, p, 6, [&](double t) {
             if (t == 0) eng.noteOn(60, 0.8f);
@@ -140,44 +122,22 @@ void testVoices(Engine& eng)
             check(m == 0.f, "all sound off is silent");
         } else {
             const double a = toneDb(x, 0.9, keyHz(60)), b = toneDb(x, 5.4, keyHz(60));
-            check(b < a - 25, "all notes off releases the bow: " + num(a) + " -> " + num(b) + " dB");
+            check(b < a - 25, "all notes off releases the keys: " + num(a) + " -> " + num(b) + " dB");
         }
     }
-    // ペダルで延ばした音は、押さえている音より先に奪う
+    // ペダルを踏んでいる間は離鍵しない (Release mute がかからない)。戻すと離鍵する
     {
         Engine::Params p;
-        p.exciter = int(Exciter::Bow);
-        bool a = false, b = false;
+        p.decay = 4;
+        p.releaseMute = 1;
+        bool up = false, off = false;
         const auto x = play(eng, p, 4, [&](double t) {
-            if (!a) {
-                a = true;
-                eng.noteOn(48, 0.7f);  // いちばん古いが、押さえたまま
-                eng.setSustain(true);
-                for (int i = 1; i < 16; ++i) { eng.noteOn(48 + i, 0.7f); eng.noteOff(48 + i); }
-            }
-            if (!b && t >= 1.5) { b = true; eng.noteOn(76, 0.7f); }
+            if (t == 0) { eng.setSustain(true); eng.noteOn(48, 0.7f); }
+            if (!off && t >= 0.2) { off = true; eng.noteOff(48); }
+            if (!up && t >= 2) { up = true; eng.setSustain(false); }
         });
-        const double kept = toneDb(x, 3.4, keyHz(48)), taken = toneDb(x, 3.4, keyHz(49)), y = toneDb(x, 3.4, keyHz(76));
-        check(kept > -30 && taken < y - 20 && y > -30,
-              "a pedalled note is taken before a held one: held " + num(kept) + ", pedalled " + num(taken) + ", new " + num(y) + " dB");
-    }
-    // Drumhead のフィードバックは、押さえたまま Kettle を動かしても続く
-    {
-        Engine::Params p;
-        p.surface = kDrumSurface;
-        p.exciter = int(Exciter::Feedback);
-        p.shape = 0.5f;
-        p.kettle = 0.2f;
-        const auto x = play(eng, p, 6, [&](double t) {
-            if (t == 0) eng.noteOn(60, 0.8f);
-            if (t >= 2 && p.kettle < 1) { p.kettle = 1; eng.setParams(p); }
-        });
-        auto rms = [&](double a) {
-            double s = 0;
-            for (int i = 0; i < SR / 2; ++i) s += double(x[size_t(a * SR) + size_t(i)]) * x[size_t(a * SR) + size_t(i)];
-            return 10 * std::log10(s / (SR / 2) + 1e-30);
-        };
-        check(rms(5.4) > rms(1.4) - 6, "feedback survives a Kettle move: " + num(rms(1.4)) + " -> " + num(rms(5.4)) + " dB");
+        const double a = toneDb(x, 0.3, keyHz(48)), b = toneDb(x, 1.4, keyHz(48)), c = toneDb(x, 3.4, keyHz(48));
+        check(b > a - 6 && c < b - 40, "the pedal holds a released note until it is lifted: " + num(a) + " -> " + num(b) + " -> " + num(c) + " dB");
     }
 }
 
@@ -185,9 +145,9 @@ void testVoices(Engine& eng)
 // 奪った前後 20 ms の、約 6 kHz より上 (4 階差分) のピークを、低音のピークとの比で見る
 void testStealClick(Engine& eng)
 {
-    struct Case { const char* name; int surface; int exciter; float shape; int note; };
-    const Case cases[] = {{"plate C2", 0, 0, 0.f, 36}, {"plate C4", 0, 0, 0.f, 60}, {"dome C3", 0, 0, 1.f, 48}, {"drum C2", kDrumSurface, 0, 0.5f, 36}, {"drum C4", kDrumSurface, 0, 0.5f, 60},
-                          {"bar C2", kBarSurface, 0, 1.f, 36}, {"rod C4", kRodSurface, 0, 0.f, 60}};
+    struct Case { const char* name; int surface; float shape; int note; };
+    const Case cases[] = {{"plate C2", 0, 0.f, 36}, {"plate C4", 0, 0.f, 60}, {"dome C3", 0, 1.f, 48}, {"drum C2", kDrumSurface, 0.5f, 36}, {"drum C4", kDrumSurface, 0.5f, 60},
+                          {"bar C2", kBarSurface, 1.f, 36}, {"rod C4", kRodSurface, 0.f, 60}};
     for (const auto& c : cases) {
         double worst[2] = {-200, -200}, base = -200;
         for (int fade = 0; fade < 2; ++fade)
@@ -359,11 +319,7 @@ int main(int argc, char** argv)
     tabR.load(dir + "/tables_rod", {"bar", "straight", "fork", "triangle", "helix", "wire"});
     Engine eng;
     eng.init(tab, &tabC);
-    eng.loadBowMap(text(dir + "/bowmap/bowmap.txt"));
-    eng.loadBowMap(text(dir + "/bowmap/bowmap_clamped.txt"), true);
-    eng.loadBowMap(text(dir + "/bowmap/bowmap_drum.txt"), true);
     eng.setRodTable(tabR);
-    eng.loadRodBowMap(text(dir + "/bowmap/bowmap_rod.txt"));
 
     testVoices(eng);
     testStealClick(eng);

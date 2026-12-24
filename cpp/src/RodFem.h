@@ -15,7 +15,7 @@ namespace bz16::rodfem {
 constexpr double kD = 0.008, kE = 200e9, kRho = 7850, kNu = 0.29, kEllip = 0.003;
 constexpr int kElems = 200, kRigid = 6;
 constexpr double kC4 = 261.63, kUnusedF = 1e6;
-// 打点・弓の向き (局所軸 T・N・B の係数。export_rod_tables.py の ROD_DIR)
+// 打点の向き (局所軸 T・N・B の係数。export_rod_tables.py の ROD_DIR)
 constexpr double kDir[3] = {0, 0.6, 0.8};
 
 using rodcurve::V3;
@@ -171,12 +171,12 @@ inline Eigen::MatrixXd pointDisp(const Geo& g, const Modes& m, double s)
     return (1 - a) * m.X.block(6 * e, 0, 3, m.X.cols()) + a * m.X.block(6 * (e + 1), 0, 3, m.X.cols());
 }
 
-// 表の 1 軸 (data/tables_rod と同じ形式)。行 0 = 打点・弓の向き、行 1・2 = 収音点 L・R の向き (pickRows で後から入れる)
+// 表の 1 軸 (data/tables_rod と同じ形式)。行 0 = 打点の向き、行 1・2 = 収音点 L・R の向き (pickRows で後から入れる)
 struct Axis {
     int nSteps = 11, nModes = 40, nx = 121, ny = 3;
     std::vector<int> keep;          // 表のモード → 解いたモードの番号
     std::vector<double> freqs;      // 表のモードの Hz (いちばん低いモードを C4 に)
-    Eigen::MatrixXd row0;           // [nx][表のモード] 打点・弓の向きの値
+    Eigen::MatrixXd row0;           // [nx][表のモード] 打点の向きの値
     std::vector<float> raw;         // ShapeTable::addAxis の並び (全段同じ)
 };
 

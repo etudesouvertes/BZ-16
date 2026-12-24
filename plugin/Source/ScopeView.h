@@ -13,7 +13,7 @@ inline const juce::Colour track {0xff3a3f47};
 inline const juce::Colour text {0xffd8dade};
 inline const juce::Colour textDim {0xff8a8f99};
 inline const juce::Colour carrier {0xffe0893a};    // 波形 (打点の色)
-inline const juce::Colour modulator {0xff4fc3d9};  // スペクトル (弓の色)
+inline const juce::Colour modulator {0xff4fc3d9};  // スペクトル
 }  // namespace ScopeColours
 
 // Scope ページ: 出力の波形（上）とスペクトル（下）。AD-6 の ScopeView を移したもの（色だけ変えた）。

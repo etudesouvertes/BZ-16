@@ -144,7 +144,7 @@ bool PositionView::clamped() const { return param("edge") > 0.5f || proc.surface
 bz16::Vec2 PositionView::paramPos(int pt) const
 {
     if (pt >= PickL && !manual()) {
-        const auto d = bz16::Engine::Spots::defaults(clamped(), standard && proc.surfaceIndex() == bz16::kDrumSurface);
+        const auto d = bz16::Engine::Spots::defaults(clamped());
         return pt == PickL ? bz16::Vec2 {d.pickupX, d.pickupY} : bz16::Vec2 {d.pickupRX, d.pickupRY};
     }
     return {param(kIds[2 * pt]) * 0.01, param(kIds[2 * pt + 1]) * 0.01};

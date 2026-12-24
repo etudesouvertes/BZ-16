@@ -11,7 +11,6 @@ endif()
 add_executable(refcheck tools/refcheck.cpp)
 add_executable(bench tools/bench.cpp)
 add_executable(render tools/render.cpp)
-add_executable(bowmap tools/bowmap.cpp)
 
 # 有限要素法 (ステップ5-1): Eigen (MPL2 の部分のみ) と Spectra
 set(BZ16_EXTERNAL ${CMAKE_CURRENT_SOURCE_DIR}/../external)
@@ -20,14 +19,6 @@ target_include_directories(femcheck PRIVATE ${BZ16_EXTERNAL}/eigen ${BZ16_EXTERN
 target_compile_definitions(femcheck PRIVATE EIGEN_MPL2_ONLY)
 if (MSVC)
     target_compile_options(femcheck PRIVATE /bigobj)
-endif()
-
-# 描いた形の弓の簡易な地図 (ステップ5-2)
-add_executable(custombow tools/custombow.cpp)
-target_include_directories(custombow PRIVATE ${BZ16_EXTERNAL}/eigen ${BZ16_EXTERNAL}/spectra/include)
-target_compile_definitions(custombow PRIVATE EIGEN_MPL2_ONLY)
-if (MSVC)
-    target_compile_options(custombow PRIVATE /bigobj)
 endif()
 
 # 描いた形の差し替えの確認 (ステップ5-3a)
@@ -74,18 +65,11 @@ endif()
 add_executable(pickupsearch tools/pickupsearch.cpp)
 target_include_directories(pickupsearch PRIVATE ${BZ16_EXTERNAL}/CDT/CDT/include)
 
-# 演奏中の操作 (ホイール・アフタータッチ) の確認
-add_executable(exprcheck tools/exprcheck.cpp)
-
 # 変形量の自動化 (エンベロープ・LFO) の確認
 add_executable(modcheck tools/modcheck.cpp)
-add_executable(fbcheck tools/fbcheck.cpp)
 
 # マレットの材質の試聴
 add_executable(malletcheck tools/malletcheck.cpp)
-
-# 弓の位置を動かしたときに持続するかの地図
-add_executable(poscheck tools/poscheck.cpp)
 
 # MIDI の全域 (ノート 0〜127) で鳴らしたときの確認
 add_executable(rangecheck tools/rangecheck.cpp)
@@ -105,10 +89,6 @@ target_compile_definitions(clamptables PRIVATE EIGEN_MPL2_ONLY)
 if (MSVC)
     target_compile_options(clamptables PRIVATE /bigobj)
 endif()
-
-# 縁を固定した板の弓の位置の候補 (B-3)
-add_executable(clampsearch tools/clampsearch.cpp)
-target_include_directories(clampsearch PRIVATE ${BZ16_EXTERNAL}/CDT/CDT/include)
 
 # 張った板 (ドラムヘッドの準備) の確認
 add_executable(tensioncheck tools/tensioncheck.cpp)
@@ -145,14 +125,6 @@ target_include_directories(rodcheck PRIVATE ${BZ16_EXTERNAL}/eigen ${BZ16_EXTERN
 target_compile_definitions(rodcheck PRIVATE EIGEN_MPL2_ONLY)
 if (MSVC)
     target_compile_options(rodcheck PRIVATE /bigobj)
-endif()
-
-# 弓の倍音をモードにそろえる形を探す (2026-12-18)
-add_executable(harmonicopt tools/harmonicopt.cpp)
-target_include_directories(harmonicopt PRIVATE ${BZ16_EXTERNAL}/eigen ${BZ16_EXTERNAL}/spectra/include ${BZ16_EXTERNAL}/CDT/CDT/include)
-target_compile_definitions(harmonicopt PRIVATE EIGEN_MPL2_ONLY)
-if (MSVC)
-    target_compile_options(harmonicopt PRIVATE /bigobj)
 endif()
 
 # 直した不具合の再発を調べる試験 (ctest --test-dir build/tools -C Release)

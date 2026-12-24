@@ -19,12 +19,6 @@
 
 using namespace bz16;
 
-static std::vector<char> readAll(const std::string& path)
-{
-    std::ifstream f(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
-}
-
 static void writeWav(const std::string& path, const std::vector<float>& x, int sr)
 {
     std::ofstream f(path, std::ios::binary);
@@ -75,11 +69,7 @@ int main(int argc, char** argv)
     tab.load(dir + "/tables", {"dome", "saddle", "gutter", "free"});
     Engine eng;
     eng.init(tab);
-    const auto map = readAll(dir + "/bowmap/bowmap.txt");
-    eng.loadBowMap(std::string(map.begin(), map.end()));
-
     Engine::Params base;
-    base.exciter = int(Exciter::Mallet);
     base.hardness = 0.5f;
     base.surface = 0;
     base.shape = 0.f;

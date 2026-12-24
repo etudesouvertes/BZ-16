@@ -11,7 +11,6 @@ struct BarStatus {
     bool ready = false;                    // 1 つでも渡した削りがある
     BarCtrl ctrl = barDefaultCtrl();       // いま鳴っている (渡した) 削り
     double r2 = 0, r3 = 0;                 // Morph 1 での 2 番目・3 番目のモードの比 (いちばん低いモードに対して)
-    bool bowable[3] = {true, true, true};  // Low・Mid・High が全部の変形量で鳴るか
     double seconds = 0;                    // 直近の計算時間
     // いま鳴っている削りの周波数 (Hz、段ごとにいちばん低いモードを C4 に) [段][モード]、モードは kStatusModes 個
     static constexpr int kStatusModes = 14;

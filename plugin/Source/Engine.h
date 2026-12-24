@@ -1,5 +1,5 @@
 // BZ-16 の音源部 (JUCE に依存しない)。16 ボイス、内部はホストの2倍のレート。
-// 励振: マレット (叩く)、弓 (Bilbao の摩擦曲線)、フィードバック (E-bow 式)。発音中の変形に対応。
+// 励振はマレット (叩く) だけ。発音中の変形に対応。弓・フィードバックは 2026-12-25 に消した (最後の版は git の f0bbc0a)。
 #pragma once
 #include "../../cpp/src/AirLoad.h"
 #include "../../cpp/src/ModalVoice.h"
@@ -10,9 +10,6 @@
 #include <atomic>
 #include <cstdint>
 #include <cmath>
-#include <random>
-#include <cstdio>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -41,7 +38,7 @@ inline const char* surfaceKey(int a)
 // 作る側が使われていない方に書いて渡す。表には軸を足さず、音を作る側の前計算だけを書き換える)
 constexpr int kRodEdge = 2;
 constexpr int kNumRodShapes = 5;
-constexpr int kBarCustomAxis = 6;  // 描いた Bar の 1 つ目の軸 (6〜9)。弓で押さえたままの音が古い軸を使っていても、次の形を渡せるよう 4 つ
+constexpr int kBarCustomAxis = 6;  // 描いた Bar の 1 つ目の軸 (6〜9)。余韻の長い音が古い軸を使っていても、次の形を渡せるよう 4 つ
 constexpr int kRodCustomAxis = 10;  // 描いた Rod (Rod shape: Custom) の 1 つ目の軸 (10〜13)
 constexpr int kCustomPerPool = 4;   // 描いた Bar・描いた Rod の軸の数
 inline bool isBarAxis(int a) { return a == 0 || (a >= kBarCustomAxis && a < kRodCustomAxis); }
@@ -50,71 +47,35 @@ inline const char* rodKey(int a)
     static const char* keys[] = {"bar", "straight", "fork", "triangle", "helix", "wire", "barc0", "barc1", "barc2", "barc3", "rodc0", "rodc1", "rodc2", "rodc3"};
     return keys[a];
 }
-// 棒の Low・Mid・High で鳴らすモード (bowmap の地図 data/bowmap/bowmap_rod.txt で近傍の成功が多いもの。2026-12-14)。
-// Helix はいちばん低いモードが弓の位置で鳴らない (近傍 0) ので Low は 1 番。Triangle の Mid (2 番) は近傍 4 で弱い
-constexpr int kBowModesRod[kNumAxes][3] = {{0, 1, 2}, {0, 2, 5}, {0, 1, 4}, {0, 3, 5}, {1, 10, 14}, {0, 4, 6}, {0, 1, 2}, {0, 1, 2}, {0, 1, 2}, {0, 1, 2}, {0, 2, 5}, {0, 2, 5}, {0, 2, 5}, {0, 2, 5}};
 // 棒の上の位置 (表の仮の座標 x: 棒の長さを −0.12〜0.12 m に写したもの、y は使わない)。位置は固定 (2026-12-14 ユーザー決定)。
-// 棒の端はどの曲げのモードも腹なので、弓は端の近く、収音点は両端 (左は終わりの端、右は始まりの端。Wire の左だけ 0.175)。
-// 収音点を端から離すと弓で鳴らすモードの節にかかり、形によって音量が 20dB 以上変わった (edgecheck rodgain)。
-// 三角形は端の近く (0.03) では High (モード 5) が鳴りにくいので、Bow mode ごとの点 (Low 0.01、Mid・High 0.20。bowmap で近傍 9・9・9)
+// 棒の端はどの曲げのモードも腹なので、収音点は両端 (左は終わりの端、右は始まりの端。Wire の左だけ 0.175)
 constexpr double rodX(double s) { return -0.12 + 0.24 * s; }  // s: 棒の長さに対する割合 → 表の仮の座標
 struct RodPositions {
     static constexpr auto x = rodX;
-    static constexpr double barStrike = x(0.42), barBow = x(0.01), barPickL = x(0.995), barPickR = x(0.005);
-    static constexpr double rodStrike = x(0.15), rodBow = x(0.03), rodPickL = x(0.995), rodPickR = x(0.005);
-    static constexpr double triBow[3] = {x(0.01), x(0.20), x(0.20)};
-    // 収音点の向き: 表の y が行 (0 = 打点・弓の向き、1 = 収音点 L の向き、2 = 収音点 R の向き。間隔は表の dx = 0.002)。
+    static constexpr double barStrike = x(0.42), barPickL = x(0.995), barPickR = x(0.005);
+    static constexpr double rodStrike = x(0.15), rodPickL = x(0.995), rodPickR = x(0.005);
+    // 収音点の向き: 表の y が行 (0 = 打点の向き、1 = 収音点 L の向き、2 = 収音点 R の向き。間隔は表の dx = 0.002)。
     // 向きは export_rod_tables.py が形ごとに選ぶ (Helix・Wire は行 0 の向きでは拾いの弱いモードが残った)。
     // Wire の L は端では弱いモードが残るので長さの 0.175 (export_rod_tables.py の PICKUPS と同じ値)
     static constexpr double pickRowL = 0.002, pickRowR = 0.004, wirePickL = x(0.175);
 };
 
-enum class Exciter { Mallet = 0, Bow, Feedback };
-
-// 弓・フィードバックで鳴らすモード (地図で、どの形・音域でも安定していたもの)
-constexpr int kBowModes[3] = {1, 7, 11};  // Low, Mid, High
-
 // 板の上の位置 (m)。Python の実験と同じ
 struct Positions {
-    static constexpr double bowX = 0.112, bowY = 0.03;
-    static constexpr double pickupX = -0.05, pickupY = -0.045;  // マレット
-    // 弓・フィードバックの収音点。Low・Mid・High のモードが4形状・全変形量で節にかからない位置
-    // (板の右端近く。変形による音量の変化は 2.7dB 以内、2026-12-09 の探索)
-    static constexpr double bowPickupX = 0.124, bowPickupY = -0.056;
+    static constexpr double pickupX = -0.05, pickupY = -0.045;
     static constexpr double strikeX = 0.06, strikeY = 0.035;
-    // ステレオの右の収音点 (上の2つは左)。cpp/tools/pickupsearch で選んだ (2026-12-10)
-    // マレット: 最低モードが節にかからず左と同じ符号、左とのモード値の相関がほぼ 0
+    // ステレオの右の収音点 (上は左)。cpp/tools/pickupsearch で選んだ (2026-12-10):
+    // 最低モードが節にかからず左と同じ符号、左とのモード値の相関がほぼ 0
     static constexpr double pickupRX = 0.110, pickupRY = 0.070;
-    // 弓・フィードバック: Low・Mid・High が4形状・全変形量で節にかからない (符号はボイスごとに左に合わせる)
-    static constexpr double bowPickupRX = -0.110, bowPickupRY = 0.045;
 };
 
 // 板の縁 (2026-12-11)。Free: 全周自由端 (以前からの板)。Clamped: 全周固定 (たわみ・傾き・面内の動きを縁で止める)。
 // 発音時に決まる。縁を固定した板は data/tables_clamped の表 (平板の最低モード 571.30Hz) を使う
 enum class Edge { Free = 0, Clamped };
-// 縁を固定した板で弓・フィードバックで鳴らすモード。弓の位置ひとつで 3 つとも鳴らせないので、
-// Bow mode ごとに弓の既定の位置を変える (cpp/tools/clampsearch・bowmap、tol 0.01 で 17 形状中 16・15・15 が満点)
-constexpr int kBowModesClamped[3] = {0, 3, 13};  // Low (比 1.00)、Mid (3.01)、High (8.32、モード 14 と対)
 struct ClampedPositions {
-    static constexpr double bowX[3] = {0.015, 0.060, 0.090}, bowY[3] = {0.0, 0.045, 0.0};
-    // 弓・フィードバックの収音点 (cpp/tools/pickupsearch: 3 モードとも全形・全段で節にかからず、音量の差 2.5dB 以内)
-    static constexpr double bowPickupX = 0.020, bowPickupY = -0.060, bowPickupRX = -0.020, bowPickupRY = 0.060;
-    // マレットの右の収音点 (左は自由端と同じ (-0.05, -0.045)。最低モードが -4dB 以上、左との相関 0.02)
+    // 右の収音点 (左は自由端と同じ (-0.05, -0.045)。最低モードが -4dB 以上、左との相関 0.02)
     static constexpr double pickupRX = 0.020, pickupRY = 0.075;
 };
-inline const int* bowModesOf(bool clamped) { return clamped ? kBowModesClamped : kBowModes; }
-// 標準の輪郭のドラムヘッドで弓・フィードバックで鳴らすモードと弓の既定の位置 (2026-12-13)。Mid だけ縁を固定した板と違う:
-// モード 3 は Shape 0.5 で鳴る範囲が狭い (近傍 4/9) ので、モード 5 を Low と同じ点で (bowmap で全段 9/9)。
-// 描いた輪郭のドラムヘッドは、縁を固定した板と同じく輪郭ごとに選ぶ (CustomShape::chooseTargets)
-constexpr int kBowModesDrum[3] = {0, 5, 13};
-struct DrumPositions {
-    static constexpr double bowX[3] = {0.015, 0.015, 0.090}, bowY[3] = {0.0, 0.0, 0.0};
-    // Mid だけの弓・フィードバックの収音点 (Auto のとき)。縁を固定した板の収音点はモード 5 の節に近い (板の平均の最小 -15.6dB、
-    // Shape 1 で Mid が約 10dB 小さい)。pickupsearch (BZ_AXES=drum BZ_BOWMODES=0,5,13) でモード 0・5・13 とも全段で +3.6dB 以上、幅 2.2dB。
-    // Low・High は縁を固定した板の収音点のまま (以前と同じ音)
-    static constexpr double midPickupX = 0.030, midPickupY = 0.0, midPickupRX = -0.030, midPickupRY = 0.005;
-};
-
 // 材質: 減衰 σ = a + b·f² + c·f (f は Hz)。アルミは Python の実験と同じ値。ほかは耳で決める前提の仮の値
 // (T60 = 6.91/σ。アルミ 262Hz 約5秒・3kHz 約0.4秒)。c·f は損失係数 η が周波数によらない材料 (樹脂) の項 (σ = π·f·η)
 struct Material { const char* name; float a, b, c = 0.f; };
@@ -155,70 +116,32 @@ public:
     static constexpr int kVoices = 16;
     static constexpr int kShapeBlock = 32;  // 形状パラメータの更新間隔 (内部サンプル)
     static constexpr double kC4 = 261.63;
-    // 出力の倍率 (仮) [励振][鳴らすモード]。マレット: 硬い・最強・1音でピーク約 -12dBFS。
-    // 弓・フィードバック: C4・強さ 0.6 で持続部の RMS が約 -20dBFS (render の測定から)
-    // [縁][励振][鳴らすモード]。縁を固定した板は edgecheck gain で、平板・C4・強さ 0.6 の RMS を自由端にそろえた値
-    // (そのままではマレットが約 +13dB、弓が -4〜-9dB)
-    // ドラムヘッドは縁を固定した板の値をそのまま使う (edgecheck drum: 固定した平板との差は全励振・Shape 0〜1 で ±3dB 以内)
-    // 棒 (3 行目) は rodcheck gain で、平板の自由端・C4・強さ 0.6 の RMS にそろえた値
-    static constexpr float kGain[3][3][3] = {{{40.f, 40.f, 40.f}, {0.91f, 0.70f, 0.78f}, {1.29f, 0.87f, 0.78f}},
-                                             {{8.65f, 8.65f, 8.65f}, {1.426f, 1.996f, 1.265f}, {1.246f, 1.461f, 1.181f}},
-                                             {{40.f, 40.f, 40.f}, {0.91f, 0.70f, 0.78f}, {1.29f, 0.87f, 0.78f}}};
-    // 右の収音点の音量合わせ [縁][励振]。工場プリセット16個で右/左の平均がマレット約 +2dB、弓・フィードバック約 -2.5dB だったので逆にかける
-    // 縁を固定した板は、平板・C4 で右−左が自由端 (励振ごとの平均) と同じになるようにした
-    static constexpr float kRightGain[3][3] = {{0.79f, 1.26f, 1.33f}, {1.47f, 0.902f, 0.942f}, {1.f, 1.f, 1.f}};
-    // 棒の音量合わせ [軸 (bar, straight, fork, triangle, helix, wire)][励振][鳴らすモード]。kGain の棒の行 (自由端と同じ値) にかける。
-    // edgecheck rodgain (C4・強さ 0.6、Bar は Shape 0.5、マレットは Classic) で左の RMS を平板の自由端に、右を左にそろえた値
-    static constexpr float kRodTrim[kNumAxes][3][3] = {
-        {{0.661f, 0.661f, 0.661f}, {1.023f, 1.841f, 1.148f}, {1.365f, 2.113f, 2.483f}},
-        {{0.343f, 0.343f, 0.343f}, {0.842f, 1.396f, 0.767f}, {1.412f, 2.264f, 1.047f}},
-        {{0.389f, 0.389f, 0.389f}, {0.891f, 1.396f, 0.776f}, {0.822f, 0.708f, 0.955f}},
-        {{0.248f, 0.248f, 0.248f}, {0.684f, 1.072f, 0.550f}, {0.267f, 1.135f, 0.708f}},
-        {{0.313f, 0.313f, 0.313f}, {0.933f, 1.334f, 0.902f}, {0.851f, 0.484f, 1.122f}},
-        {{0.871f, 0.871f, 0.871f}, {1.738f, 1.698f, 1.072f}, {1.928f, 0.977f, 1.096f}},
-        // 描いた Bar (6〜9) は Bar と同じ
-        {{0.661f, 0.661f, 0.661f}, {1.023f, 1.841f, 1.148f}, {1.365f, 2.113f, 2.483f}},
-        {{0.661f, 0.661f, 0.661f}, {1.023f, 1.841f, 1.148f}, {1.365f, 2.113f, 2.483f}},
-        {{0.661f, 0.661f, 0.661f}, {1.023f, 1.841f, 1.148f}, {1.365f, 2.113f, 2.483f}},
-        {{0.661f, 0.661f, 0.661f}, {1.023f, 1.841f, 1.148f}, {1.365f, 2.113f, 2.483f}},
-        // 描いた Rod (10〜13) はマレット・弓が Straight、フィードバックが Fork の値 (writeCustomAxis の倍率をさらにかける)
-        {{0.343f, 0.343f, 0.343f}, {0.842f, 1.396f, 0.767f}, {0.822f, 0.708f, 0.955f}},
-        {{0.343f, 0.343f, 0.343f}, {0.842f, 1.396f, 0.767f}, {0.822f, 0.708f, 0.955f}},
-        {{0.343f, 0.343f, 0.343f}, {0.842f, 1.396f, 0.767f}, {0.822f, 0.708f, 0.955f}},
-        {{0.343f, 0.343f, 0.343f}, {0.842f, 1.396f, 0.767f}, {0.822f, 0.708f, 0.955f}}};
-    static constexpr float kRodRight[kNumAxes][3][3] = {
-        {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
-        {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
-        {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
-        {{1.001f, 1.001f, 1.001f}, {0.999f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
-        {{1.109f, 1.109f, 1.109f}, {0.912f, 0.989f, 1.023f}, {0.912f, 0.977f, 1.023f}},
-        {{0.495f, 0.495f, 0.495f}, {0.508f, 0.525f, 0.568f}, {0.508f, 0.525f, 0.568f}},
-        {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
-        {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
-        {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
-        {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
-        {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
-        {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
-        {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}},
-        {{1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}, {1.000f, 1.000f, 1.000f}}};
-    template <class V> static void applyRodTrim(V& v, int exciter, int mode)
+    // 出力の倍率 (仮) [縁]。硬いマレット・最強・1音でピーク約 -12dBFS。
+    // 縁を固定した板は edgecheck gain で、平板・C4・強さ 0.6 の RMS を自由端にそろえた値 (そのままでは約 +13dB)。
+    // ドラムヘッドは縁を固定した板の値をそのまま使う (edgecheck drum: 固定した平板との差は Shape 0〜1 で ±3dB 以内)
+    static constexpr float kGain[3] = {40.f, 8.65f, 40.f};
+    // 右の収音点の音量合わせ [縁]。工場プリセットで右/左の平均が約 +2dB だったので逆にかける。
+    // 縁を固定した板は、平板・C4 で右−左が自由端と同じになるようにした
+    static constexpr float kRightGain[3] = {0.79f, 1.47f, 1.f};
+    // 棒の音量合わせ [軸 (bar, straight, fork, triangle, helix, wire、描いた Bar 4 つ = bar、描いた Rod 4 つ = straight)]。
+    // kGain の棒の値 (自由端と同じ) にかける。edgecheck rodgain (C4・強さ 0.6、Bar は Shape 0.5、Classic) で左の RMS を
+    // 平板の自由端に、右を左にそろえた値。描いた形は writeCustomAxis の倍率をさらにかける
+    static constexpr float kRodTrim[kNumAxes] = {0.661f, 0.343f, 0.389f, 0.248f, 0.313f, 0.871f, 0.661f, 0.661f, 0.661f, 0.661f, 0.343f, 0.343f, 0.343f, 0.343f};
+    static constexpr float kRodRight[kNumAxes] = {1.f, 1.f, 1.f, 1.001f, 1.109f, 0.495f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f};
+    template <class V> static void applyRodTrim(V& v)
     {
         if (v.edge != kRodEdge) return;
-        const int a = std::clamp(v.axis, 0, kNumAxes - 1), e = std::clamp(exciter, 0, 2), m = std::clamp(mode, 0, 2);
-        v.gain *= kRodTrim[a][e][m];
-        v.gainR *= kRodTrim[a][e][m] * kRodRight[a][e][m];
+        const int a = std::clamp(v.axis, 0, kNumAxes - 1);
+        v.gain *= kRodTrim[a];
+        v.gainR *= kRodTrim[a] * kRodRight[a];
     }
 
     struct Params {
         int surface = 0;          // 発音時に決まる (Surface の番号。Drumhead は縁を固定した板)
-        int exciter = 0;          // 発音時に決まる (Exciter)
-        int bowMode = 0;          // 発音時に決まる (kBowModes の番号)
         float shape = 0.f;        // 変形量 k (0=平板, 1=曲面)
         float hardness = 0.5f;    // マレット: 0=柔らかい (C4 で接触 4ms) 〜 1=硬い (C4 で接触 0.3ms)。
                                   // Classic 以外では、種類の接触時間を 2 倍 (0) 〜 1/2 倍 (1) にする
         float decay = 1.f;        // 余韻の長さの倍率 (σ を割る)
-        float pressure = 1.f;     // 弓圧 / フィードバックの強さ (地図の値に対する倍率、0.7〜3)
-        float speed = 1.f;        // 弓速 (地図の値に対する倍率、0.5〜1.4)
         int material = 0;         // kMaterials の番号 (発音中の音にもかかる)
         float wheel = 0.f;        // モジュレーションホイール 0〜1: 変形量 = shape + wheel·(1 − shape)
         // 変形量の自動化 (ボイスごと、打鍵で始まる)。ボイスの変形量 = 上の値 + envAmount·env + lfoDepth·sin (0〜1 に収める)
@@ -230,7 +153,7 @@ public:
         int mallet = 0;           // kMallets の番号 (発音時に決まる)
         // ドラムヘッドのマレット: 叩いた直後に張力が増えて上がる音程 (半音、強さ 1 のとき)。揺れのエネルギーに比例して戻る。0 で効かない
         float tensionBend = 0.f;
-        // 鍵盤を離したら響きを止める量 0〜1 (全曲面・全励振)。0 で今まで通り鳴り続ける。releaseT60 を参照
+        // 鍵盤を離したら響きを止める量 0〜1 (全曲面)。0 で今まで通り鳴り続ける。releaseT60 を参照
         float releaseMute = 0.f;
         // ドラムヘッドのまわりの空気 0〜1 (AirLoad.h)。1 は太鼓の膜の重さ。0 で効かない (以前と同じ音)
         float air = 0.f;
@@ -245,11 +168,10 @@ public:
         int rodShape = 0;         // Rod の形 (kNumRodShapes の番号、発音時に決まる)
         bool barCustom = false;   // Bar profile: Custom (描いた削り。渡されるまでは標準の Bar で鳴る)
         bool drumCustom = false;  // 描いた輪郭が今のものと違う (Drumhead はその輪郭で計算した枠で鳴る。まだなければ埋め込んだ表)
-        // 打点・弓・収音点の位置 (m、今の輪郭の上の座標。ほかの輪郭では輪郭に合わせて写す。縁から 5mm より外は内側へ寄せる)。
+        // 打点・収音点の位置 (m、今の輪郭の上の座標。ほかの輪郭では輪郭に合わせて写す。縁から 5mm より外は内側へ寄せる)。
         // 発音中の音にもかかる。既定は Positions と同じ (既定のままなら以前と同じ音)
         float strikeX = float(Positions::strikeX), strikeY = float(Positions::strikeY);
-        float bowX = float(Positions::bowX), bowY = float(Positions::bowY);
-        // 収音点: pickupManual が false なら以前どおり (マレットと弓・フィードバックで別の点)。true なら左右とも下の点
+        // 収音点: pickupManual が false なら既定の点。true なら左右とも下の点
         bool pickupManual = false;
         float pickLX = float(Positions::pickupX), pickLY = float(Positions::pickupY);
         float pickRX = float(Positions::pickupRX), pickRY = float(Positions::pickupRY);
@@ -290,12 +212,6 @@ public:
     }
 
     static constexpr float kEnvHold = 10.f;
-    static constexpr double kSustainCheckSec = 0.6;  // 弓・フィードバックが持続しているかを見始める時間 (立ち上がりは最大 0.4 秒)
-    // 続けて 6 回 (0.3 秒) 持続していなければ知らせる。弓速が遅いと高い音で立ち上がりが 0.6 秒を過ぎ、
-    // 打鍵で鳴ったほかのモードが一時的に大きいことがある (Speed 0.5 の C5)
-    static constexpr int kSustainBadChecks = 6;
-    static constexpr float kBowSigmaKnee = 2093.f;  // 弓・フィードバックで鳴らすモードの減衰の抑え方を変える周波数 (C7)
-    static constexpr float kDrumMidGainBow = 0.62f, kDrumMidGainFb = 0.60f;  // -4.2dB・-4.4dB
     // Low bright: マレットの質量を (接触を縮める倍率)^kLowBrightMass で割る。Felt は接触時間の kFeltPulse 倍のハン窓とみなして音量を合わせる
     // (どちらも regress の testLowBright で、音量の差と当たる回数の増え方が小さい値)
     static constexpr double kLowBrightMass = 1.1, kFeltPulse = 0.6;
@@ -312,10 +228,7 @@ public:
             auto& es = edges[size_t(e)];
             es.tab = e == 1 && clampedTable ? clampedTable : &table;
             for (int s = 0; s < kNumAxes; ++s) {
-                // 縁を固定した側のドラムヘッドの軸だけ、ドラムヘッドのモード・弓の点
-                const bool drumAx = e == 1 && s == axisIndex(kDrumSurface);
-                es.def[size_t(s)] = Spots::defaults(e == 1, drumAx);
-                for (int i = 0; i < 3; ++i) es.targets[s][i] = drumAx ? kBowModesDrum[i] : bowModesOf(e == 1)[i];
+                es.def[size_t(s)] = Spots::defaults(e == 1);
                 auto& c = es.cache[size_t(s)];
                 // ドラムヘッドは縁を固定した表だけにある (自由端の側は使わない。表がなければ平らなドームで埋めておく)
                 fillSpots(c, *es.tab, es.tab->hasAxis(surfaceKey(s)) ? surfaceKey(s) : surfaceKey(0), es.def[size_t(s)]);
@@ -350,9 +263,7 @@ public:
             c.resize(nSteps, nm);
             for (size_t j = 0; j < SM; ++j) {
                 const size_t j0 = j % size_t(nm);
-                c.f[j] = f.f[j0]; c.pp[j] = f.pp[j0]; c.ps[j] = f.ps[j0]; c.pq[j] = f.pq[j0];
-                c.ppR[j] = f.ppR[j0]; c.pqR[j] = f.pqR[j0];
-                for (int i = 0; i < 3; ++i) { c.pb[i][j] = f.pb[i][j0]; c.pbRef[i][j] = f.pbRef[i][j0]; }
+                c.f[j] = f.f[j0]; c.pp[j] = f.pp[j0]; c.ps[j] = f.ps[j0]; c.ppR[j] = f.ppR[j0];
                 c.psRef[j] = f.psRef[j0]; c.ppRef[j] = f.ppRef[j0];
             }
             sl.standard = true;
@@ -372,38 +283,12 @@ public:
         es.tab = &t;
         for (int s = 0; s < kNumAxes; ++s) {
             es.def[size_t(s)] = rodSpots(s);
-            for (int i = 0; i < 3; ++i) es.targets[s][i] = kBowModesRod[s][i];
             auto& c = es.cache[size_t(s)];
             fillSpots(c, t, t.hasAxis(rodKey(s)) ? rodKey(s) : rodKey(0), es.def[size_t(s)]);
             es.have[size_t(s)] = PosKey::of(Params {});
         }
         rodsReady = true;
     }
-    // 棒の弓の地図 (data/bowmap/bowmap_rod.txt、形式は loadBowMap と同じ。軸の名前は rodKey)
-    void loadRodBowMap(const std::string& text)
-    {
-        auto& es = edges[size_t(kRodEdge)];
-        std::istringstream in(text);
-        std::string line;
-        while (std::getline(in, line)) {
-            if (line.empty() || line[0] == '#') continue;
-            char ax[16] {};
-            double k, f, fb, vb, amp; int T, cells, rob;
-#ifdef _MSC_VER
-            if (sscanf_s(line.c_str(), "%15s %lf %d %lf %d %d %lf %lf %lf", ax, unsigned(sizeof ax), &k, &T, &f, &cells, &rob, &fb, &vb, &amp) != 9) continue;
-#else
-            if (std::sscanf(line.c_str(), "%15s %lf %d %lf %d %d %lf %lf %lf", ax, &k, &T, &f, &cells, &rob, &fb, &vb, &amp) != 9) continue;
-#endif
-            if (fb <= 0) continue;
-            const int ki = int(std::lround(k * 4));
-            for (int s = 0; s < kNumAxes; ++s) {
-                if (std::string(ax) != rodKey(s) && !(s >= kBarCustomAxis && s < kRodCustomAxis && std::string(ax) == rodKey(0))) continue;
-                for (int i = 0; i < 3; ++i)
-                    if (es.targets[s][i] == T) es.bowMap[i][s][ki] = {float(fb), float(vb)};
-            }
-        }
-    }
-    struct BowPoint { float fb = 0.35f, vb = 0.15f; };
     bool rodsAvailable() const { return rodsReady; }
     // ---- 描いた Bar (Bar profile: Custom)・描いた Rod (Rod shape: Custom) の受け渡し。作る側 (別スレッド) と音を作るスレッドの間でロックを使わない ----
     // pool: 0 = 描いた Bar (軸 kBarCustomAxis〜)、1 = 描いた Rod (軸 kRodCustomAxis〜)。
@@ -420,18 +305,13 @@ public:
         return -1;
     }
     int freeBarAxis() const { return freeCustomAxis(0); }
-    // t の軸 name (data/tables_rod と同じ形式の表) を軸 a に書いて渡す。bow: 弓の動作点 [Bow mode][k=0,0.25,…,1]、
-    // targets: Low・Mid・High で鳴らすモード (描いた Bar は kBowModesRod[0] のまま)
-    void writeCustomAxis(int pool, int a, const ShapeTable& t, const std::string& name, const BowPoint (&bow)[3][5], const int (&targets)[3])
+    // t の軸 name (data/tables_rod と同じ形式の表) を軸 a に書いて渡す
+    void writeCustomAxis(int pool, int a, const ShapeTable& t, const std::string& name)
     {
         auto& es = edges[size_t(kRodEdge)];
-        for (int i = 0; i < 3; ++i) es.targets[a][i] = targets[i];
         fillSpots(es.cache[size_t(a)], t, name, es.def[size_t(a)]);
-        for (int i = 0; i < 3; ++i)
-            for (int k = 0; k < 5; ++k) es.bowMap[i][a][k] = bow[i][k];
-        // 音量: 基準の軸 (描いた Bar は標準の Bar、描いた Rod は Straight) にそろえる倍率 [励振][Bow mode][段]。
-        // 削りや曲げで端 (収音点) や弓の点の揺れの大きさが変わるため
-        // (深く削ると端が薄くなり、そのままではフィードバックが約 +6dB、マレットが約 +3dB 大きくなった。edgecheck barcustom)。
+        // 音量: 基準の軸 (描いた Bar は標準の Bar、描いた Rod は Straight) にそろえる倍率 [段]。
+        // 削りや曲げで端 (収音点) の揺れの大きさが変わるため (深く削ると端が薄くなり、そのままでは約 +3dB 大きくなった。edgecheck barcustom)。
         // 描いた Rod は右の収音点も左にそろえる (形によって右の拾いが違う。kRodRight の代わり)
         const int ref = pool == 0 ? 0 : 1;
         const auto& c0 = es.cache[size_t(ref)];
@@ -476,34 +356,15 @@ public:
                 e = std::max(e, 0.0);
                 return std::sqrt(e);
             };
-            for (int i = 0; i < 3; ++i) {
-                const size_t T0 = o + size_t(es.targets[ref][i]), Ta = o + size_t(targets[i]);
-                auto bowM = [&](const AxisCache& c, size_t T) { return std::abs(double(c.pq[T]) / (std::abs(double(c.pb[i][T])) + 1e-12)); };
-                auto fbM = [&](const AxisCache& c, size_t T) { return std::abs(double(c.pq[T]) * c.pb[i][T]); };
-                tr[0][i][s] = ratio(mallet(c0, c0.pp), mallet(ca, ca.pp));
-                tr[1][i][s] = ratio(bowM(c0, T0), bowM(ca, Ta));
-                if (pool == 0) {
-                    tr[2][i][s] = ratio(fbM(c0, T0), fbM(ca, Ta));
-                } else {
-                    // フィードバックは Fork を基準にする (Straight は曲げの対のため、弓の点×収音点から見込むより約 4dB 小さく鳴り、
-                    // ほかの形が一様に約 +4dB 大きくなった。edgecheck rodcustom)。kRodTrim の描いた Rod の行のフィードバックも Fork の値
-                    const auto& cf = es.cache[2];
-                    tr[2][i][s] = ratio(fbM(cf, o + size_t(es.targets[2][i])), fbM(ca, Ta));
-                }
-                if (pool == 0) {
-                    trR[0][i][s] = trR[1][i][s] = trR[2][i][s] = 1.f;
-                } else {
-                    trR[0][i][s] = ratio(mallet(ca, ca.pp), mallet(ca, ca.ppR));
-                    trR[1][i][s] = trR[2][i][s] = ratio(std::abs(double(ca.pq[Ta])), std::abs(double(ca.pqR[Ta])));
-                }
-            }
+            tr[s] = ratio(mallet(c0, c0.pp), mallet(ca, ca.pp));
+            trR[s] = pool == 0 ? 1.f : ratio(mallet(ca, ca.pp), mallet(ca, ca.ppR));
         }
         lastPoolPublished[pool] = a;
         poolPending[pool].store(a);
     }
-    void writeBarAxis(int a, const ShapeTable& t, const std::string& name, const BowPoint (&bow)[3][5])
+    void writeBarAxis(int a, const ShapeTable& t, const std::string& name)
     {
-        writeCustomAxis(0, a, t, name, bow, kBowModesRod[0]);
+        writeCustomAxis(0, a, t, name);
     }
     // 描いた Bar・Rod を渡したことがあるか (作る側・画面用)
     bool poolPublished(int pool) const { return curPoolShared[pool].load() >= 0 || lastPoolPublished[pool] >= 0; }
@@ -513,15 +374,10 @@ public:
     // 発音中のボイスは発音時の枠を使い続ける。枠が空いているかは、音を作る側が毎ブロック busy に書く
     // (使っている枠のビット)。最後に渡した枠は、まだ切り替わっていないかもしれないので空きとみなさない。
     static constexpr int kSlots = 8;
-    // pq: 弓・フィードバックの収音点。ppR・pqR はステレオの右
-    // pbRef: 既定の弓の位置でのモード値 (弓を動かしたときの強さの補正に使う。動かさない)
-    // pb・pbRef は Bow mode ごと (縁を固定した板では弓の既定の位置がモードごとに違う)
+    // f: 周波数、pp・ppR: 左右の収音点、ps: 打点のモード値 [段][モード]
     struct AxisCache {
-        std::vector<float> f, pp, ps, pq, ppR, pqR;
-        std::vector<float> pb[3], pbRef[3];
+        std::vector<float> f, pp, ps, ppR;
         std::vector<float> psRef, ppRef;  // 既定の打点・マレットの左の収音点 (縁に近いかの目安に使う。動かさない)
-        // Mid だけの弓・フィードバックの収音点 (空なら pq・pqR。Spots::midPickup で Auto のときだけ)
-        std::vector<float> pqMid, pqRMid;
         // 空気の影響 (ドラムヘッドだけ。空なら効かない): Air = 1 での μ (空気の質量 / 膜の質量) と s (放射の減衰、C4 合わせ) [段][モード]
         std::vector<float> airMu, airS;
         // 胴の中の空気 (ドラムヘッドだけ。空なら効かない): Kettle = 1 での結合ベクトル p (ω² に p_m p_n が加わる、C4 合わせ) [段][モード]
@@ -533,8 +389,7 @@ public:
         {
             nm = modes;
             const size_t n = size_t(steps) * size_t(modes);
-            for (auto* v : {&f, &pp, &ps, &pq, &ppR, &pqR, &psRef, &ppRef}) v->resize(n);
-            for (int i = 0; i < 3; ++i) { pb[i].resize(n); pbRef[i].resize(n); }
+            for (auto* v : {&f, &pp, &ps, &ppR, &psRef, &ppRef}) v->resize(n);
         }
     };
 
@@ -547,38 +402,15 @@ public:
     }
 
     // 板の上の位置 (輪郭を変えたときは輪郭に合わせて動かす)
-    // 弓は Bow mode (Low・Mid・High) ごと (自由端では 3 つとも同じ点)
     struct Spots {
-        double bowX[3] = {Positions::bowX, Positions::bowX, Positions::bowX}, bowY[3] = {Positions::bowY, Positions::bowY, Positions::bowY};
         double pickupX = Positions::pickupX, pickupY = Positions::pickupY;
         double strikeX = Positions::strikeX, strikeY = Positions::strikeY;
-        double bowPickupX = Positions::bowPickupX, bowPickupY = Positions::bowPickupY;
         double pickupRX = Positions::pickupRX, pickupRY = Positions::pickupRY;
-        double bowPickupRX = Positions::bowPickupRX, bowPickupRY = Positions::bowPickupRY;
-        // Mid だけの弓・フィードバックの収音点 (Auto のとき。標準の輪郭のドラムヘッドだけ)
-        bool midPickup = false;
-        double midPickupX = 0, midPickupY = 0, midPickupRX = 0, midPickupRY = 0;
-        // 今の輪郭での既定の位置 (縁ごと)
-        // drum: 標準の輪郭のドラムヘッド (縁を固定した板と同じで、弓の点だけ DrumPositions)
-        static Spots defaults(bool clamped, bool drum = false)
+        // 今の輪郭での既定の位置 (縁ごと。ドラムヘッドは縁を固定した板と同じ)
+        static Spots defaults(bool clamped)
         {
             Spots s;
-            if (clamped || drum) {
-                using C = ClampedPositions;
-                for (int i = 0; i < 3; ++i) {
-                    s.bowX[i] = drum ? DrumPositions::bowX[i] : C::bowX[i];
-                    s.bowY[i] = drum ? DrumPositions::bowY[i] : C::bowY[i];
-                }
-                if (drum) {
-                    using D = DrumPositions;
-                    s.midPickup = true;
-                    s.midPickupX = D::midPickupX; s.midPickupY = D::midPickupY;
-                    s.midPickupRX = D::midPickupRX; s.midPickupRY = D::midPickupRY;
-                }
-                s.bowPickupX = C::bowPickupX; s.bowPickupY = C::bowPickupY;
-                s.bowPickupRX = C::bowPickupRX; s.bowPickupRY = C::bowPickupRY;
-                s.pickupRX = C::pickupRX; s.pickupRY = C::pickupRY;
-            }
+            if (clamped) { s.pickupRX = ClampedPositions::pickupRX; s.pickupRY = ClampedPositions::pickupRY; }
             return s;
         }
     };
@@ -589,55 +421,33 @@ public:
         Spots s;
         using P = RodPositions;
         const bool bar = isBarAxis(axis);
-        for (int i = 0; i < 3; ++i) { s.bowX[i] = bar ? P::barBow : axis == 3 ? P::triBow[i] : P::rodBow; s.bowY[i] = 0; }
         s.strikeX = bar ? P::barStrike : P::rodStrike; s.strikeY = 0;
-        s.pickupX = s.bowPickupX = bar ? P::barPickL : axis == 5 ? P::wirePickL : P::rodPickL;
-        s.pickupRX = s.bowPickupRX = bar ? P::barPickR : P::rodPickR;
-        s.pickupY = s.bowPickupY = P::pickRowL;
-        s.pickupRY = s.bowPickupRY = P::pickRowR;
+        s.pickupX = bar ? P::barPickL : axis == 5 ? P::wirePickL : P::rodPickL;
+        s.pickupRX = bar ? P::barPickR : P::rodPickR;
+        s.pickupY = P::pickRowL;
+        s.pickupRY = P::pickRowR;
         return s;
     }
 
-    // 既定の位置での全段の値 (pbRef も)
+    // 既定の位置での全段の値
     static void fillSpots(AxisCache& c, const ShapeTable& t, const std::string& ax, const Spots& sp)
     {
         c.resize(t.nSteps, t.modes(ax));
         t.stepFreqs(ax, c.f.data());
-        for (int i = 0; i < 3; ++i) {
-            if (i > 0 && sp.bowX[i] == sp.bowX[0] && sp.bowY[i] == sp.bowY[0]) c.pb[i] = c.pb[0];
-            else t.stepValues(ax, sp.bowX[i], sp.bowY[i], c.pb[i].data());
-            c.pbRef[i] = c.pb[i];
-        }
         t.stepValues(ax, sp.pickupX, sp.pickupY, c.pp.data());
         t.stepValues(ax, sp.strikeX, sp.strikeY, c.ps.data());
-        t.stepValues(ax, sp.bowPickupX, sp.bowPickupY, c.pq.data());
         t.stepValues(ax, sp.pickupRX, sp.pickupRY, c.ppR.data());
-        t.stepValues(ax, sp.bowPickupRX, sp.bowPickupRY, c.pqR.data());
-        midPickups(c, t, ax, sp, true);
         c.psRef = c.ps;
         c.ppRef = c.pp;
     }
 
-    // Mid だけの収音点 (auto: 収音点が Auto か)
-    static void midPickups(AxisCache& c, const ShapeTable& t, const std::string& ax, const Spots& sp, bool autoPick)
-    {
-        if (!(sp.midPickup && autoPick)) { c.pqMid.clear(); c.pqRMid.clear(); return; }
-        c.pqMid.resize(c.pq.size());
-        c.pqRMid.resize(c.pqR.size());
-        t.stepValues(ax, sp.midPickupX, sp.midPickupY, c.pqMid.data());
-        t.stepValues(ax, sp.midPickupRX, sp.midPickupRY, c.pqRMid.data());
-    }
-
-    // 枠 i に、表 t の軸 axis と弓の動作点 bow[モード][k=0,0.25,..,1] を書く (作る側のスレッドで呼ぶ)
-    // targets: Low・Mid・High で鳴らすモードの番号 (今の輪郭では kBowModes)
+    // 枠 i に、表 t の軸 axis を書く (作る側のスレッドで呼ぶ)
     // poly・cands: 輪郭を変えたときの輪郭の多角形と、位置を寄せる候補 (outline::mapCandidates)。null なら今の輪郭
-    // clamped: 縁を固定した板として計算した形か (sp・targets もその縁のもの)。drum: ドラムヘッド (張力の軸) として計算した形か
-    void writeSlot(int i, const ShapeTable& t, const std::string& axis, const BowPoint (&bow)[3][5], const Spots& sp = {},
-                   const int (&targets)[3] = kBowModes, const std::vector<Vec2>* poly = nullptr, const std::vector<double>* cands = nullptr,
+    // clamped: 縁を固定した板として計算した形か (sp もその縁のもの)。drum: ドラムヘッド (張力の軸) として計算した形か
+    void writeSlot(int i, const ShapeTable& t, const std::string& axis, const Spots& sp = {}, const std::vector<Vec2>* poly = nullptr, const std::vector<double>* cands = nullptr,
                    bool clamped = false, bool drum = false)
     {
         auto& sl = slots[size_t(i)];
-        for (int m = 0; m < 3; ++m) sl.targets[m] = targets[m];
         fillSpots(sl.cache, t, axis, sp);
         sl.clamped = clamped;
         sl.drum = drum;
@@ -660,8 +470,6 @@ public:
             sl.cache.airS.clear();
             sl.cache.kettleP.clear();
         }
-        for (int m = 0; m < 3; ++m)
-            for (int k = 0; k < 5; ++k) sl.bow[m][k] = bow[m][k];
         // 位置を後から動かせるよう、格子ごと写しておく (音を作る側が、使うときに今の位置で計算し直す)
         sl.tab.copyAxisFrom(t, axis);
         sl.axis = axis;
@@ -689,43 +497,6 @@ public:
         pending.store(i);
     }
 
-    // 平板の地図の動作点 (k=0)。描いた形の地図の k=0 に使う
-    BowPoint flatBowPoint(int mi, bool clamped = false) const { return edges[clamped ? 1 : 0].bowMap[mi][0][0]; }
-
-    // 弓の地図 (cpp/tools/bowmap が作る data/bowmap/bowmap.txt、縁を固定した板は bowmap_clamped.txt、
-    // ドラムヘッドは bowmap_drum.txt を clamped = true で) を読む
-    void loadBowMap(const std::string& text, bool clamped = false)
-    {
-        auto& es = edges[clamped ? 1 : 0];
-        std::istringstream in(text);
-        std::string line;
-        while (std::getline(in, line)) {
-            if (line.empty() || line[0] == '#') continue;
-            char ax[16] {};
-            double k, f, fb, vb, amp; int T, cells, rob;
-#ifdef _MSC_VER
-            if (sscanf_s(line.c_str(), "%15s %lf %d %lf %d %d %lf %lf %lf", ax, unsigned(sizeof ax), &k, &T, &f, &cells, &rob, &fb, &vb, &amp) != 9) continue;
-#else
-            if (std::sscanf(line.c_str(), "%15s %lf %d %lf %d %d %lf %lf %lf", ax, &k, &T, &f, &cells, &rob, &fb, &vb, &amp) != 9) continue;
-#endif
-            if (fb <= 0) continue;
-            const int ki = int(std::lround(k * 4));
-            for (int s = 0; s < kNumAxes; ++s) {
-                // k=0 (平板) は 4 曲面で共通。ドラムヘッドは自分の行だけ
-                const bool own = std::string(ax) == surfaceKey(s);
-                if (!own && (ki != 0 || s == 4 || std::string(ax) == surfaceKey(4))) continue;
-                int mi = -1;  // Bow mode (軸ごとに鳴らすモードが違う)
-                for (int i = 0; i < 3; ++i) if (es.targets[s][i] == T) mi = i;
-                if (mi < 0) continue;
-                es.bowMap[mi][s][ki] = {float(fb), float(vb)};
-            }
-        }
-        if (clamped) return;
-        for (auto& sl : slots)
-            for (int mi = 0; mi < 3; ++mi)
-                for (int ki = 0; ki < 5; ++ki) sl.bow[mi][ki] = es.bowMap[mi][0][0];
-    }
-
     void prepare(double hostRate)
     {
         sr = 2.0 * hostRate;
@@ -746,7 +517,6 @@ public:
         const double blockSec = kShapeBlock / sr;
         kAlpha = float(1.0 - std::exp(-blockSec / 0.03));      // 変形量のなめらかさ (時定数 30ms)
         kVoiceAlpha = float(1.0 - std::exp(-blockSec / 0.005)); // ボイスの変形量 (5ms。打ち直しの跳びを消し、10Hz の LFO はほぼ通す)
-        gateStep = float(1.0 / (0.03 * sr));                    // 弓を当てる・離す速さ (30ms)
     }
 
     void setParams(const Params& p)
@@ -769,31 +539,23 @@ public:
     void noteOnVoice(int note, float velocity, int u, int n)
     {
         Voice* v = nullptr;
-        // 同じ鍵は同じ板を鳴らし直す。ただし曲面・励振・マレットの種類・描いた形が変わっていたら、新しいボイスで鳴らす
+        // 同じ鍵は同じ板を鳴らし直す。ただし曲面・マレットの種類・描いた形が変わっていたら、新しいボイスで鳴らす
         // (前の音はそのまま減衰する。描き換えた形が次の打鍵からすぐ聞こえるように)
         const int surf = playSurface();
         // 縁: 描いた形は計算したときの縁 (Edge を切り替えると計算し直すので、終わるまでは前の縁)。ドラムヘッドは固定。棒は棒の表の組
         const int edge = edgeOf(surf);
         const int axis = axisFor(surf);
         for (auto& x : voices)
-            if (x.active && x.note == note && x.surface == surf && x.edge == edge && x.axis == axis && x.exciter == params.exciter
-                && (x.exciter == int(Exciter::Mallet) ? x.mallet == std::clamp(params.mallet, 0, kNumMallets - 1)
-                                                      : x.bowMode == std::clamp(params.bowMode, 0, 2))
+            if (x.active && x.note == note && x.surface == surf && x.edge == edge && x.axis == axis && x.mallet == std::clamp(params.mallet, 0, kNumMallets - 1)
                 && (surf != kCustomSurface || x.slot == curSlot) && x.uniIndex == u && x.uniCount == n) { v = &x; break; }
         if (!v)
             for (auto& x : voices)
                 if (!x.active) { v = &x; break; }
         if (!v) {  // 空きがなければいちばん古いボイスを使う。同じ古さなら先に始めたもの (同じブロックで始めた声は
                    // どれも age 0 なので、これがないと同じボイスばかり奪い、ユニゾン・和音の声が消えた)
-            // 弓・フィードバックで押さえたままの音は、ほかに奪えるものがある間は奪わない (離した音や打撃の余韻に負けて、
-            // 押さえた低音が消えないように。2026-12-24)
-            // ペダルだけで延ばしている音 (1) は、鍵盤で押さえている音 (2) より先に奪う
-            auto held = [](const Voice& x) { return x.exciter == int(Exciter::Mallet) || x.gateTarget <= 0.f ? 0 : x.sustained ? 1 : 2; };
             v = &voices[0];
-            for (auto& x : voices) {
-                if (held(x) != held(*v)) { if (held(x) < held(*v)) v = &x; continue; }
+            for (auto& x : voices)
                 if (x.age > v->age || (x.age == v->age && x.startSeq < v->startSeq)) v = &x;
-            }
             fadeOut(*v);  // 奪われた音は、短く下げながら別に鳴らし切る (急に切れるとクリックになる)
             v->active = false;
         }
@@ -804,43 +566,18 @@ public:
             v->slot = curSlot;
             v->edge = edge;
             v->axis = axis;
-            v->exciter = params.exciter;
-            v->bowMode = std::clamp(params.bowMode, 0, 2);
             v->mallet = std::clamp(params.mallet, 0, kNumMallets - 1);
             v->uniIndex = u;
             v->uniCount = n;
             v->uniPos = n > 1 ? 2.f * float(u) / float(n - 1) - 1.f : 0.f;  // -1〜+1
-            // 弓・フィードバック: 同じ瞬間に同じ位相で始めると、ずらした音程の和が初めに大きく重なり、その後しばらく打ち消し合う
-            // (8 声・±10 セントの C3 で約 9dB 小さくなり、4.6 秒ごとに戻る)。AD-6 と同じく位相を乱数にする
-            // (鍵盤の音の 1 周期以内の乱数だけ遅らせて始める。均等に散らすと Detune 0 で打ち消し合って消える)。
-            // マレットは叩く瞬間がずれると二重に聞こえるので揃えたまま
-            v->startDelay = (n > 1 && params.exciter != int(Exciter::Mallet))
-                                ? int(std::uniform_real_distribution<double>(0.0, 1.0)(uniRng) * sr / (kC4 * std::pow(2.0, (note - 60) / 12.0))) : 0;
             updatePan(*v);
             // 位置は使っている曲面だけ計算してあるので、この曲面も今の位置にしておく
             wantPos = PosKey::of(params);
             if (v->surface != kCustomSurface) refreshAxis(v->edge, v->axis);
             else refreshSlot(slots[size_t(curSlot)]);
-            // 高いモード (ドラムヘッドの 41 番目から) はマレットだけ
-            v->mv.nm = v->exciter == int(Exciter::Mallet) ? axisOf(*v).nm : std::min(axisOf(*v).nm, kDrivenModes);
-            // 鳴らすモード: 描いた形は枠に書いてあるモード (輪郭を変えたときは輪郭ごとに選んだもの)
-            v->target = v->surface == kCustomSurface ? slots[size_t(curSlot)].targets[v->bowMode] : edges[size_t(v->edge)].targets[v->axis][v->bowMode];
-            v->gain = kGain[v->edge][v->exciter][std::clamp(params.bowMode, 0, 2)];
-            // 標準の輪郭のドラムヘッドの Mid (専用の収音点のとき) は Low・High より約 4.5dB 大きいのでそろえる (edgecheck drum)
-            if (v->surface == kDrumSurface && v->bowMode == 1 && v->exciter != int(Exciter::Mallet)
-                && !edges[1].cache[size_t(axisIndex(kDrumSurface))].pqMid.empty())
-                v->gain *= v->exciter == int(Exciter::Bow) ? kDrumMidGainBow : kDrumMidGainFb;
-            v->gainR = v->gain * kRightGain[v->edge][std::clamp(v->exciter, 0, 2)];
-            applyRodTrim(*v, v->exciter, params.bowMode);
-            applyBarTrim(*v, v->exciter, params.bowMode);
-            const double keyHz = kC4 * std::pow(2.0, (note - 60) / 12.0);
-            if (v->exciter == int(Exciter::Mallet)) {
-                v->ratio = keyHz / kC4;  // 平板の最低モードが鍵盤の音程
-            } else {
-                v->ratio = keyHz / targetFreq(axisOf(*v), v->target, v->k);  // 鳴らすモードが鍵盤の音程
-            }
+            v->mv.nm = axisOf(*v).nm;
+            v->ratio = std::pow(2.0, (note - 60) / 12.0);  // 平板の最低モードが鍵盤の音程
             v->quiet = 0;
-            v->bp = {};
         }
         // 変形量の自動化を打鍵ごとに始め直す (鳴っているボイスの打ち直しでは、変形量はなめらかに追う)
         v->envTime = 0;
@@ -854,15 +591,10 @@ public:
         if (fresh) {
             v->pressCur = 0;
             v->k = voiceK(*v);
-            // 弓・フィードバックの音程は、落ち着いた後の形 (エンベロープが戻った後・LFO の中心) で鍵盤に合わせる
-            // (打鍵の瞬間の形で合わせると、エンベロープが戻った持続部分の音程がずれる)
-            if (v->exciter != int(Exciter::Mallet))
-                v->ratio = kC4 * std::pow(2.0, (note - 60) / 12.0) / (kettleOn(*v) ? coupledFreq(*v, v->target, restK())
-                                                                                   : targetFreq(axisOf(*v), v->target, restK()) * airFactor(*v, v->target, restK()));
-            // 縁を固定した板のマレット: 曲げると最低モードが大きく上がる (Dome で約 +21 半音) ので、落ち着いた後の形の
+            // 縁を固定した板: 曲げると最低モードが大きく上がる (Dome で約 +21 半音) ので、落ち着いた後の形の
             // 最低モードを鍵盤の音程に合わせる (2026-12-11 ユーザー決定。自由端は以前どおり平板の最低モード)。
             // ドラムヘッドは表の最低モードが全段で平板と同じなので、どの Shape でも同じ音程
-            else if (v->edge == int(Edge::Clamped))
+            if (v->edge == int(Edge::Clamped))
                 v->ratio = kC4 * std::pow(2.0, (note - 60) / 12.0) / lowestFreq(axisOf(*v), restK(), v);
             // ユニゾンの音程のずれ (Detune を動かしたら startBlock で追う)
             v->uniDetApplied = params.uniDetune;
@@ -872,7 +604,6 @@ public:
             if (v->bendSt != 0.f) v->ratio *= std::exp2(double(v->bendSt) / 12.0);
             v->note = note;  // 胴の共鳴の高さに使う
             v->shellBp = {};
-            v->fbKettleK = -1;
             v->snareAmt = params.snare > 0.f && drumVoice(*v) && !axisOf(*v).snare[0].empty() ? params.snare : 0.f;
             updateShape(*v);
             if (v->snareAmt > 0.f) v->mv.snareRest();  // 線を押し付けたつり合いから始める (打鍵の前に線が鳴らないように)
@@ -884,7 +615,7 @@ public:
         const int mt = std::clamp(params.mallet, 0, kNumMallets - 1);
         // Low bright: 接触時間を短くする倍率 (C2・1 で 4)
         const double shorten = note < 60 && params.lowBright > 0.f ? std::exp2((60 - note) / 12.0 * double(std::min(params.lowBright, 1.f))) : 1.0;
-        if (v->exciter == int(Exciter::Mallet) && mt > 0) {
+        if (mt > 0) {
             // 接触の物理モデル: マレットを打点のすぐ手前から速さ v0 で当てる。板は線形なので、力を hzScale 倍して
             // 板に加え、板の変位は 1/hzScale 倍して物理の値に戻す
             const auto& M = kMallets[mt];
@@ -915,13 +646,13 @@ public:
             v->pulseLen = v->pulsePos = 0;
             v->contactSamples = 0;
             v->contacts = 0;
-            v->gain = kGain[v->edge][0][0] * (params.malletGainOverride > 0 ? params.malletGainOverride : M.gain)
+            v->gain = kGain[v->edge] * (params.malletGainOverride > 0 ? params.malletGainOverride : M.gain)
                       * (v->edge == int(Edge::Clamped) ? kMalletClampedGain[mt] : v->edge == kRodEdge ? kMalletRodGain[mt] : 1.f)
                       * float(std::pow(v->ratio, double(M.tilt) / 6.0206));
-            v->gainR = v->gain * kRightGain[v->edge][0];
-            applyRodTrim(*v, 0, 0);
-            applyBarTrim(*v, 0, 0);
-        } else if (v->exciter == int(Exciter::Mallet)) {
+            v->gainR = v->gain * kRightGain[v->edge];
+            applyRodTrim(*v);
+            applyBarTrim(*v);
+        } else {
             v->hz = false;
             // 接触時間 tau のハン窓の力。力積は硬さによらず一定 (接触 1.2ms・ピーク 1 と同じ)
             // tau は C4 での値を音程に反比例させる (板を相似に縮めたのと同じ。音域で音色と音量が揃う)
@@ -930,37 +661,14 @@ public:
             v->pulsePos = 0;
             v->pulsePeak = float(velocity * 0.0012 / tau);
             if (shorten > 1.0) v->pulsePeak *= pulseLevelMatch(*v, tau * shorten, tau);
-            v->gain = kGain[v->edge][0][0];
-            v->gainR = v->gain * kRightGain[v->edge][0];
-            applyRodTrim(*v, 0, 0);
-            applyBarTrim(*v, 0, 0);
-        } else {
-            // 地図の動作点 (C4 に移調した板での値) を、音程に比例させる (周波数と弓圧を同じ倍率にすると力学は相似)
-            const double r = kC4 * std::pow(2.0, (note - 60) / 12.0) / kC4;
-            const auto op = bowPoint(*v, v->k);
-            v->fb0 = float(op.fb * r);
-            v->vb0 = float(op.vb);
-            v->fbGain0 = float(0.05 * r);
-            if (fresh) { v->pm = pressureMul(*v); v->sm = speedMul(*v); }
-            applyBowMul(*v);
-            v->gateTarget = 1.f;
-            v->heldBlocks = 0;
-            v->sustainReported = false;
-            v->sustainBad = 0;
-            if (fresh) {
-                v->gate = 0.f;
-                v->elapsed = 0;
-                v->mv.v[v->target] = 0.05f;  // 種まき: 狙ったモードに初速度を与える
-                v->kick = int(40 * sr / 88200.0);
-                v->kickAmp = float(r * (0.3 + 0.7 * velocity));
-            }
-            // 強く弾くほど速く立ち上がる (0.4 秒〜0.1 秒)
-            v->rampLen = std::max(1, int((0.4 - 0.3 * velocity) * sr));
+            v->gain = kGain[v->edge];
+            v->gainR = v->gain * kRightGain[v->edge];
+            applyRodTrim(*v);
+            applyBarTrim(*v);
         }
     }
 
     // All Notes Off (CC123): 全部の音を離鍵したのと同じ。サステインペダルを踏んでいても離す
-    // (DAW の停止でペダルが戻らなくても、弓が鳴り続けないように)
     void allNotesOff()
     {
         for (auto& v : voices)
@@ -1014,7 +722,7 @@ public:
                     float a = tickVoice(v) * v.gain;
                     float b = v.mv.y2 * v.gainR;
                     if (v.snareAmt > 0.f) {
-                        const float sn = v.mv.snOut * kSnOut * (v.exciter == int(Exciter::Mallet) ? 1.f : 0.25f);
+                        const float sn = v.mv.snOut * kSnOut;
                         a += sn * v.gain;
                         b += sn * v.gainR;
                     }
@@ -1029,7 +737,6 @@ public:
                 };
                 for (auto& v : voices) {
                     if (!v.active) continue;
-                    if (v.startDelay > 0) { --v.startDelay; continue; }
                     mix(v, 1.f);
                 }
                 if (fading > 0) {
@@ -1083,14 +790,9 @@ public:
     double internalRate() const { return sr; }
     double contactRate() const { return sr; }
 
-    // 今の曲面・Bow mode・変形量で、弓の位置のモード値が既定の位置の何倍か (画面の警告用、音を作るスレッドが毎ブロック書く)
-    float bowCoupling() const { return bowCouplingShared.load(); }
     // 縁を固定した板で、打点 (0)・収音点 L (1)・R (2) の振動の大きさが、既定の位置の何倍か (画面の警告用)。
     // 低い 6 モードのモード値の二乗和の平方根で比べる。縁を固定した板でなければ、また収音点が Auto なら 1
     float edgeCoupling(int i) const { return edgeCouplingShared[size_t(std::clamp(i, 0, 2))].load(); }
-    // 狙ったモードで持続しなかった音 (checkSustain)。count が増えたら、note と mode (Bow mode の番号) が最新
-    struct SustainWarning { int count = 0, note = -1, mode = 0; };
-    SustainWarning sustainWarning() const { return {sustainCountShared.load(), sustainNoteShared.load(), sustainModeShared.load()}; }
 
     int activeVoices() const
     {
@@ -1100,35 +802,18 @@ public:
     }
 
 private:
-    struct Biquad {  // RBJ バンドパス (ピーク 0dB)
-        float x1 = 0, x2 = 0, y1 = 0, y2 = 0;
-        float b0 = 0, a1 = 0, a2 = 0, a0inv = 1;
-        void set(double fc, double Q, double sr)
-        {
-            const double w0 = 2 * 3.141592653589793 * std::min(fc, 0.45 * sr) / sr;
-            const double al = std::sin(w0) / (2 * Q);
-            a0inv = float(1.0 / (1 + al));
-            b0 = float(al);
-            a1 = float(-2 * std::cos(w0));
-            a2 = float(1 - al);
-        }
-        float process(float x)
-        {
-            const float y = (b0 * x - b0 * x2 - a1 * y1 - a2 * y2) * a0inv;
-            x2 = x1; x1 = x; y2 = y1; y1 = y;
-            return y;
-        }
-    };
-
-    // 胴の共鳴体 3 つ (Biquad と同じ式)。入力が共通なので x の履歴は 1 組、y は 3 つを SSE で同時に (2026-12-13)
+    // 胴の共鳴体 3 つ (RBJ バンドパス、ピーク 0dB)。入力が共通なので x の履歴は 1 組、y は 3 つを SSE で同時に (2026-12-13)
     struct ShellRes {
         alignas(16) float b0[4] {}, a1[4] {}, a2[4] {}, a0inv[4] {}, y1[4] {}, y2[4] {};
         float x1 = 0, x2 = 0;
         void set(int j, double fc, double Q, double sr)
         {
-            Biquad t;
-            t.set(fc, Q, sr);
-            b0[j] = t.b0; a1[j] = t.a1; a2[j] = t.a2; a0inv[j] = t.a0inv;
+            const double w0 = 2 * 3.141592653589793 * std::min(fc, 0.45 * sr) / sr;
+            const double al = std::sin(w0) / (2 * Q);
+            a0inv[j] = float(1.0 / (1 + al));
+            b0[j] = float(al);
+            a1[j] = float(-2 * std::cos(w0));
+            a2[j] = float(1 - al);
         }
         // 3 つの出力を y に入れる (4 つ目は 0)
         void process(float x, float* y)
@@ -1156,37 +841,24 @@ private:
     struct Voice {
         ModalVoice<float> mv;
         bool active = false;
-        int note = -1, surface = 0, exciter = 0, target = 1, bowMode = 0, age = 0, quiet = 0, slot = 0, mallet = 0, edge = 0;
+        int note = -1, surface = 0, age = 0, quiet = 0, slot = 0, mallet = 0, edge = 0;
         int axis = 0;  // 表の組 (edge) の中の軸 (板は axisIndex(surface)、棒は 0 = Bar・1〜5 = 丸い棒)
         double ratio = 1;
         // マレット
         int pulseLen = 0, pulsePos = 0;
         float pulsePeak = 0;
-        // 弓・フィードバック
-        float fb = 0, vb = 0, gate = 0, gateTarget = 0, fbGain = 0, kickAmp = 0, vd = 0;
-        float fb0 = 0, vb0 = 0, fbGain0 = 0;  // 倍率をかける前 (地図の動作点を音程に合わせた値)
-        float pm = 1, sm = 1;                  // 弓圧・弓速の倍率 (なめらかに追従)
         float press = 0, pressCur = 0;         // ポリのアフタータッチ (変形量に効く) と、なめらかに追う値
         float k = 0;                           // このボイスの変形量
         float envTime = 0, lfoPhase = 0;       // 打鍵からの時間 (秒)、LFO の位相 (ラジアン)
-        int rampLen = 1, elapsed = 0, kick = 0;
-        Biquad bp;
         float level = 0, gain = 1, gainR = 1;
-        float posComp = 1;
         // ユニゾン: 何番目か・何声か、位置 (-1〜+1)、かけてある Detune (セント)、左右の重み (等パワー・声の数の平方根で割る)
         int uniIndex = 0, uniCount = 1;
         float uniPos = 0, uniDetApplied = 0, panL = 1, panR = 1;
-        int startDelay = 0;  // 鳴り始めるまでの内部サンプル (弓・フィードバックのユニゾン。位相をばらばらにする)                     // 弓の位置の補正 (applyBowMul)
         // マレットの物理モデル (Classic 以外)
         bool hz = false;
         bool hzIn = false;
         float xm = 0, vm = 0, hzScale = 1, hzK = 0, hzMass = 1, hzAlpha = 1, hzHyst = 0;
         int hzLeft = 0, contactSamples = 0, contacts = 0;
-        int bowModeIndex() const { return bowMode; }
-        // 弓・フィードバックが狙ったモードで持続しているかの見張り (画面に知らせる)
-        int heldBlocks = 0;
-        bool sustainReported = false;
-        int sustainBad = 0;      // 続けて「持続していない」だった回数 (kSustainBadChecks 回で知らせる)
         // 張力による音程の揺れ (ドラムヘッドのマレット)、離鍵で止める
         float vel2 = 0, bendPeak = 0, bendMul = 1;
         bool released = false;
@@ -1197,30 +869,26 @@ private:
         // 胴の鳴り (ドラムヘッド): 膜の押しのける体積の速さ Σ shellQ_m v_m を共鳴体 3 つに通す
         bool shellOn = false;
         float snareAmt = 0;                    // 響き線 (打鍵で決まる。0 なら使わない)
-        float fbKettleK = -1, fbKettleF = 0, fbKettleKet = -1, fbKettleAir = -1;   // フィードバックのバンドパスの中心 (胴の空気で結ばれた後) を求めた変形量と周波数
         alignas(32) float shellQ[kMaxModes] {};  // nm より先は使わない (v が 0 なので AVX2 の和で読んでも 0)
         ShellRes shellBp;
     };
-    // ---- 打点・弓・収音点の位置 ----
+    // ---- 打点・収音点の位置 ----
     struct PosKey {
-        float v[8] {};
+        float v[6] {};
         bool manual = false;
         static PosKey of(const Params& p)
         {
             PosKey k;
-            const float a[8] = {p.strikeX, p.strikeY, p.bowX, p.bowY, p.pickLX, p.pickLY, p.pickRX, p.pickRY};
-            for (int i = 0; i < 8; ++i) k.v[i] = a[i];
+            const float a[6] = {p.strikeX, p.strikeY, p.pickLX, p.pickLY, p.pickRX, p.pickRY};
+            for (int i = 0; i < 6; ++i) k.v[i] = a[i];
             k.manual = p.pickupManual;
             return k;
         }
         bool sameStrike(const PosKey& o) const { return v[0] == o.v[0] && v[1] == o.v[1]; }
-        bool sameBow(const PosKey& o) const { return v[2] == o.v[2] && v[3] == o.v[3]; }
-        bool samePick(const PosKey& o) const { return manual == o.manual && (!manual || (v[4] == o.v[4] && v[5] == o.v[5] && v[6] == o.v[6] && v[7] == o.v[7])); }
+        bool samePick(const PosKey& o) const { return manual == o.manual && (!manual || (v[2] == o.v[2] && v[3] == o.v[3] && v[4] == o.v[4] && v[5] == o.v[5])); }
     };
     struct Slot {
         AxisCache cache;
-        BowPoint bow[3][5];
-        int targets[3] = {kBowModes[0], kBowModes[1], kBowModes[2]};
         // 位置を動かすための情報 (writeSlot が書く)
         ShapeTable tab;                  // この形の軸だけ (格子つき)
         std::string axis;
@@ -1239,9 +907,7 @@ private:
         const ShapeTable* tab = nullptr;
         std::array<AxisCache, kNumAxes> cache;
         std::array<PosKey, kNumAxes> have;  // 軸ごとに、どの位置で計算したか
-        BowPoint bowMap[3][kNumAxes][5];    // [モード][軸][k=0,0.25,...,1]
-        std::array<Spots, kNumAxes> def;  // 軸ごとの既定の位置 (縁を固定した側のドラムヘッドだけ弓の点が違う)
-        int targets[kNumAxes][3] {};      // 軸ごとの Low・Mid・High で鳴らすモード
+        std::array<Spots, kNumAxes> def;  // 軸ごとの既定の位置
     };
     std::array<EdgeSet, 3> edges;  // 0 = 自由端、1 = 縁を固定した板 (ドラムヘッドも)、2 = 棒 (kRodEdge)
     bool rodsReady = false;
@@ -1257,7 +923,7 @@ private:
         return outline::mapPointFast(stdPoly, poly ? *poly : stdPoly, {double(x), double(y)}, cands);
     }
 
-    // 位置の組 (cache の 6 つの値) を、表 t の軸 axis で計算し直す。which: 1=打点 2=弓 4=収音点
+    // 位置の組 (cache の値) を、表 t の軸 axis で計算し直す。which: 1=打点 2=収音点
     void computeSpots(AxisCache& c, const ShapeTable& t, const std::string& axis, const Spots& def, const std::vector<Vec2>* poly,
                       const std::vector<double>& cands, int which) const
     {
@@ -1267,36 +933,21 @@ private:
             t.stepValues(axis, q.x, q.y, c.ps.data());
         }
         if (which & 2) {
-            // 既定の位置のままなら Bow mode ごとの既定の点 (縁を固定した板ではモードごとに違う)、動かしたら 3 つとも同じ点
-            for (int i = 0; i < 3; ++i) {
-                const auto q = placePoint(k.v[2], k.v[3], Positions::bowX, Positions::bowY, def.bowX[i], def.bowY[i], poly, cands);
-                const auto q0 = placePoint(k.v[2], k.v[3], Positions::bowX, Positions::bowY, def.bowX[0], def.bowY[0], poly, cands);
-                if (i > 0 && q.x == q0.x && q.y == q0.y) c.pb[i] = c.pb[0];
-                else t.stepValues(axis, q.x, q.y, c.pb[i].data());
-            }
-        }
-        if (which & 4) {
             if (!k.manual) {
                 t.stepValues(axis, def.pickupX, def.pickupY, c.pp.data());
-                t.stepValues(axis, def.bowPickupX, def.bowPickupY, c.pq.data());
                 t.stepValues(axis, def.pickupRX, def.pickupRY, c.ppR.data());
-                t.stepValues(axis, def.bowPickupRX, def.bowPickupRY, c.pqR.data());
-                midPickups(c, t, axis, def, true);
             } else {
-                const auto l = placePoint(k.v[4], k.v[5], Positions::pickupX, Positions::pickupY, def.pickupX, def.pickupY, poly, cands);
-                const auto r = placePoint(k.v[6], k.v[7], Positions::pickupRX, Positions::pickupRY, def.pickupRX, def.pickupRY, poly, cands);
+                const auto l = placePoint(k.v[2], k.v[3], Positions::pickupX, Positions::pickupY, def.pickupX, def.pickupY, poly, cands);
+                const auto r = placePoint(k.v[4], k.v[5], Positions::pickupRX, Positions::pickupRY, def.pickupRX, def.pickupRY, poly, cands);
                 t.stepValues(axis, l.x, l.y, c.pp.data());
-                c.pq = c.pp;
                 t.stepValues(axis, r.x, r.y, c.ppR.data());
-                c.pqR = c.ppR;
-                midPickups(c, t, axis, def, false);
             }
         }
     }
 
     static int diffOf(const PosKey& have, const PosKey& want)
     {
-        return (want.sameStrike(have) ? 0 : 1) | (want.sameBow(have) ? 0 : 2) | (want.samePick(have) ? 0 : 4);
+        return (want.sameStrike(have) ? 0 : 1) | (want.samePick(have) ? 0 : 2);
     }
 
     // 縁 e・軸 s の値を今の位置で計算し直す (変わった点だけ)
@@ -1322,8 +973,7 @@ private:
             auto& c = sl.cache;
             for (size_t j = 0; j < c.f.size(); ++j) {
                 const size_t j0 = j % size_t(nm);
-                c.pp[j] = f.pp[j0]; c.ps[j] = f.ps[j0]; c.pq[j] = f.pq[j0]; c.ppR[j] = f.ppR[j0]; c.pqR[j] = f.pqR[j0];
-                for (int i = 0; i < 3; ++i) c.pb[i][j] = f.pb[i][j0];
+                c.pp[j] = f.pp[j0]; c.ps[j] = f.ps[j0]; c.ppR[j] = f.ppR[j0];
             }
             return;
         }
@@ -1343,7 +993,6 @@ private:
     void fadeOut(const Voice& v)
     {
         // まだ鳴り始めていない声 (同じ瞬間の和音で奪い合ったときなど) は、下げるものがない
-        if (v.startDelay > 0) return;
         float e = 0;
         for (int m = 0; m < v.mv.nm; ++m) e += v.mv.v[m] * v.mv.v[m];
         if (e == 0.f) return;
@@ -1354,31 +1003,28 @@ private:
         ++fading;
     }
     std::uint64_t startCounter = 0;   // 打鍵の通し番号 (Voice::startSeq)
-    std::minstd_rand uniRng {12345};  // ユニゾンの位相 (弓・フィードバックの鳴り始めの遅れ)
     std::array<Slot, kSlots> slots;
     int curSlot = 0;                       // 音を作るスレッドだけが書く
     std::atomic<int> pending {-1};         // 作る側が渡した枠 (未切り替え)
     std::atomic<unsigned> busy {1u};       // 音を作る側が使っている枠のビット
     std::atomic<int> curSlotShared {0};    // curSlot の写し (作る側が読む)
-    std::atomic<float> bowCouplingShared {1.f};
     std::array<std::atomic<float>, 3> edgeCouplingShared {1.f, 1.f, 1.f};
-    std::atomic<int> sustainCountShared {0}, sustainNoteShared {-1}, sustainModeShared {0};
     int lastPublished = 0;                 // 作る側だけが読み書き
     // 描いた Bar・Rod [pool]: 音を作る側の今の軸 (-1 = まだない)、作る側が最後に渡した軸、渡した軸 (音を作る側が次のブロックで取る)、使っている軸のビット
     int curPoolAxis[2] = {-1, -1};
     static constexpr int kMaxSteps = 32;
-    // 描いた Bar・Rod の音量合わせ [軸 − kBarCustomAxis][励振][Bow mode][段] (writeCustomAxis)。R は右の収音点に追加でかける
-    float customTrim[2 * kCustomPerPool][3][3][kMaxSteps] {};
-    float customTrimR[2 * kCustomPerPool][3][3][kMaxSteps] {};
+    // 描いた Bar・Rod の音量合わせ [軸 − kBarCustomAxis][段] (writeCustomAxis)。R は右の収音点に追加でかける
+    float customTrim[2 * kCustomPerPool][kMaxSteps] {};
+    float customTrimR[2 * kCustomPerPool][kMaxSteps] {};
     // 描いた Bar・Rod の音量を基準の軸にそろえる (applyRodTrim の後に。k は今の Morph とホイール。Rod は全段同じ)
-    template <class V> void applyBarTrim(V& v, int exciter, int mode) const
+    template <class V> void applyBarTrim(V& v) const
     {
         if (v.edge != kRodEdge || v.axis < kBarCustomAxis) return;
         const float k = std::clamp(params.shape + params.wheel * (1.f - params.shape), 0.f, 1.f) * float(nSteps - 1);
         const int s0 = std::clamp(int(k), 0, std::min(nSteps, kMaxSteps) - 1), s1 = std::min(s0 + 1, std::min(nSteps, kMaxSteps) - 1);
-        const int ai = std::clamp(v.axis - kBarCustomAxis, 0, 2 * kCustomPerPool - 1), e = std::clamp(exciter, 0, 2), m = std::clamp(mode, 0, 2);
-        const auto& t = customTrim[ai][e][m];
-        const auto& tR = customTrimR[ai][e][m];
+        const int ai = std::clamp(v.axis - kBarCustomAxis, 0, 2 * kCustomPerPool - 1);
+        const auto& t = customTrim[ai];
+        const auto& tR = customTrimR[ai];
         const float f = k - float(s0);
         const float g = t[s0] + f * (t[s1] - t[s0]);
         v.gain *= g;
@@ -1422,22 +1068,7 @@ private:
     }
     Decimator2 dec, decR;
     float chanPress = 0;
-    // 弓圧は 3 倍、弓速は 1.4 倍まで。弓速を下げて弓圧を上げると倍音が増える (harmonicopt bowgrid)
-    static constexpr float kPressMax = 3.f, kSpeedMax = 1.4f;
-    static constexpr float kPosCompMax = 4.f, kPosCompMin = 0.25f;
-
-    float pressureMul(const Voice&) const { return std::min(kPressMax, params.pressure); }
-    float speedMul(const Voice&) const { return std::min(kSpeedMax, params.speed); }
-    void applyBowMul(Voice& v)
-    {
-        // posComp: フィードバックの位置を動かした分の補正 (既定の位置でのモード値 / 今の位置のモード値)。
-        // 弓は補正しない (poscheck: 弓圧を ψ² や ψ で補正すると、節の近くでほかのモードが鳴って失敗が増えた)
-        // 弓圧・駆動の強さは音程に比例させる (打鍵のときと同じ) ので、ピッチベンドの倍率もかける
-        v.fb = v.fb0 * v.pm * v.pitchMul;
-        v.vb = v.vb0 * v.sm;
-        v.fbGain = v.fbGain0 * v.pm * v.posComp * v.pitchMul;
-    }
-    float kCur = 0, kAlpha = 0.1f, kVoiceAlpha = 0.5f, gateStep = 0.001f;
+    float kCur = 0, kAlpha = 0.1f, kVoiceAlpha = 0.5f;
 
     // Morph・モジュレーションホイール・チャンネルのアフタータッチで決まる変形量 (どれも 1 へ寄せる)
     float wantK() const
@@ -1467,7 +1098,7 @@ private:
 
     float tickVoice(Voice& v)
     {
-        if (v.exciter == int(Exciter::Mallet)) {
+        {
             float fm = 0;
             if (v.hz && v.hzLeft > 0) {
                 --v.hzLeft;
@@ -1507,28 +1138,10 @@ private:
                 fm = v.pulsePeak * 0.5f * (1.f - std::cos(2.f * 3.14159265f * v.pulsePos / v.pulseLen));
                 ++v.pulsePos;
             }
-            const float y = v.mv.tick(0.f, 0.f, fm);
+            const float y = v.mv.tick(fm);
             v.level = std::max(v.level, std::abs(y));
             return y;
         }
-        // 弓を当てる・離す (30ms で弓圧・駆動を上げ下げ)
-        if (v.gate < v.gateTarget) v.gate = std::min(v.gateTarget, v.gate + gateStep);
-        else if (v.gate > v.gateTarget) v.gate = std::max(v.gateTarget, v.gate - gateStep);
-        ++v.elapsed;
-        float y;
-        if (v.exciter == int(Exciter::Bow)) {
-            const float vbt = v.vb * std::min(1.f, float(v.elapsed) / float(v.rampLen));
-            y = v.mv.tick(v.fb * v.gate, vbt, 0.f);
-        } else {
-            // フィードバック: 弓の位置の速度 → バンドパス → tanh で飽和 → 同じ点に力として戻す
-            const float yb = v.bp.process(v.vd);
-            float fd = v.fbGain * v.gate * std::tanh(yb / 1e-3f);
-            if (v.kick > 0) { fd += v.kickAmp; --v.kick; }
-            y = v.mv.tick(0.f, 0.f, 0.f, nullptr, nullptr, fd);
-            v.vd = v.mv.bowPointVelocity();
-        }
-        v.level = std::max(v.level, std::abs(y));
-        return y;
     }
 
     // 胴の鳴り: 膜が押しのける体積の速さを共鳴体に通す (胴から膜へは戻さない)
@@ -1544,8 +1157,7 @@ private:
         v.shellBp.process(u, y);
         float o = 0;
         for (int i = 0; i < 3; ++i) o += kShellWeight[i] * y[i];
-        // 弓・フィードバックは 1 つのモードの持続音なので、胴を通しても新しい音は加わらず大きくなるだけ (Shell 1 で +5〜6dB)。1/4 にする
-        o *= params.shell * kShellGain * (v.exciter == int(Exciter::Mallet) ? 1.f : 0.25f);
+        o *= params.shell * kShellGain;
         v.level = std::max(v.level, std::abs(o));
         return o;
     }
@@ -1584,8 +1196,7 @@ private:
 
     void releaseVoice(Voice& v)
     {
-        if (v.exciter != int(Exciter::Mallet)) v.gateTarget = 0.f;
-        v.released = true;  // Release mute が 0 なら鳴り続ける (マレットで叩いた板も)
+        v.released = true;  // Release mute が 0 なら鳴り続ける
         v.sustained = false;
     }
 
@@ -1656,17 +1267,13 @@ private:
         for (int i = 0; i < kSlots; ++i)
             if (b & (1u << i)) refreshSlot(slots[size_t(i)]);
         {
-            const int surf = playSurface(), bm = std::clamp(params.bowMode, 0, 2);
+            const int surf = playSurface();
             const auto& es = edges[size_t(edgeOf(surf))];
             const auto& c = surf == kCustomSurface ? slots[size_t(curSlot)].cache : es.cache[size_t(axisFor(surf))];
-            const size_t T = size_t(surf == kCustomSurface ? slots[size_t(curSlot)].targets[bm] : es.targets[axisFor(surf)][bm]);
             int i; double tt;
             tab->stepOf(kCur, i, tt);
             const float t = float(tt), u = 1.f - t;
             const int nm = c.nm;  // この形のモード数
-            const size_t o0 = size_t(i) * nm + T, o1 = o0 + nm;
-            const float ref = std::abs(u * c.pbRef[bm][o0] + t * c.pbRef[bm][o1]), now = std::abs(u * c.pb[bm][o0] + t * c.pb[bm][o1]);
-            bowCouplingShared.store(ref > 0 ? now / ref : 1.f);
             // 縁を固定した板: 縁の近くはほとんど動かない (自由端は逆に縁がいちばん動く)
             const bool cl = edgeOf(surf) == int(Edge::Clamped);
             auto level = [&](const std::vector<float>& a) {
@@ -1689,14 +1296,12 @@ private:
             for (int j = 0; j < 3; ++j) edgeCouplingShared[size_t(j)].store(ec[j]);
         }
         kCur += kAlpha * (wantK() - kCur);
-        // 弓圧・弓速の倍率は約 30ms でなめらかに追従させる (弓が安定領域から急に外れないように)
-        const float aMul = float(kShapeBlock / (0.03 * sr));
         const int quietBlocks = int(0.2 * sr / kShapeBlock);
         for (auto& v : voices) {
             if (!v.active) continue;
             ++v.age;
-            // 励振が止まっていて、0.2 秒続けて -100dB 未満なら止める
-            const bool driving = v.exciter == int(Exciter::Mallet) ? (v.pulsePos < v.pulseLen || (v.hz && v.hzLeft > 0)) : v.gate > 0.f;
+            // 叩き終わっていて、0.2 秒続けて -100dB 未満なら止める
+            const bool driving = v.pulsePos < v.pulseLen || (v.hz && v.hzLeft > 0);
             if (!driving && v.level * v.gain < 1e-5f) {
                 if (++v.quiet > quietBlocks) { v.active = false; continue; }
             } else {
@@ -1719,23 +1324,17 @@ private:
             if (v.released && params.releaseMute > 0.f) v.muteMix = std::min(1.f, v.muteMix + float(kShapeBlock / (0.02 * sr)));
             followPitchBend(v);
             updateBend(v);
-            if (v.exciter != int(Exciter::Mallet)) {
-                v.pm += aMul * (pressureMul(v) - v.pm);
-                v.sm += aMul * (speedMul(v) - v.sm);
-                applyBowMul(v);
-                checkSustain(v);
-            }
             updateShape(v);
         }
     }
 
     // 張力による音程の揺れ: 膜は大きく揺れるほど伸びて張力が増え、音程が上がる (伸び ∝ 揺れの 2 乗 ≈ ボイスのエネルギー)。
     // 打鍵後のエネルギーの最大を基準に、上がる量 = Tension bend × 強さ² × (今のエネルギー / 最大)。全モードを同じ倍率で動かす。
-    // 揺れが消えれば鍵盤の音程に戻る。ドラムヘッドのマレットだけ (弓・フィードバックは揺れが続くので音程がずれたままになる)
+    // 揺れが消えれば鍵盤の音程に戻る。ドラムヘッドだけ
     void updateBend(Voice& v)
     {
         const bool drum = v.surface == kDrumSurface || (v.surface == kCustomSurface && slots[size_t(v.slot)].drum);
-        if (params.tensionBend <= 0.f || v.exciter != int(Exciter::Mallet) || !drum) { v.bendMul = 1.f; return; }
+        if (params.tensionBend <= 0.f || !drum) { v.bendMul = 1.f; return; }
         float e = 0;
         for (int m = 0; m < v.mv.nm; ++m) e += v.mv.modeEnergy(m);
         v.bendPeak = std::max(v.bendPeak, e);
@@ -1752,7 +1351,7 @@ public:
     // 響き線: 今の輪郭の座標で、中心を通る x の向きの一直線上の点。線の重さは Snare × kSnMass × (中心の点の膜の重さ)、
     // 線のばねの高さ kSnWireHz・接触の硬さ kSnContactHz (C4 に合わせた板での値、音程の倍率をかける)、押し付け kSnPreload (変位)。
     // 押し付けは 1/音程の倍率² (1/倍率 では低い音ほど鳴りすぎ、高い音で鳴らなかった。edgecheck snare の音域)。
-    // 出力: 線と膜の速度の差 (離れてぶつかる音) × kSnOut。弓・フィードバックは鳴り続けて大きすぎるので 1/4
+    // 出力: 線と膜の速度の差 (離れてぶつかる音) × kSnOut
     static constexpr int kSnarePts = 5;
     static constexpr float kSnareX[kSnarePts] = {-0.09f, -0.045f, 0.f, 0.045f, 0.09f};
     static constexpr float kSnMass = 0.05f;
@@ -1765,50 +1364,6 @@ public:
     static float releaseT60(float mute) { return 0.1f * std::pow(300.f, 1.f - mute); }
 
 private:
-    // 弓・フィードバックで鍵を押さえている間、打鍵から kSustainCheckSec 後から 50ms ごとに、狙ったモード
-    // (と周波数が 1% 以内のモード。正方形に近い板の縮退した対) のエネルギーより大きいモードがほかにあれば、1 音につき 1 回知らせる。
-    // 全体に対する割合では判定しない (Free の高音では狙ったモードが最大のまま、ほかの 2 つが計 5 割を持ち、音程は正しい)。
-    // 物理モデルなので、形・位置・弓圧・音域によっては弓が負けてほかのモードが鳴る (rangecheck)
-    void checkSustain(Voice& v)
-    {
-        if (v.gateTarget <= 0.f || v.sustainReported) return;
-        ++v.heldBlocks;
-        const int start = int(kSustainCheckSec * sr / kShapeBlock), every = std::max(1, int(0.05 * sr / kShapeBlock));
-        if (v.heldBlocks < start || (v.heldBlocks - start) % every != 0) return;
-        const auto& mv = v.mv;
-        const float wt = mv.w2[v.target];
-        // 鳴らすモードの 2〜8 倍の近く (周波数 1% 以内) のモードは、弓の倍音で鳴っているだけのことがある (倍音をそろえた形)。
-        // それらは、鳴らすモードがそれより 20dB 以上小さいとき (弓がそのモードに移った) だけ失敗とみなす
-        float eT = 0, eOther = 0, eHarm = 0;
-        for (int m = 0; m < mv.nm; ++m) {
-            const float e = mv.modeEnergy(m);
-            if (wt <= 0 || mv.w2[m] <= 0) { eOther = std::max(eOther, e); continue; }
-            const float r = std::sqrt(mv.w2[m] / wt);
-            const float h = std::round(r);
-            if (std::abs(r - 1.f) < 0.01f) eT += e;
-            else if (h >= 2.f && h <= 8.f && std::abs(r / h - 1.f) < 0.01f) eHarm = std::max(eHarm, e);
-            else eOther = std::max(eOther, e);
-        }
-        const bool bad = (eOther > 0 && eT < eOther) || eT < 0.01f * eHarm;
-        v.sustainBad = bad ? v.sustainBad + 1 : 0;
-        if (v.sustainBad >= kSustainBadChecks) {
-            v.sustainReported = true;
-            sustainNoteShared.store(v.note);
-            sustainModeShared.store(v.bowMode);
-            sustainCountShared.fetch_add(1);
-        }
-    }
-
-    // C4 に合わせた板での、モード T の周波数 (曲面 s、変形量 k)
-    float targetFreq(const AxisCache& c, int T, float k) const
-    {
-        int i; double t;
-        tab->stepOf(k, i, t);
-        const auto& f = c.f;
-        const int nm = c.nm;
-        return float((1 - t) * f[size_t(i) * nm + T] + t * f[size_t(i + 1) * nm + T]);
-    }
-
     // C4 に合わせた板での、いちばん低いモードの周波数 (変形量 k)。v を渡すと空気の影響を入れる
     float lowestFreq(const AxisCache& c, float k, const Voice* v = nullptr) const
     {
@@ -1882,19 +1437,6 @@ private:
         return 1.f / std::sqrt(1.f + params.air * mu);
     }
 
-    BowPoint bowPoint(const Voice& v, float k) const
-    {
-        const float x = std::clamp(k, 0.f, 1.f) * 4.f;
-        const int i = std::min(int(x), 3);
-        const float t = x - i;
-        const int mi = v.bowModeIndex();
-        const auto* row = v.surface == kCustomSurface ? slots[size_t(v.slot)].bow[mi] : edges[size_t(v.edge)].bowMap[mi][v.axis];
-        const auto& a = row[i];
-        const auto& b = row[i + 1];
-        // 対数で補間 (格子が等比なので)
-        return {std::exp((1 - t) * std::log(a.fb) + t * std::log(b.fb)), std::exp((1 - t) * std::log(a.vb) + t * std::log(b.vb))};
-    }
-
     void updateShape(Voice& v)
     {
         const auto& c = axisOf(v);
@@ -1903,29 +1445,16 @@ private:
         const float t = float(tt), u = 1.f - t;
         const int nm = v.mv.nm;  // このボイスが鳴らすモード数 (表の並びは c.nm ごと)
         const size_t o0 = size_t(i) * c.nm, o1 = o0 + c.nm;
-        const bool mallet = v.exciter == int(Exciter::Mallet);
-        // 標準の輪郭のドラムヘッドの Mid は専用の収音点 (Auto のとき)
-        const bool midPick = !mallet && v.bowMode == 1 && !c.pqMid.empty();
-        const auto& cp = mallet ? c.pp : midPick ? c.pqMid : c.pq;
-        const auto& cr = mallet ? c.ppR : midPick ? c.pqRMid : c.pqR;
-        const auto& cb = c.pb[v.bowMode];
-        const auto& cbRef = c.pbRef[v.bowMode];
-        // 弓・フィードバックでは、右の極性を鳴らすモードで左に合わせる (足しても打ち消さない)
-        float pol = 1.f;
-        if (!mallet) {
-            const size_t T = size_t(v.target);
-            const float l = u * cp[o0 + T] + t * cp[o1 + T], r = u * cr[o0 + T] + t * cr[o1 + T];
-            pol = l * r < 0 ? -1.f : 1.f;
-        }
+        const auto& cp = c.pp;
+        const auto& cr = c.ppR;
         const auto& mat = kMaterials[std::clamp(params.material, 0, kNumMaterials - 1)];
-        float w[kMaxModes], sig[kMaxModes], pb[kMaxModes], pp[kMaxModes], ps[kMaxModes], pr[kMaxModes];
+        float w[kMaxModes], sig[kMaxModes], pp[kMaxModes], ps[kMaxModes], pr[kMaxModes];
         const float fmax = float(0.3 * sr);  // これより高いモードは鳴らさない (半陰的オイラーの安定条件 ωdt<2 に余裕を持たせる)
         // 空気の影響 (ドラムヘッド): 空気の質量で周波数が 1/√(1 + Air·μ) 倍、放射で減衰が Air·s/(1 + Air·μ) 増える。
         // s は C4 に合わせた板の値なので、音程の倍率 (ratio・bend) をかける (時間を縮めたのと同じ)
         const bool air = airOn(v);
         const bool kettle = kettleOn(v);
         const float A = params.air;
-        float airTargetF = 1.f;
         float pk[kMaxModes];
         const float kScale = kettle ? std::sqrt(params.kettle) * float(v.ratio) : 0.f;  // 結合は ω と同じく音程の倍率に比例
         for (int m = 0; m < nm; ++m) {
@@ -1940,39 +1469,25 @@ private:
                 f /= std::sqrt(g);
                 if (kettle) pk[m] = kScale * (u * c.kettleP[o0 + m] + t * c.kettleP[o1 + m]) / std::sqrt(g);
                 airSig = A * s1 / g * float(v.ratio) * v.bendMul * kAirDamp;
-                if (m == v.target) airTargetF = 1.f / std::sqrt(g);
-                if (!mallet && m == v.target) airSig = 0.f;  // 弓・フィードバックで鳴らすモードには足さない (持続しにくくなるため)
             }
             if (f < fmax) {
                 w[m] = 6.2831853f * f;
                 float sm = mat.a + mat.b * f * f;
                 if (mat.c != 0.f) sm += mat.c * f;
-                // 弓・フィードバックで鳴らすモードは、減衰をアルミ以下に抑える (地図はアルミで作ったので、
-                // 減衰の大きい材質 (Wood) では弓が負けて持続しない。ほかのモードは材質どおり)
-                // さらに弓では C7 (kBowSigmaKnee) より上で、減衰を C7 の値で頭打ちにする (f² のままだと減衰が大きすぎて、
-                // Mid は約 3.3kHz・High は約 8kHz より上で弓が負け、低いモードが鳴る。rangecheck)。C7 以下は以前と同じ。
-                // フィードバックには使わない (振幅 ≈ 力/σ で力は音程に比例するので、頭打ちにすると高音で大きくなりすぎて割れる)
-                if (!mallet && m == v.target) {
-                    const bool bow = v.exciter == int(Exciter::Bow);
-                    const float alu = bow && f > kBowSigmaKnee ? (kMaterials[0].a + kMaterials[0].b * kBowSigmaKnee * kBowSigmaKnee)
-                                                        : kMaterials[0].a + kMaterials[0].b * f * f;
-                    sm = std::min(sm, alu);
-                }
                 sig[m] = sm / params.decay;
                 if (airSig > 0.f) sig[m] += airSig;
                 if (v.muteMix > 0.f && params.releaseMute > 0.f) sig[m] += v.muteMix * 6.9078f / releaseT60(params.releaseMute);  // 離鍵後に止める
-                pb[m] = u * cb[o0 + m] + t * cb[o1 + m];
                 pp[m] = u * cp[o0 + m] + t * cp[o1 + m];
                 ps[m] = u * c.ps[o0 + m] + t * c.ps[o1 + m];
-                pr[m] = pol * (u * cr[o0 + m] + t * cr[o1 + m]);
+                pr[m] = u * cr[o0 + m] + t * cr[o1 + m];
             } else {
                 // 消す: σdt=1 で (1-σdt)/(1+σdt)=0、ω=0 で状態は次のサンプルで 0 になる
-                w[m] = 0; sig[m] = float(sr); pb[m] = pp[m] = ps[m] = pr[m] = 0;
+                w[m] = 0; sig[m] = float(sr); pp[m] = ps[m] = pr[m] = 0;
                 if (kettle) pk[m] = 0;
             }
         }
         warpOmegas(w, sig, nm);
-        v.mv.setShape(w, sig, pb, pp, ps, pr, kettle ? pk : nullptr);
+        v.mv.setShape(w, sig, pp, ps, pr, kettle ? pk : nullptr);
         // 胴の鳴り: 結合のベクトル (Kettle = 1 の値) を押しのける体積の重みに使う。高さは鍵盤の音程 × 比 × Shell tune
         const bool shell = params.shell > 0.f && drumVoice(v) && !c.kettleP.empty();
         if (shell) {
@@ -1999,27 +1514,6 @@ private:
             v.mv.setSnare(kSnarePts, phi, mass, mass * ww * ww, 2.f * kSnZeta * mass * ww, mass * wc * wc, kSnPreload / (r * r));
         } else if (v.mv.snN > 0) {
             v.mv.clearSnare();
-        }
-        if (v.exciter == int(Exciter::Feedback)) {
-            // フィードバックの強さの補正: 鳴らすモードの振幅が既定の位置と同じになるように (振幅 ∝ ψ·力/σ)。
-            // 節の上で大きくなりすぎないよう kPosCompMax 倍まで
-            const size_t T = size_t(v.target);
-            const float ref = std::abs(u * cbRef[o0 + T] + t * cbRef[o1 + T]), now = std::abs(u * cb[o0 + T] + t * cb[o1 + T]);
-            v.posComp = now >= ref ? (now > 0 ? std::max(kPosCompMin, ref / now) : 1.f) : std::min(kPosCompMax, ref / std::max(now, 1e-12f));
-        }
-        if (v.exciter == int(Exciter::Feedback)) {
-            // 胴の空気があれば、結ばれた後の鳴らすモードの周波数 (曲げの倍率は近似で全体にかける)
-            // (変形量が 0.001 以上変わったときだけ求め直す。二分法を毎回解くとボイスあたり約 1% 重い)
-            // Kettle・Air を動かしたときも求め直す (鳴らすモードが動き、Q30 のフィルターから外れるため)
-            if (kettle && (std::abs(v.k - v.fbKettleK) > 1e-3f || params.kettle != v.fbKettleKet || params.air != v.fbKettleAir)) {
-                v.fbKettleK = v.k;
-                v.fbKettleKet = params.kettle;
-                v.fbKettleAir = params.air;
-                v.fbKettleF = coupledFreq(v, v.target, v.k);
-            }
-            const double fc = kettle ? v.fbKettleF * v.ratio * v.bendMul
-                                     : (u * c.f[o0 + v.target] + t * c.f[o1 + v.target]) * v.ratio * airTargetF;
-            v.bp.set(fc, 30.0, sr);
         }
     }
 };

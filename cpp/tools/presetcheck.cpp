@@ -1,7 +1,7 @@
 // プリセット (JSON) を読み、プラグインと同じ Engine で試し弾きを WAV に書き出す (工場出荷のプリセットの確認用)。
-// マレット: C3・C4・C5 を叩き、最後に C4-E4-G4 の和音。弓・フィードバック: C3・C4・C5 を 2.5 秒ずつ押さえる。
+// マレット: C3・C4・C5 を叩き、最後に C4-E4-G4 の和音 (太鼓の項目を使うものは太鼓の弾き方)。
 // 名前が "Morph" で始まるものは、鳴らしたまま Shape を 0→1→0 に動かす。
-// NaN・ピーク・音ごとの RMS・鳴りにくいモードの警告を表示する。
+// NaN・ピーク・音ごとの RMS を表示する。
 // 使い方: presetcheck <data ディレクトリ> <出力ディレクトリ> <preset.json>...
 // エフェクト: プリセットの設定 (chorus・flanger・delay・reverb が "On") でかける。確認用に環境変数 BZ_FX=chorus,flanger,delay,reverb で
 // 既定の値のまま On にでき、BZ_FXP='"flangerfeedback": -90, "delaypingpong": "On"' のように値を上書きできる (テンポは 120)
@@ -12,7 +12,7 @@
 //   dur <秒>                          書き出す長さ
 //   <秒> on <ノート> <強さ 0〜1>       / <秒> off <ノート>
 // 環境変数 BZ_SR=<Hz>: エンジンだけそのサンプルレートで動かし、音程を 48000/BZ_SR 倍にずらす (ユニゾンの試作用)
-//   <秒> ramp <名前> <始め> <終わり> <かける秒>   名前 = shape・strikex・strikey・bowx・bowy・pressure・speed・hardness
+//   <秒> ramp <名前> <始め> <終わり> <かける秒>   名前 = shape・strikex・strikey・hardness
 //                                     (位置は 0〜1。ramp の前と後は、始めと終わりの値のまま)
 #include "../../plugin/Source/CustomShape.h"
 #include "../../plugin/Source/BarBuilder.h"
@@ -131,19 +131,10 @@ int main(int argc, char** argv)
     tab.load(dir + "/tables", {"dome", "saddle", "gutter", "free"});
     tabC.load(dir + "/tables_clamped", {"dome", "saddle", "gutter", "free", "drum"});
     Engine eng;
-    int sustain0 = 0;   // 前のプリセットまでの「持続しなかった」の回数
     eng.init(tab, &tabC);
-    const auto map = readAll(dir + "/bowmap/bowmap.txt");
-    eng.loadBowMap(std::string(map.begin(), map.end()));
-    const auto mapC = readAll(dir + "/bowmap/bowmap_clamped.txt");
-    eng.loadBowMap(std::string(mapC.begin(), mapC.end()), true);
-    const auto mapD = readAll(dir + "/bowmap/bowmap_drum.txt");
-    eng.loadBowMap(std::string(mapD.begin(), mapD.end()), true);
     ShapeTable tabR;  // 棒 (Bar・Rod)
     tabR.load(dir + "/tables_rod", {"bar", "straight", "fork", "triangle", "helix", "wire"});
     eng.setRodTable(tabR);
-    const auto mapR = readAll(dir + "/bowmap/bowmap_rod.txt");
-    eng.loadRodBowMap(std::string(mapR.begin(), mapR.end()));
     {
         const auto airD = readAll(dir + "/tables_clamped/drum_air.bin");
         eng.setDrumAir(reinterpret_cast<const float*>(airD.data()), airD.size() / sizeof(float));
@@ -152,8 +143,6 @@ int main(int argc, char** argv)
     const auto flat = readAll(dir + "/tables/dome.bin");
     const auto mesh = readAll(dir + "/mesh/mesh.bin");
     CustomBuilder builder(eng, std::string(json.begin(), json.end()), flat.data(), flat.size(), mesh.data(), mesh.size(), 0);
-    if (std::getenv("BZ_MALLETONLY")) builder.setMalletOnly(true);  // プラグインと同じ (弓の計算をしない)
-    else builder.setNeedBowMap(true);
     const auto jsonC = readAll(dir + "/tables_clamped/tables.json");
     const auto flatC = readAll(dir + "/tables_clamped/dome.bin");
     const std::string jsonCs(jsonC.begin(), jsonC.end());
@@ -163,11 +152,8 @@ int main(int argc, char** argv)
     const auto jsonR = readAll(dir + "/tables_rod/tables.json");
     BarBuilder barBuilder(eng, std::string(jsonR.begin(), jsonR.end()));
     RodBuilder rodBuilder(eng, std::string(jsonR.begin(), jsonR.end()));
-    if (std::getenv("BZ_MALLETONLY")) barBuilder.setMalletOnly(true);
 
     const std::vector<std::string> surfaces {"Dome", "Saddle", "Gutter", "Free", "Custom", "Drumhead", "Bar", "Rod"};
-    const std::vector<std::string> exciters {"Mallet", "Bow", "Feedback"};
-    const std::vector<std::string> modes {"Low", "Mid", "High"};
     int bad = 0;
     for (int a = 3; a < argc; ++a) {
         const fs::path path = fs::path(argv[a]);
@@ -192,13 +178,7 @@ int main(int argc, char** argv)
             p.surface = indexOf(surfaces, str(s, "surface"));
             drumShapeCustom = p.surface == kDrumSurface;  // 以前の Drumhead は描いた輪郭で鳴っていた
         }
-        // 弓・フィードバックの項目は 2026-12-24 にプラグインから外した (以前のプリセットを調べるときだけ使う)
-        if (has(s, "exciter")) {
-            p.exciter = indexOf(exciters, str(s, "exciter"));
-            p.bowMode = indexOf(modes, str(s, "bowmode"));
-            p.pressure = float(num(s, "pressure"));
-            p.speed = float(num(s, "speed"));
-        }
+        // 弓・フィードバックを使っていた以前のプリセット (exciter など) は、プラグインと同じくマレットで鳴らす
         p.shape = float(num(s, "shape"));
         p.hardness = float(num(s, "hardness"));
         p.decay = float(num(s, "decay"));
@@ -218,7 +198,7 @@ int main(int argc, char** argv)
         }
         {
             auto cm = [&](const char* k, float& dst) { if (has(s, k)) dst = float(num(s, k)) * 0.01f; };
-            cm("strikex", p.strikeX); cm("strikey", p.strikeY); cm("bowx", p.bowX); cm("bowy", p.bowY);
+            cm("strikex", p.strikeX); cm("strikey", p.strikeY);
             cm("pickuplx", p.pickLX); cm("pickuply", p.pickLY); cm("pickuprx", p.pickRX); cm("pickupry", p.pickRY);
             if (has(s, "pickup")) p.pickupManual = str(s, "pickup") == "Manual";
         }
@@ -298,11 +278,7 @@ int main(int argc, char** argv)
                 const auto st = builder.status();
                 if (!st.busy && st.ready && (drumCustom || st.heights == h) && st.outline == o && st.drum == drumCustom
                     && st.clamped == (p.edge == 1 || drumCustom)) {
-                    for (int m = 0; m < 3; ++m) if (!st.bowable[m]) warn += std::string(warn.empty() ? "  may not sustain:" : "") + " " + modes[size_t(m)];
                     secs = st.seconds;
-                    if (!isStandardOutline(o))
-                        warn += "  bow modes " + std::to_string(st.targets[0]) + "/" + std::to_string(st.targets[1]) + "/" +
-                                std::to_string(st.targets[2]);
                     break;
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -338,27 +314,22 @@ int main(int argc, char** argv)
             }
         }
 
-        const bool mallet = p.exciter == int(Exciter::Mallet);
         std::vector<Note> notes;
         double dur;
         std::function<double(double)> shape = [&](double) { return double(p.shape); };
         if (p.envAmount != 0.f || p.lfoDepth != 0.f) morph = false;
         if (morph) {
-            if (mallet) notes = {{0.1, 0, 60, 0.7f}, {0.1, 0, 64, 0.7f}, {0.1, 0, 67, 0.7f}};
-            else notes = {{0.1, 6.5, 60, 0.6f}};
+            notes = {{0.1, 0, 60, 0.7f}, {0.1, 0, 64, 0.7f}, {0.1, 0, 67, 0.7f}};
             dur = 8.0;
             shape = [](double t) { return t < 1 ? 0.0 : t < 3.5 ? (t - 1) / 2.5 : t < 6 ? 1 - (t - 3.5) / 2.5 : 0.0; };
-        } else if (mallet && (p.releaseMute > 0.f || p.tensionBend > 0.f || p.air > 0.f || p.kettle > 0.f || p.shell > 0.f || p.snare > 0.f)) {
+        } else if (p.releaseMute > 0.f || p.tensionBend > 0.f || p.air > 0.f || p.kettle > 0.f || p.shell > 0.f || p.snare > 0.f) {
             // 太鼓の試し弾き: 強さを変えて叩き、少し押さえて離す (Release mute が効くように)。最後は長く押さえる
             notes = {{0.1, 0.4, 48, 1.0f}, {0.8, 0.4, 48, 0.4f}, {1.5, 0.4, 55, 0.8f}, {2.2, 0.4, 43, 1.0f},
                      {3.0, 0.12, 60, 0.9f}, {3.25, 0.12, 60, 0.5f}, {3.5, 0.12, 60, 0.7f}, {3.9, 2.5, 48, 1.0f}};
             dur = 7.0;
-        } else if (mallet) {
+        } else {
             notes = {{0.1, 0, 48, 0.7f}, {1.6, 0, 60, 0.7f}, {3.1, 0, 72, 0.7f}, {4.6, 0, 60, 0.7f}, {4.6, 0, 64, 0.7f}, {4.6, 0, 67, 0.7f}};
             dur = 8.0;
-        } else {
-            notes = {{0.1, 2.5, 48, 0.6f}, {3.1, 2.5, 60, 0.6f}, {6.1, 2.5, 72, 0.6f}};
-            dur = 9.5;
         }
         std::vector<Ramp> ramps;
         if (const char* sc = std::getenv("BZ_SCRIPT")) {
@@ -376,7 +347,6 @@ int main(int argc, char** argv)
 
         // BZ_SR: エンジンだけ別のサンプルレートで動かす (書き出しは 48kHz のまま)。音程が 48000/BZ_SR 倍になる (ユニゾンの試作)
         eng.prepare(std::getenv("BZ_SR") ? std::atof(std::getenv("BZ_SR")) : double(SR));
-        sustain0 = eng.sustainWarning().count;
         eng.setParams(p);
         const int n = int(dur * SR);
         std::vector<float> out(size_t(n), 0.f), outR(size_t(n), 0.f);
@@ -400,10 +370,6 @@ int main(int argc, char** argv)
                 if (r.name == "shape") q.shape = v;
                 else if (r.name == "strikex") q.strikeX = v;
                 else if (r.name == "strikey") q.strikeY = v;
-                else if (r.name == "bowx") q.bowX = v;
-                else if (r.name == "bowy") q.bowY = v;
-                else if (r.name == "pressure") q.pressure = v;
-                else if (r.name == "speed") q.speed = v;
                 else if (r.name == "hardness") q.hardness = v;
                 else throw std::runtime_error("unknown ramp " + r.name);
             }
@@ -434,10 +400,10 @@ int main(int argc, char** argv)
         // 右/左の音量 (dB。右は Width で混ぜた後) と、左右を足したときの増え方 (+3dB = 無相関、+6dB = 同じ音、それ未満は打ち消し)
         char lr[96];
         std::snprintf(lr, sizeof lr, "  R/L %+.1f dB  L+R %+.1f dB", 10 * std::log10(eR / eL), 10 * std::log10(eS / (eL + eR)) + 3.0);
-        // 音ごとの RMS (打鍵から 0.1〜1.0 秒、弓は 0.5〜2.0 秒)
+        // 音ごとの RMS (打鍵から 0.1〜1.0 秒)
         std::string rms;
         if (!morph) {
-            const double a0 = mallet ? 0.1 : 0.5, a1 = mallet ? 1.0 : 2.0;
+            const double a0 = 0.1, a1 = 1.0;
             for (size_t j = 0; j < notes.size(); ++j) {
                 if (j > 0 && notes[j].t == notes[j - 1].t) continue;
                 double e = 0;
@@ -483,11 +449,8 @@ int main(int argc, char** argv)
             if (nan) ++bad;
             continue;
         }
-        const auto sw = eng.sustainWarning();
-        const std::string sus = sw.count > sustain0 ? "  not sustained x" + std::to_string(sw.count - sustain0) + " (last note " + std::to_string(sw.note) + ")" : "";
-        sustain0 = sw.count;
-        std::printf("%-34s peak %6.1f dBFS  RMS%s%s%s%s%s%s\n", name.c_str(), 20 * std::log10(std::max(peak, 1e-9f)), rms.c_str(), lr,
-                    nan ? "  NaN!" : "", warn.c_str(), sus.c_str(), useFx ? "  fx" : "");
+        std::printf("%-34s peak %6.1f dBFS  RMS%s%s%s%s%s\n", name.c_str(), 20 * std::log10(std::max(peak, 1e-9f)), rms.c_str(), lr,
+                    nan ? "  NaN!" : "", warn.c_str(), useFx ? "  fx" : "");
         if (secs > 0) std::printf("%34s (shape %.1f s)\n", "", secs);
         if (nan || peak > 1.f) ++bad;
         writeWav((fs::path(outDir) / (name + ".wav")).string(), out, outR, SR);

@@ -1,6 +1,6 @@
 // 描いた形 (Custom) の差し替えを、実時間で音を作りながら確かめる (ステップ5-3a)。
-// 弓で C4 を押さえたまま、マレットで E4 を 0.75 秒ごとに叩く。0 秒に形 A、12 秒に形 B の計算を頼む。
-// 押さえた弓の音は発音時の形のまま、次に叩いた音から新しい形になるはず。NaN・跳び (クリック) を調べ、WAV を書く。
+// マレットで E4 を 0.75 秒ごとに叩く。0 秒に形 A、12 秒に形 B の計算を頼む。
+// 鳴っている音は発音時の形のまま、次に叩いた音から新しい形になるはず。NaN・跳び (クリック) を調べ、WAV を書く。
 // (打鍵から 30ms 以内は立ち上がりなので跳びに数えない)
 // 使い方: customrender <data ディレクトリ> <出力 WAV> [スレッド数]
 #include "../../plugin/Source/CustomShape.h"
@@ -49,8 +49,6 @@ int main(int argc, char** argv)
     tab.load(dir + "/tables", {"dome", "saddle", "gutter", "free"});
     Engine eng;
     eng.init(tab);
-    const auto map = readAll(dir + "/bowmap/bowmap.txt");
-    eng.loadBowMap(std::string(map.begin(), map.end()));
     eng.prepare(SR);
 
     const auto json = readAll(dir + "/tables/tables.json");
@@ -71,26 +69,13 @@ int main(int argc, char** argv)
     out.reserve(size_t(DUR * SR));
     const auto t0 = Clock::now();
     double nextMallet = 0.5;
-    bool bowOn = false, reqB = false, wasBusy = false, wasPreview = false;
+    bool reqB = false, wasBusy = false, wasPreview = false;
     std::vector<double> onsets;  // 打鍵の時刻 (打鍵直後の立ち上がりは跳びに数えない)
-    // BZ_LAZYMAP=1: 最初はマレットだけのつもりで地図を作らせず、10 秒で弓の地図を頼む
-    const bool lazy = std::getenv("BZ_LAZYMAP") != nullptr;
-    builder.setNeedBowMap(!lazy);
-    bool lazyOn = !lazy;
     builder.request(shapeA);
     std::printf("0.0 秒: 形 A (角) を依頼\n");
     for (int b = 0; b < int(DUR * SR / BLOCK); ++b) {
         const double t = double(b) * BLOCK / SR;
-        if (!bowOn && t >= 0.2) {
-            p.exciter = int(Exciter::Bow); p.bowMode = 0;
-            eng.setParams(p);
-            eng.noteOn(60, 0.6f);
-            onsets.push_back(t);
-            bowOn = true;
-        }
         if (t >= nextMallet) {
-            p.exciter = int(Exciter::Mallet);
-            eng.setParams(p);
             eng.noteOn(64, 0.8f);
             onsets.push_back(t);
             nextMallet += 0.75;
@@ -100,18 +85,12 @@ int main(int argc, char** argv)
             reqB = true;
             std::printf("12.0 秒: 形 B (ガター) を依頼\n");
         }
-        if (t >= 24.0 && bowOn) { eng.noteOff(60); bowOn = false; }
-        if (!lazyOn && t >= 10.0) {
-            builder.setNeedBowMap(true);
-            lazyOn = true;
-            std::printf("10.0 秒: 弓の地図を頼む (地図あり %d)\n", builder.status().bowMapped);
-        }
         const auto st = builder.status();
         if (st.preview && !wasPreview)
             std::printf("%.1f 秒: 試し鳴らしを渡した (%.1f 秒)\n", t, st.previewSeconds);
         wasPreview = st.preview;
         if (wasBusy && !st.busy)
-            std::printf("%.1f 秒: 計算終了 (%.1f 秒)  地図 %d  鳴る: Low %d Mid %d High %d\n", t, st.seconds, st.bowMapped, st.bowable[0], st.bowable[1], st.bowable[2]);
+            std::printf("%.1f 秒: 計算終了 (%.1f 秒)\n", t, st.seconds);
         wasBusy = st.busy;
         out.resize(out.size() + BLOCK);
         eng.render(out.data() + out.size() - BLOCK, BLOCK);
