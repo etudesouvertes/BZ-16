@@ -98,6 +98,8 @@ public:
     // 弓の地図が要るか (励振が弓・フィードバックのとき true)。音を作るスレッドから毎ブロック呼んでよい (ロックなし)。
     // マレットだけのうちは地図を作らず (約1〜1.5秒の短縮)、弓・フィードバックに切り替えたときに作る
     void setNeedBowMap(bool b) { needBow.store(b); }
+    // マレットだけで使う (プラグイン)。輪郭ごとの弓のモード選び (約 1 秒) もしない。最初の request の前に呼ぶ
+    void setMalletOnly(bool b) { malletOnly.store(b); }
 
     Status status() const
     {
@@ -162,6 +164,7 @@ private:
     Status st;
     std::atomic<int> initDone {0}, femDone {0}, mapDone {0};
     std::atomic<bool> newer {false};  // 計算中に新しい形が頼まれた
+    std::atomic<bool> malletOnly {false};
     std::atomic<bool> needBow {false}; // 弓の地図が要る (励振が弓・フィードバック)
     std::atomic<bool> wantClamped {false}; // 縁を固定した板にする (音を作るスレッドが書く)
     std::atomic<bool> builtClamped {false};         // いま鳴っている (計算を始めた) 形の縁 (作る側だけが書く。最初の枠は自由端の平板)
@@ -319,7 +322,7 @@ private:
                 base.poly = poly;
                 base.cands = outline::mapCandidates(poly, base.mesh.norm);
                 setTableHeader();
-                chooseTargets();
+                if (!malletOnly.load()) chooseTargets();
             }
             base.valid = true;
         }

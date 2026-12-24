@@ -63,6 +63,7 @@ BZ16Processor::BZ16Processor()
         const char* mapR = TablesRodData::getNamedResource("bowmap_rod_txt", size);
         engine.loadRodBowMap(std::string(mapR, size_t(size)));
         barBuilder = std::make_unique<bz16::BarBuilder>(engine, tablesJsonR);
+        barBuilder->setMalletOnly(true);
         barBuilder->request(bz16::barDefaultCtrl());  // 計算は Bar profile: Custom を使うまで待つ
         tuneSaver = std::make_unique<TuneSaver>(*this);
         tuneSaver->startTimer(200);
@@ -76,6 +77,7 @@ BZ16Processor::BZ16Processor()
     builder = std::make_unique<bz16::CustomBuilder>(engine, tablesJson, flat, size_t(flatSize), mesh, size_t(meshSize));
     const char* flatC = TablesClampedData::getNamedResource("dome_bin", flatSize);
     builder->setClampedData(tablesJsonC, flatC, size_t(flatSize));
+    builder->setMalletOnly(true);
 
     // 工場出荷のプリセット: ファイル名 "NN Category - Name.bz16" の順に並べ、名前は "Category - Name"
     for (int i = 0; i < FactoryPresets::namedResourceListSize; ++i) {
@@ -227,7 +229,6 @@ void BZ16Processor::setCustomShape(const Heights& h, const Outline& oIn)
     updateCustomFlags();
     builder->setClamped(apvts.getRawParameterValue("edge")->load() > 0.5f);
     builder->setDrum(drumOutlineCustom());
-    builder->setNeedBowMap(int(apvts.getRawParameterValue("exciter")->load()) != int(bz16::Exciter::Mallet));
     builder->request(getCustomHeights(), getCustomOutline());
 }
 
@@ -276,14 +277,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
                                                  StringArray {"Straight", "Fork", "Triangle", "Helix", "Wire", "Custom"}, 0));
     // Body が Bar のときの裏の削り (ID は以前の名前のまま)。Standard: 既存の Bar、Custom: Shape ページで描いた削り (Morph 0 は削らない棒、1 で描いた形)
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"barprofile", 1}, "Bar shape", StringArray {"Standard", "Custom"}, 0));
-    l.add(std::make_unique<AudioParameterChoice>(ParameterID {"exciter", 1}, "Exciter",
-                                                 StringArray {"Mallet", "Bow", "Feedback"}, 0));
-    l.add(std::make_unique<AudioParameterChoice>(ParameterID {"bowmode", 1}, "Bow mode",
-                                                 StringArray {"Low", "Mid", "High"}, 0));
-    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"pressure", 1}, "Pressure",
-                                                NormalisableRange<float>(0.7f, 3.f, 0.f, 0.5f), 1.f, times));
-    l.add(std::make_unique<AudioParameterFloat>(ParameterID {"speed", 1}, "Speed",
-                                                NormalisableRange<float>(0.5f, 1.4f, 0.f, 1.f), 1.f, times));
+    // 弓・フィードバック (exciter・bowmode・pressure・speed・bowx・bowy) は 2026-12-24 に外した。以前の曲・プリセットのこれらの値は読み飛ばし、マレットで鳴る
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"shape", 1}, "Morph", NormalisableRange<float>(0.f, 1.f), 0.f, plain));
     {
         StringArray ms;
@@ -337,7 +331,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"releasemute", 1}, "Release mute", NormalisableRange<float>(0.f, 1.f), 0.f,
                                                 AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
                                                     return v <= 0.f ? String("Off") : String(bz16::Engine::releaseT60(v), 2) + " s"; })));
-    // 打点・弓・収音点の位置 (cm、今の輪郭の上の座標。ほかの輪郭では輪郭に合わせて写す)
+    // 打点・収音点の位置 (cm、今の輪郭の上の座標。ほかの輪郭では輪郭に合わせて写す)
     {
         auto pos = [&](const char* id, const char* name, double def) {
             l.add(std::make_unique<AudioParameterFloat>(ParameterID {id, 1}, name, NormalisableRange<float>(-15.f, 15.f, 0.f), float(def * 100)));
@@ -345,8 +339,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
         using P = bz16::Positions;
         pos("strikex", "Strike X", P::strikeX);
         pos("strikey", "Strike Y", P::strikeY);
-        pos("bowx", "Bow X", P::bowX);
-        pos("bowy", "Bow Y", P::bowY);
         l.add(std::make_unique<AudioParameterChoice>(ParameterID {"pickup", 1}, "Pickup", StringArray {"Auto", "Manual"}, 0));
         pos("pickuplx", "Pickup L X", P::pickupX);
         pos("pickuply", "Pickup L Y", P::pickupY);
@@ -505,10 +497,7 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     p.shape = apvts.getRawParameterValue("shape")->load();
     p.hardness = apvts.getRawParameterValue("hardness")->load();
     p.decay = apvts.getRawParameterValue("decay")->load();
-    p.exciter = int(apvts.getRawParameterValue("exciter")->load());
-    p.bowMode = int(apvts.getRawParameterValue("bowmode")->load());
-    p.pressure = apvts.getRawParameterValue("pressure")->load();
-    p.speed = apvts.getRawParameterValue("speed")->load();
+    p.exciter = int(bz16::Exciter::Mallet);  // プラグインで使うのはマレットだけ
     p.material = int(apvts.getRawParameterValue("material")->load());
     p.mallet = int(apvts.getRawParameterValue("mallet")->load());
     p.edge = int(apvts.getRawParameterValue("edge")->load());
@@ -540,13 +529,11 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     {
         auto cm = [&](const char* id) { return apvts.getRawParameterValue(id)->load() * 0.01f; };
         p.strikeX = cm("strikex"); p.strikeY = cm("strikey");
-        p.bowX = cm("bowx"); p.bowY = cm("bowy");
         p.pickupManual = apvts.getRawParameterValue("pickup")->load() > 0.5f;
         p.pickLX = cm("pickuplx"); p.pickLY = cm("pickuply");
         p.pickRX = cm("pickuprx"); p.pickRY = cm("pickupry");
     }
     engine.setParams(p);
-    builder->setNeedBowMap(p.exciter != int(bz16::Exciter::Mallet));
     builder->setClamped(p.edge == int(bz16::Edge::Clamped));  // 変わったら描いた形を計算し直す
     builder->setDrum(drumOutlineCustom());                      // Plate の Custom と Drum の Custom を切り替えても計算し直す
     if (isNonRealtime()) waitForShapes(p);
@@ -562,6 +549,8 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     };
     if (pendingSoundOff.exchange(false)) {
         engine.allSoundOff();
+        engine.clearPressure();
+        channelPressure.store(0.f);
         engine.setSustain(false);  // 止めた後に、踏んだまま・曲げたままにならないように
         setBend(0.f);
         fxClearAt = 0;
@@ -580,7 +569,7 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
         if (msg.isNoteOn()) engine.noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
         else if (msg.isNoteOff()) engine.noteOff(msg.getNoteNumber());
         else if (msg.isAllSoundOff()) { engine.allSoundOff(); fxClearAt = juce::jlimit(0, juce::jmax(0, n - 1), at); }  // CC120: 残響も含めてすぐ止める
-        else if (msg.isAllNotesOff()) engine.allNotesOff();  // CC123 (DAW の停止など): 全部離鍵 (弓が鳴り続けないように)
+        else if (msg.isAllNotesOff()) engine.allNotesOff();  // CC123 (DAW の停止など): 全部離鍵
         else if (msg.isController() && msg.getControllerNumber() == 1) {
             // モジュレーションホイール → 変形量 (次のブロックから)
             wheel.store(float(msg.getControllerValue()) / 127.f);
@@ -591,8 +580,10 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
             setBend(float(w) / (w > 0 ? 8191.f : 8192.f));
         } else if (msg.isController() && msg.getControllerNumber() == 64) {
             engine.setSustain(msg.getControllerValue() >= 64);
-        } else if (msg.isResetAllControllers()) {  // CC121: ペダルとピッチベンドを戻す
+        } else if (msg.isResetAllControllers()) {  // CC121: ペダル・ピッチベンド・アフタータッチを戻す
             engine.setSustain(false);
+            engine.clearPressure();
+            channelPressure.store(0.f);
             setBend(0.f);
         } else if (msg.isChannelPressure()) {
             channelPressure.store(float(msg.getChannelPressureValue()) / 127.f);
@@ -659,13 +650,15 @@ void BZ16Processor::setStateInformation(const void* data, int sizeInBytes)
             xml->removeAttribute("uiScale");
             auto st = juce::ValueTree::fromXml(*xml);
             convertOldSurface(st);
+            // 外したパラメーター (弓・フィードバック) は残さない
+            for (const char* id : {"exciter", "bowmode", "pressure", "speed", "bowx", "bowy"})
+                if (const auto old = st.getChildWithProperty("id", id); old.isValid()) st.removeChild(old, nullptr);
             if (barBuilder) barBuilder->cancelTune();  // 前の状態での Tune の結果で上書きしない
             apvts.replaceState(st);
             // 描いた形は保存していないので計算し直す (約10秒。その間 Custom は前の形)
             updateCustomFlags();
             builder->setClamped(apvts.getRawParameterValue("edge")->load() > 0.5f);
             builder->setDrum(drumOutlineCustom());
-            builder->setNeedBowMap(int(apvts.getRawParameterValue("exciter")->load()) != int(bz16::Exciter::Mallet));
             builder->request(getCustomHeights(), getCustomOutline());
             requestBar();
             requestRod();
@@ -752,7 +745,7 @@ juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce:
         if (!rp || rp->getParameterID() == "fxenable") continue;
         if (!params.hasProperty(rp->getParameterID())) {
             // ないものは今の値のまま。ただし後から足したマレットの種類・縁・位置は、ない古いファイルでは既定 (以前の音) にする
-            static const juce::StringArray resetIfMissing {"mallet", "edge", "rodshape", "barprofile", "drumshape", "strikex", "strikey", "bowx", "bowy", "pickup",
+            static const juce::StringArray resetIfMissing {"mallet", "edge", "rodshape", "barprofile", "drumshape", "strikex", "strikey", "pickup",
                                                            "pickuplx", "pickuply", "pickuprx", "pickupry", "tensionbend", "releasemute", "air", "kettle", "shell", "shelltune", "snare",
                                                            "unison", "unidetune", "unispread", "bendrange", "lowbright"};
             // エフェクトがない古いファイルは、エフェクトを全部既定 (Off) にする

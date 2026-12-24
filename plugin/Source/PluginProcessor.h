@@ -73,10 +73,8 @@ public:
     const juce::Array<FactoryPreset>& factoryPresets() const { return factory; }
     static juce::File presetFolder();  // 書類/Etudes ouvertes/BZ-16/Presets
 
-    // 今の曲面・Bow mode・変形量で、弓の位置のモード値が既定の位置の何倍か (Position ページの警告用)
-    float bowCoupling() const { return engine.bowCoupling(); }
+    // 縁を固定した板で、打点・収音点の動きやすさが既定の位置の何倍か (Position ページの警告用)
     float edgeCoupling(int i) const { return engine.edgeCoupling(i); }
-    bz16::Engine::SustainWarning sustainWarning() const { return engine.sustainWarning(); }  // 狙ったモードで持続しなかった音
     // 画面下の鍵盤 (Mini Keyboard) を出すか。隠しても PC キーボードでは弾ける。プロジェクトに保存する
     std::atomic<bool> miniKeyboardShown {true};
     bool defaultMiniKeyboardShown() const { return wrapperType != wrapperType_VST3; }  // DAW では最初は隠す (AD-6 と同じ)

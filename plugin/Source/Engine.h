@@ -846,7 +846,9 @@ public:
         v->released = false;
         v->sustained = false;
         v->muteMix = 0;
+        v->press = 0;  // 押し込みは打鍵ごとに 0 から (打ち直しでは、残りをなめらかに戻す)
         if (fresh) {
+            v->pressCur = 0;
             v->k = voiceK(*v);
             // 弓・フィードバックの音程は、落ち着いた後の形 (エンベロープが戻った後・LFO の中心) で鍵盤に合わせる
             // (打鍵の瞬間の形で合わせると、エンベロープが戻った持続部分の音程がずれる)
@@ -935,7 +937,6 @@ public:
             v->fb0 = float(op.fb * r);
             v->vb0 = float(op.vb);
             v->fbGain0 = float(0.05 * r);
-            v->press = 0.f;
             if (fresh) { v->pm = pressureMul(*v); v->sm = speedMul(*v); }
             applyBowMul(*v);
             v->gateTarget = 1.f;
@@ -1031,12 +1032,19 @@ public:
         }
     }
 
-    // アフタータッチ (0〜1)。弓圧・弓速・フィードバックの強さを最大 1.3 倍 (弓圧は 3 倍、弓速は 1.4 倍まで)
+    // アフタータッチ (0〜1): 変形量を今の値から 1 へ寄せる (ホイールと同じ向き。押し込むと板が曲がる)。
+    // チャンネルは全部のボイス、ポリはその鍵のボイスだけ。30ms でなめらかに追従する
     void setChannelPressure(float p) { chanPress = std::clamp(p, 0.f, 1.f); }
     void setPolyPressure(int note, float p)
     {
         for (auto& v : voices)
             if (v.active && v.note == note) v.press = std::clamp(p, 0.f, 1.f);
+    }
+    // CC121・ホストの reset: 押し込みを戻す
+    void clearPressure()
+    {
+        chanPress = 0.f;
+        for (auto& v : voices) v.press = 0.f;
     }
 
     // 試験用: マレットの物理モデルで接触していたサンプル数の最大 (内部レート)
@@ -1138,7 +1146,8 @@ private:
         // 弓・フィードバック
         float fb = 0, vb = 0, gate = 0, gateTarget = 0, fbGain = 0, kickAmp = 0, vd = 0;
         float fb0 = 0, vb0 = 0, fbGain0 = 0;  // 倍率をかける前 (地図の動作点を音程に合わせた値)
-        float pm = 1, sm = 1, press = 0;       // 弓圧・弓速の倍率 (なめらかに追従)、ポリのアフタータッチ
+        float pm = 1, sm = 1;                  // 弓圧・弓速の倍率 (なめらかに追従)
+        float press = 0, pressCur = 0;         // ポリのアフタータッチ (変形量に効く) と、なめらかに追う値
         float k = 0;                           // このボイスの変形量
         float envTime = 0, lfoPhase = 0;       // 打鍵からの時間 (秒)、LFO の位相 (ラジアン)
         int rampLen = 1, elapsed = 0, kick = 0;
@@ -1376,18 +1385,12 @@ private:
     }
     Decimator2 dec, decR;
     float chanPress = 0;
-    // 弓圧は 3 倍、弓速は 1.4 倍まで (アフタータッチ込み)。弓速を下げて弓圧を上げると倍音が増える (harmonicopt bowgrid)
-    static constexpr float kAfterDepth = 0.3f, kPressMax = 3.f, kSpeedMax = 1.4f;
+    // 弓圧は 3 倍、弓速は 1.4 倍まで。弓速を下げて弓圧を上げると倍音が増える (harmonicopt bowgrid)
+    static constexpr float kPressMax = 3.f, kSpeedMax = 1.4f;
     static constexpr float kPosCompMax = 4.f, kPosCompMin = 0.25f;
 
-    float pressureMul(const Voice& v) const
-    {
-        return std::min(kPressMax, params.pressure * (1.f + kAfterDepth * std::max(chanPress, v.press)));
-    }
-    float speedMul(const Voice& v) const
-    {
-        return std::min(kSpeedMax, params.speed * (1.f + kAfterDepth * std::max(chanPress, v.press)));
-    }
+    float pressureMul(const Voice&) const { return std::min(kPressMax, params.pressure); }
+    float speedMul(const Voice&) const { return std::min(kSpeedMax, params.speed); }
     void applyBowMul(Voice& v)
     {
         // posComp: フィードバックの位置を動かした分の補正 (既定の位置でのモード値 / 今の位置のモード値)。
@@ -1399,8 +1402,12 @@ private:
     }
     float kCur = 0, kAlpha = 0.1f, kVoiceAlpha = 0.5f, gateStep = 0.001f;
 
-    // Morph とモジュレーションホイールで決まる変形量
-    float wantK() const { return params.shape + std::clamp(params.wheel, 0.f, 1.f) * (1.f - params.shape); }
+    // Morph・モジュレーションホイール・チャンネルのアフタータッチで決まる変形量 (どれも 1 へ寄せる)
+    float wantK() const
+    {
+        const float k = params.shape + std::clamp(params.wheel, 0.f, 1.f) * (1.f - params.shape);
+        return k + chanPress * (1.f - k);
+    }
 
     // 落ち着いた後の変形量 (エンベロープが戻った後、Hold なら上がりきった後。LFO は中心)
     float restK() const
@@ -1416,7 +1423,8 @@ private:
         if (t < a) e = t / a;
         else if (d >= kEnvHold) e = 1.f;
         else e = std::exp(-3.f * (t - a) / d);
-        return std::clamp(kCur + params.envAmount * e + params.lfoDepth * std::sin(v.lfoPhase), 0.f, 1.f);
+        const float base = kCur + v.pressCur * (1.f - kCur);  // ポリのアフタータッチはその鍵だけ
+        return std::clamp(base + params.envAmount * e + params.lfoDepth * std::sin(v.lfoPhase), 0.f, 1.f);
     }
     int blockPos = 0;
 
@@ -1664,6 +1672,10 @@ private:
                 v.lfoPhase += 6.2831853f * std::max(0.f, params.lfoRate) * blockSec;
                 if (v.lfoPhase > 6.2831853f) v.lfoPhase -= 6.2831853f;
                 // 自動化を使わないときは共通の変形量そのまま (以前と同じ音)。使うときは打ち直しの跳びをならす
+                if (v.pressCur != v.press) {
+                    v.pressCur += kAlpha * (v.press - v.pressCur);
+                    if (std::abs(v.press - v.pressCur) < 1e-4f) v.pressCur = v.press;
+                }
                 if (params.envAmount == 0.f && params.lfoDepth == 0.f) v.k = voiceK(v);
                 else v.k += kVoiceAlpha * (voiceK(v) - v.k);
             }

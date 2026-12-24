@@ -17,8 +17,8 @@ Mat mul(const Mat& a, const Mat& b)
 Mat rotX(double a) { const double c = std::cos(a), s = std::sin(a); return {1, 0, 0, 0, c, -s, 0, s, c}; }
 Mat rotZ(double a) { const double c = std::cos(a), s = std::sin(a); return {c, -s, 0, s, c, 0, 0, 0, 1}; }
 
-const juce::Colour kColours[4] = {juce::Colour(0xffe0893a), juce::Colour(0xff4fc3d9), juce::Colour(0xffe8e8e8), juce::Colour(0xffa8b0bc)};
-const char* kLetters[4] = {"S", "B", "L", "R"};
+const juce::Colour kColours[3] = {juce::Colour(0xffe0893a), juce::Colour(0xffe8e8e8), juce::Colour(0xffa8b0bc)};
+const char* kLetters[3] = {"S", "L", "R"};
 const char* kRodNames[] = {"Straight", "Fork", "Triangle", "Helix", "Wire"};
 constexpr double kBarExaggerate = 2.0;  // Bar の厚さの強調
 const juce::Colour kAccent(0xffe0893a);
@@ -254,8 +254,7 @@ void RodView::timerCallback()
         rodCtrl = rodEdit ? proc.getRodCtrl() : axis >= 1 && axis <= 4 ? bz16::rodcurve::preset(bz16::rodcurve::Preset(axis - 1)) : bz16::RodCtrl {};
     // Tune の結果の保存はプロセッサーが行う (BZ16Processor::TuneSaver。画面を閉じていても保存するため)
     if (dragIdx < 0) ctrl = proc.getBarCtrl();
-    juce::String key = juce::String(axis) + "/" + juce::String(param("shape"), 3) + "/" + juce::String(int(param("exciter")))
-                       + "/" + juce::String(int(param("bowmode"))) + "/" + juce::String(Lang::version()) + "/" + juce::String(int(barCustom()))
+    juce::String key = juce::String(axis) + "/" + juce::String(param("shape"), 3) + "/" + juce::String(Lang::version()) + "/" + juce::String(int(barCustom()))
                        + "/" + juce::String(int(status.busy)) + juce::String(int(status.tuning)) + juce::String(int(status.ready))
                        + "/" + juce::String(status.seconds, 3);
     for (double c : ctrl) key << "/" << juce::String(c, 4);
@@ -507,15 +506,13 @@ void RodView::paint3D(juce::Graphics& g, juce::Rectangle<float> area, int axis)
 {
     const auto& geo = RodGeometry::get();
     const auto sp = bz16::Engine::rodSpots(axis);
-    const bool mallet = int(param("exciter")) == int(bz16::Exciter::Mallet);
-    const int bm = juce::jlimit(0, 2, int(param("bowmode")));
     auto frac = [](double x) { return juce::jlimit(0.0, 1.0, (x + 0.12) / 0.24); };
-    const double sPts[4] = {frac(sp.strikeX), frac(sp.bowX[bm]), frac(mallet ? sp.pickupX : sp.bowPickupX), frac(mallet ? sp.pickupRX : sp.bowPickupRX)};
+    const double sPts[3] = {frac(sp.strikeX), frac(sp.pickupX), frac(sp.pickupRX)};
     const V3 light {0.35, -0.55, 0.75};
 
     struct Quad { std::array<V3, 4> p; double depth; float shade; };
     std::vector<Quad> quads;
-    std::array<V3, 4> marks;
+    std::array<V3, 3> marks;
     double radius = 0.05;
 
     if (axis == 0) {  // Bar: 上の面は平ら、裏を削る (厚さは強調)
@@ -542,7 +539,7 @@ void RodView::paint3D(juce::Graphics& g, juce::Rectangle<float> area, int axis)
         add({xs(n), -W, 0}, {xs(n), -W, -th(n)}, {xs(n), W, -th(n)}, {xs(n), W, 0});
         for (auto& q : quads)
             for (auto& v : q.p) v.z += 0.5 * T;  // 厚さの中ほどを回転の中心に
-        for (int i = 0; i < 4; ++i) marks[size_t(i)] = {-0.5 * L + L * sPts[i], 0, 0.5 * T};
+        for (int i = 0; i < 3; ++i) marks[size_t(i)] = {-0.5 * L + L * sPts[i], 0, 0.5 * T};
         radius = 0.5 * L;
     } else {  // Rod: 中心線を細い四角柱でつなぐ代わりに、太い線を奥から描く
         // 描いた Rod は今の曲げ・ねじれ (ドラッグ中の値) の中心線
@@ -558,7 +555,7 @@ void RodView::paint3D(juce::Graphics& g, juce::Rectangle<float> area, int axis)
             const auto& b = pts[i + 1];
             return V3 {a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])};
         };
-        for (int i = 0; i < 4; ++i) marks[size_t(i)] = along(sPts[i]);
+        for (int i = 0; i < 3; ++i) marks[size_t(i)] = along(sPts[i]);
         const double sc = 0.38 * std::min(area.getWidth(), area.getHeight()) / radius * zoom;
         // 中心線を短いひと続き (kRun 区間) に分け、奥のひと続きから描く。区間ごとに縁取ると継ぎ目に筋が出るので、
         // ひと続きを 1 本の線として縁取り→塗りの順に描く
@@ -622,18 +619,17 @@ void RodView::paint3D(juce::Graphics& g, juce::Rectangle<float> area, int axis)
     }
 
     // 印 (少し上にずらして、棒への線を引く)
-    const juce::Point<float> offs[4] = {{0, -22}, {0, 22}, {14, -22}, {-14, -22}};
-    for (int pt = 0; pt < 4; ++pt) {
-        const bool used = pt == 0 ? mallet : pt == 1 ? !mallet : true;
+    const juce::Point<float> offs[3] = {{0, -22}, {14, -22}, {-14, -22}};
+    for (int pt = 0; pt < 3; ++pt) {
         const auto at = proj(rotate(marks[size_t(pt)]));
         const auto c = at + offs[pt];
         const float R = 9.f;
-        g.setColour(kColours[pt].withAlpha(used ? 0.8f : 0.3f));
+        g.setColour(kColours[pt].withAlpha(0.8f));
         g.drawLine({at, c}, 1.5f);
         const juce::Rectangle<float> rr(c.x - R, c.y - R, 2 * R, 2 * R);
         g.setColour(juce::Colour(0xff1e2126));
         g.fillEllipse(rr.expanded(2.f));
-        g.setColour(kColours[pt].withAlpha(used ? 1.f : 0.35f));
+        g.setColour(kColours[pt]);
         g.fillEllipse(rr);
         g.setColour(juce::Colour(0xff1e2126));
         g.setFont(juce::FontOptions(12.f, juce::Font::bold));
@@ -784,8 +780,8 @@ void RodView::paintInfo(juce::Graphics& g, juce::Rectangle<int> area, int axis)
         static const char* descJa[] = {"まっすぐな棒", "中央で U 字に曲げた棒（音叉の形）", "三角形に曲げた棒（トライアングル）", "3 巻きのらせん", "自由に曲げた針金"};
         static const char* descEn[] = {"A straight rod", "Bent into a U in the middle (a tuning fork)", "Bent into a triangle", "A coil of three turns", "A freely bent wire"};
         if (cust)
-            line(tr("曲げとねじれで描いた形。鋼の丸い棒（長さ 60 cm・直径 8 mm）、両端は自由。Morph は効きません。弓・フィードバックで鳴らすモードは形ごとに自動で選びます。",
-                    "The shape drawn by bend and twist. Round steel rod (60 cm long, 8 mm across), free at both ends. Morph has no effect. The modes played by the bow and feedback are chosen for each shape."),
+            line(tr("曲げとねじれで描いた形。鋼の丸い棒（長さ 60 cm・直径 8 mm）、両端は自由。Morph は効きません。",
+                    "The shape drawn by bend and twist. Round steel rod (60 cm long, 8 mm across), free at both ends. Morph has no effect."),
                  13.f, dim, 40);
         else
             line(juce::String::fromUTF8(Lang::isJapanese() ? descJa[axis - 1] : descEn[axis - 1])
@@ -823,49 +819,15 @@ void RodView::paintInfo(juce::Graphics& g, juce::Rectangle<int> area, int axis)
         line(tr("ほぼ同じ高さのモードの対（向きの違う曲げ）は 1 つにまとめています。", "Near-equal pairs (bending in two directions) are shown once."), 12.f, dim, 20);
     area.removeFromTop(8);
 
-    // 弓・フィードバックで鳴らすモード
-    line(tr("弓・フィードバックで鳴らすモード（Bow mode）", "Modes played by the bow and feedback (Bow mode)"), 14.f, head, 22, true);
-    juce::String bm;
-    const char* names[] = {"Low", "Mid", "High"};
-    for (int i = 0; i < 3; ++i) {
-        const int m = axis >= bz16::kRodCustomAxis ? rodStatus.targets[i] : bz16::kBowModesRod[axis][i];
-        if (m >= 0 && size_t(m) < f.size() && f[size_t(m)] < 1e5) bm << (i ? "      " : "") << names[i] << "  " << juce::String(f[size_t(m)] / f0, 2);
-    }
-    line(bm, 14.f, white, 24);
-    juce::String note = tr("鍵盤の音程になるのは、マレットではいちばん低いモード、弓・フィードバックでは鳴らすモードです。",
-                           "With the mallet the lowest mode is at the key pitch; with the bow and feedback, the played mode is.");
-    if (axis == 4)
-        note << tr("Helix の Low はいちばん低いモードではなく、その次のモードです（いちばん低いモードは弓で鳴りません）。",
-                   " On Helix, Low is the second-lowest mode (the lowest cannot be bowed).");
-    line(note, 12.f, dim, axis == 0 ? 50 : 32);
-    if (axis >= bz16::kRodCustomAxis && rodStatus.ready) {
-        juce::String warn;
-        for (int i = 0; i < 3; ++i)
-            if (!rodStatus.bowable[i]) warn << (warn.isEmpty() ? "" : ", ") << names[i];
-        if (warn.isNotEmpty())
-            line(tr("この形では弓・フィードバックの ", "With this shape, bow / feedback ") + warn + tr(" が持続しないかもしれません", " may not sustain"), 12.f, kAccent, 20);
-    }
+    line(tr("いちばん低いモードが鍵盤の音程になります。", "The lowest mode is at the key pitch."), 12.f, dim, 20);
     area.removeFromTop(8);
-    if (axis == 0) {
-        if (barCustom() && status.ready) {
-            juce::String warn;
-            for (int i = 0; i < 3; ++i)
-                if (!status.bowable[i]) warn << (warn.isEmpty() ? "" : ", ") << names[i];
-            if (warn.isNotEmpty())
-                line(tr("この削りでは弓・フィードバックの ", "With this undercut, bow / feedback ") + warn
-                         + tr(" が持続しないかもしれません（Morph のどこか）", " may not sustain (somewhere along Morph)"),
-                     12.f, kAccent, 36);
-        }
-        return;  // 位置は Position ページに
-    }
+    if (axis == 0) return;  // 位置は Position ページに
 
     // 位置 (棒の長さに対する割合、始まりの端から)
     const auto sp = bz16::Engine::rodSpots(axis);
     auto fr = [](double x) { return juce::String(juce::jlimit(0.0, 1.0, (x + 0.12) / 0.24), 3).trimCharactersAtEnd("0"); };
     line(tr("位置（棒の長さに対する割合、始まりの端から。固定）", "Points (fraction of the length from the start; fixed)"), 14.f, head, 22, true);
-    juce::String bow = fr(sp.bowX[0]);
-    if (std::abs(sp.bowX[1] - sp.bowX[0]) > 1e-9) bow << tr("（Low）・", " (Low), ") << fr(sp.bowX[1]) << tr("（Mid・High）", " (Mid, High)");
-    line(tr("打点 S ", "Strike S ") + fr(sp.strikeX) + tr("    弓 B ", "    Bow B ") + bow + tr("    収音点 L ", "    Pickup L ") + fr(sp.pickupX)
+    line(tr("打点 S ", "Strike S ") + fr(sp.strikeX) + tr("    収音点 L ", "    Pickup L ") + fr(sp.pickupX)
              + "  R " + fr(sp.pickupRX),
          14.f, white, 24);
 }

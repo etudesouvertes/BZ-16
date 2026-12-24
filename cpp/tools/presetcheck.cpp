@@ -149,7 +149,8 @@ int main(int argc, char** argv)
     const auto flat = readAll(dir + "/tables/dome.bin");
     const auto mesh = readAll(dir + "/mesh/mesh.bin");
     CustomBuilder builder(eng, std::string(json.begin(), json.end()), flat.data(), flat.size(), mesh.data(), mesh.size(), 0);
-    builder.setNeedBowMap(true);
+    if (std::getenv("BZ_MALLETONLY")) builder.setMalletOnly(true);  // プラグインと同じ (弓の計算をしない)
+    else builder.setNeedBowMap(true);
     const auto jsonC = readAll(dir + "/tables_clamped/tables.json");
     const auto flatC = readAll(dir + "/tables_clamped/dome.bin");
     const std::string jsonCs(jsonC.begin(), jsonC.end());
@@ -182,10 +183,13 @@ int main(int argc, char** argv)
             p.surface = indexOf(surfaces, str(s, "surface"));
             drumShapeCustom = p.surface == kDrumSurface;  // 以前の Drumhead は描いた輪郭で鳴っていた
         }
-        p.exciter = indexOf(exciters, str(s, "exciter"));
-        p.bowMode = indexOf(modes, str(s, "bowmode"));
-        p.pressure = float(num(s, "pressure"));
-        p.speed = float(num(s, "speed"));
+        // 弓・フィードバックの項目は 2026-12-24 にプラグインから外した (以前のプリセットを調べるときだけ使う)
+        if (has(s, "exciter")) {
+            p.exciter = indexOf(exciters, str(s, "exciter"));
+            p.bowMode = indexOf(modes, str(s, "bowmode"));
+            p.pressure = float(num(s, "pressure"));
+            p.speed = float(num(s, "speed"));
+        }
         p.shape = float(num(s, "shape"));
         p.hardness = float(num(s, "hardness"));
         p.decay = float(num(s, "decay"));

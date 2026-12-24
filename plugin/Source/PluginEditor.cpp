@@ -94,8 +94,8 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
             autoGainAttachment[i] = std::make_unique<ButtonAttachment>(p.apvts, agIds[i], autoGain[i]);
         }
     }
-    const char* choiceIds[] = {"body", "edge", "exciter", "bowmode", "mallet", "material"};
-    const char* choiceNames[] = {"Body", "Edge", "Exciter", "Bow mode", "Mallet", "Material"};
+    const char* choiceIds[] = {"body", "edge", "mallet", "material"};
+    const char* choiceNames[] = {"Body", "Edge", "Mallet", "Material"};
     for (int i = 0; i < int(choices.size()); ++i) {
         auto& c = choices[size_t(i)];
         auto* param = dynamic_cast<juce::AudioParameterChoice*>(p.apvts.getParameter(choiceIds[i]));
@@ -124,9 +124,9 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         }
     }
 
-    const char* ids[] = {"shape", "hardness", "pressure", "speed", "decay", "width", "volume"};
-    const char* names[] = {"Morph", "Hardness", "Pressure", "Speed", "Decay", "Width", "Volume"};
-    for (int i = 0; i < 7; ++i) {
+    const char* ids[] = {"shape", "hardness", "decay", "width", "volume"};
+    const char* names[] = {"Morph", "Hardness", "Decay", "Width", "Volume"};
+    for (int i = 0; i < int(knobs.size()); ++i) {
         auto& k = knobs[size_t(i)];
         k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
         k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 56, 16);
@@ -196,10 +196,6 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         strikeTitle.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.6f));
         addAndMakeVisible(strikeTitle);
         modTitle.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.6f));
-        sustainLabel.setColour(juce::Label::textColourId, juce::Colour(0xffe0a040));
-        sustainLabel.setJustificationType(juce::Justification::topLeft);
-        sustainLabel.setFont(juce::FontOptions(12.f));
-        addAndMakeVisible(sustainLabel);
         addAndMakeVisible(modTitle);
     }
 
@@ -318,7 +314,7 @@ void BZ16Editor::applyLanguage()
     shownLang = Lang::version();
     shapeTab.setTooltip(tr("Shape で選んだ形を見る。Custom ならここで描く", "View the shape selected in Shape; draw it here when Shape is Custom"));
     modTab.setTooltip(tr("音ごとの Morph の変化（エンベロープと LFO）", "Morph modulation per note (envelope and LFO)"));
-    positionTab.setTooltip(tr("打点・弓・収音点の位置", "Strike, bow and pickup positions"));
+    positionTab.setTooltip(tr("打点・収音点の位置", "Strike and pickup positions"));
     fxTab.setTooltip(tr("出口のエフェクト（Chorus・Flanger・Delay・Reverb）", "Output effects (chorus, flanger, delay and reverb)"));
     fxTitle.setText(tr("エフェクトは Volume の後に、左から順にかかります。FX を外すと全部を素通しにします（FX はプリセットに保存しません）",
                        "The effects follow Volume, left to right. Turn FX off to bypass them all (FX is not saved in presets)"),
@@ -398,24 +394,22 @@ void BZ16Editor::applyLanguage()
                                         "左右が逆に動くモードは変わりません。1 は深さ 10 cm の胴（大きいほど浅い胴）。いちばん低いモードを鍵盤の音程に合わせ直します",
                                         "Air inside a closed Drumhead shell (kettle). The skin squeezes the air inside and it pushes back, so modes that move the whole skin "
                                         "the same way rise in pitch; modes whose halves move oppositely do not change. 1 is a 10 cm deep shell (higher = shallower). The lowest mode is re-tuned to the key"));
-    strikeKnobs[3].slider.setTooltip(tr("Drumhead の胴（木や金属の筒）の鳴り。膜が胴の中の空気を押す動きで、胴の共鳴（3 つ）が鳴ります。高さは鍵盤の音程に合わせて動きます。"
-                                        "弓・フィードバックでは控えめ（1/4）",
-                                        "Ring of the Drumhead shell (a wooden or metal tube). The head pumping the air inside drives three shell resonances, which follow the key. "
-                                        "Quieter (1/4) with the bow or feedback"));
+    strikeKnobs[3].slider.setTooltip(tr("Drumhead の胴（木や金属の筒）の鳴り。膜が胴の中の空気を押す動きで、胴の共鳴（3 つ）が鳴ります。高さは鍵盤の音程に合わせて動きます",
+                                        "Ring of the Drumhead shell (a wooden or metal tube). The head pumping the air inside drives three shell resonances, which follow the key"));
     strikeKnobs[4].slider.setTooltip(tr("胴の共鳴の高さ（半音）。3 つの共鳴をまとめて上下します",
                                         "Pitch of the shell resonances (semitones). Moves all three together"));
     strikeKnobs[5].slider.setTooltip(tr("Drumhead の響き線（スネア）。膜の下の線が、強く叩くと膜から離れてぶつかり「ザッ」と鳴ります。弱く叩くとほとんど鳴りません。"
-                                        "数値は線の重さ。打鍵のときの値で鳴ります。弓の Low では線が鳴り続けて持続しにくくなります",
+                                        "数値は線の重さ。打鍵のときの値で鳴ります",
                                         "Snare wires under the Drumhead. Hit hard and the wires leave the head and slap back, adding a buzz; soft hits barely rattle. "
-                                        "The value is the weight of the wires, taken when the key is played. With the bow on Low the wires keep rattling and the note may not sustain"));
-    strikeKnobs[6].slider.setTooltip(tr("鍵盤を離したら響きを止めます（手で押さえるように）。数値は止まるまでの時間。Off なら鳴り続けます。全部の Surface で効きます",
-                                        "Stops the ring when the key is released, like a hand on the plate. The value is the time to die away. Off: it keeps ringing. Works on every surface"));
+                                        "The value is the weight of the wires, taken when the key is played"));
+    strikeKnobs[6].slider.setTooltip(tr("鍵盤を離したら響きを止めます（手で押さえるように）。数値は止まるまでの時間。Off なら鳴り続けます。全部の Body で効きます",
+                                        "Stops the ring when the key is released, like a hand on the plate. The value is the time to die away. Off: it keeps ringing. Works with every Body"));
     strikeKnobs[7].slider.setTooltip(tr("ピッチベンドを端まで動かしたときの音程の幅（半音）。鳴っている音全部にかかります。Off なら効きません",
                                         "Pitch range of the pitch bend wheel at its ends (semitones). Affects all sounding notes. Off: no effect"));
     strikeKnobs[8].slider.setTooltip(tr("マレットの低音の明るさ。Off では、低い音ほどマレットが長く当たり、こもった音になります。上げると C4 より低い音で当たる時間が短くなり、1 で C4 と同じになります。"
-                                        "C4 以上の音と、弓・フィードバックには効きません",
+                                        "C4 以上の音には効きません",
                                         "Brightness of low mallet notes. At Off the mallet stays in contact longer on lower notes, so they sound duller. Raising it shortens the contact below C4; at 1 it is the same as at C4. "
-                                        "No effect at C4 and above, or with the bow or feedback"));
+                                        "No effect at C4 and above"));
     bendSlider.setTooltip(tr("ピッチベンド: 離すと真ん中に戻ります。幅は Modulation ページの Bend range",
                              "Pitch bend: springs back to the centre when released. The range is Bend range on the Modulation page"));
     saveButton.setTooltip(tr("全部の設定と描いた形をファイルに保存します", "Save all settings and the custom shape to a file"));
@@ -425,8 +419,8 @@ void BZ16Editor::applyLanguage()
     aboutButton.setTooltip(tr("版・使っている部品・プリセットのフォルダー", "Version, components and preset folder"));
     wheelSlider.setTooltip(tr("モジュレーションホイール: Morph を、つまみの値から 1 まで動かします",
                               "Mod wheel: moves Morph from the knob value up to 1"));
-    pressSlider.setTooltip(tr("アフタータッチ: 弓圧・弓速・フィードバックの強さ（最大 1.3 倍）",
-                              "Aftertouch: bow pressure, bow speed and feedback strength (up to x1.3)"));
+    pressSlider.setTooltip(tr("アフタータッチ（鍵盤の押し込み）: 押している間 Morph を 1 へ寄せます。鍵ごとのアフタータッチなら、その鍵の音だけ",
+                              "Aftertouch (pressing into the key): moves Morph towards 1 while pressed. With polyphonic aftertouch, only the pressed key"));
     miniKeyboardButton.setTooltip(tr("画面下の鍵盤を表示（隠しても PC キーボードで弾けます。← → でオクターブ）",
                                      "Show the keyboard at the bottom (the PC keyboard plays even when hidden; Left / Right: octave)"));
     miniScopeButton.setTooltip(tr("画面下に波形とスペクトルを常に表示", "Always show the waveform and spectrum at the bottom"));
@@ -585,11 +579,7 @@ void BZ16Editor::timerCallback()
         }
     } else
         scaleSaveTicks = 0;
-    {
-        const auto t = sustainNotice.poll(proc);
-        if (sustainLabel.getText() != t) sustainLabel.setText(t, juce::dontSendNotification);
-    }
-    {  // 今の設定で効かない項目は灰色に: ドラムヘッドの Edge (縁は常に固定)、Exciter ごとに使わない項目
+    {  // 今の設定で効かない項目は灰色に: Drum だけのつまみ、Unison 1 の Detune・Spread など
         const int surf = proc.surfaceIndex();
         const bool drum = surf == bz16::kDrumSurface;
         // Shape の場所には Body ごとの形を出す。Edge は Plate だけ (Drum は常に固定、Bar・Rod は両端自由)。Rod は形が固定で Morph を使わない
@@ -608,8 +598,6 @@ void BZ16Editor::timerCallback()
             choices[1].box.setVisible(body == 0);
             choices[1].label.setVisible(body == 0);
         }
-        const int ex = int(proc.apvts.getRawParameterValue("exciter")->load());
-        const bool mallet = ex == int(bz16::Exciter::Mallet), bow = ex == int(bz16::Exciter::Bow);
         auto setActive = [](juce::Component& box, juce::Component& label, bool on) {
             if (box.isEnabled() == on) return;
             box.setEnabled(on);
@@ -622,18 +610,12 @@ void BZ16Editor::timerCallback()
             const char* cap = rod ? "" : bar ? "Undercut" : drum ? "Tension" : "Bend";
             if (morphCaption.getText() != cap) morphCaption.setText(cap, juce::dontSendNotification);
         }
-        setActive(choices[4].box, choices[4].label, mallet);     // Mallet
-        setActive(knobs[1].slider, knobs[1].label, mallet);      // Hardness
-        setActive(choices[3].box, choices[3].label, !mallet);    // Bow mode (弓・フィードバック)
-        setActive(knobs[2].slider, knobs[2].label, !mallet);     // Pressure (弓圧・フィードバックの強さ)
-        setActive(knobs[3].slider, knobs[3].label, bow);         // Speed (弓速。フィードバックでは使わない)
         {
             const bool uni = proc.apvts.getRawParameterValue("unison")->load() > 1.5f;
             setActive(uniKnobs[1].slider, uniKnobs[1].label, uni);  // Detune・Spread (Unison 2 以上)
             setActive(uniKnobs[2].slider, uniKnobs[2].label, uni);
         }
-        setActive(strikeKnobs[0].slider, strikeKnobs[0].label, mallet && drum);  // Tension bend (ドラムヘッドのマレット)
-        setActive(strikeKnobs[8].slider, strikeKnobs[8].label, mallet);          // Low bright (マレット)
+        setActive(strikeKnobs[0].slider, strikeKnobs[0].label, drum);            // Tension bend (ドラムヘッド)
         setActive(strikeKnobs[1].slider, strikeKnobs[1].label, drum);            // Air (ドラムヘッド)
         setActive(strikeKnobs[2].slider, strikeKnobs[2].label, drum);            // Kettle (ドラムヘッド)
         setActive(strikeKnobs[3].slider, strikeKnobs[3].label, drum);            // Shell (ドラムヘッド)
@@ -743,7 +725,7 @@ void BZ16Editor::paintContent(juce::Graphics& g)
     g.setFont(juce::FontOptions(12.f));
     g.setColour(juce::Colours::white.withAlpha(0.5f));
     g.drawText("Etudes ouvertes", 16, 32, 300, 16, juce::Justification::centredLeft);
-    // 共通の帯の区切り (板｜励振｜出力)
+    // 共通の帯の区切り (板｜マレット｜出力｜ユニゾン)
     g.setColour(juce::Colours::white.withAlpha(0.12f));
     for (int x : groupLines)
         if (x > 0) g.drawVerticalLine(x, float(choices[0].box.getY() - 4), float(choices[0].box.getY() + kStripH - 4));
@@ -796,13 +778,15 @@ void BZ16Editor::layoutContent()
     }
     r.removeFromTop(6);
 
-    // 共通の帯: 板 (Surface・Edge・Material・Shape・Decay)｜励振 (Exciter・Mallet・Bow mode・Hardness・Pressure・Speed)｜出力 (Width・Volume)｜持続しなかった知らせ
+    static constexpr int kStripKnobW = 84;
+    // 共通の帯: 板 (Surface・Edge・Material・Shape・Decay)｜マレット (Mallet・Hardness)｜出力 (Width・Volume)｜ユニゾン
     {
         auto strip = r.removeFromTop(kStripH);
         r.removeFromTop(8);
         auto comboColumn = [&](std::initializer_list<int> idx) {
             auto col = strip.removeFromLeft(172);
             const int rowH = kStripH / 3;
+            if (idx.size() == 1) col.removeFromTop(rowH);  // 1 つだけなら真ん中の段に
             for (int i : idx) {
                 auto row = col.removeFromTop(rowH).withSizeKeepingCentre(172, 26);
                 juce::Label& label = i < 0 ? shapes[0].label : choices[size_t(i)].label;
@@ -824,7 +808,7 @@ void BZ16Editor::layoutContent()
             }
         };
         auto knob = [&](int i) {
-            auto c = strip.removeFromLeft(62).reduced(1, 0);
+            auto c = strip.removeFromLeft(kStripKnobW).reduced(1, 0);
             knobs[size_t(i)].label.setBounds(c.removeFromTop(16));
             if (i == 0) morphCaption.setBounds(c.removeFromBottom(13));
             knobs[size_t(i)].slider.setBounds(c);
@@ -834,26 +818,22 @@ void BZ16Editor::layoutContent()
             groupLines[size_t(line)] = strip.getX();
             strip.removeFromLeft(10);
         };
-        comboColumn({0, -1, 5});
+        comboColumn({0, -1, 3});
         strip.removeFromLeft(kEdgeW);  // Edge (Shape の右)
         knob(0);
-        knob(4);
-        gap(0);
-        comboColumn({2, 4, 3});
-        knob(1);
         knob(2);
-        knob(3);
+        gap(0);
+        comboColumn({2});
+        knob(1);
         gap(1);
-        knob(5);
-        knob(6);
+        knob(3);
+        knob(4);
         gap(2);
         for (auto& k : uniKnobs) {
-            auto c = strip.removeFromLeft(62).reduced(1, 0);
+            auto c = strip.removeFromLeft(kStripKnobW).reduced(1, 0);
             k.label.setBounds(c.removeFromTop(16));
             k.slider.setBounds(c);
         }
-        strip.removeFromLeft(12);
-        sustainLabel.setBounds(strip);
     }
 
     // 下: 鍵盤の行と鍵盤 (どのページでも出す)。Mini Keyboard を隠したら、鍵盤は高さ 0 で残す (キー入力は受ける)

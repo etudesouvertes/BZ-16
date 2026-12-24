@@ -19,7 +19,8 @@ bool SurfacePreview::update()
     // Drum shape が Custom なら、Shape ページで描いた輪郭で鳴る
     const auto o = custom || (s == bz16::kDrumSurface && proc.drumOutlineCustom()) ? proc.getCustomOutline() : bz16::standardOutline();
     const float shape = proc.apvts.getRawParameterValue("shape")->load(), wheel = proc.wheel.load();
-    const float k = juce::jlimit(0.f, 1.f, shape + wheel * (1.f - shape));  // 音源と同じ (Shape + ホイール×(1 − Shape))
+    const float kw = juce::jlimit(0.f, 1.f, shape + wheel * (1.f - shape));  // 音源と同じ (Morph → ホイール → アフタータッチの順に 1 へ寄せる)
+    const float k = juce::jlimit(0.f, 1.f, kw + proc.channelPressure.load() * (1.f - kw));
     const bool cl = proc.apvts.getRawParameterValue("edge")->load() > 0.5f || s == bz16::kDrumSurface;
     bool changed = cl != clamped;
     clamped = cl;

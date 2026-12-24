@@ -80,6 +80,8 @@ public:
         out = st.tunedCtrl;
         return true;
     }
+    // マレットだけで使う (プラグイン): 弓の地図を作らない
+    void setMalletOnly(bool b) { malletOnly.store(b); }
     void setWanted(bool w)
     {
         if (wanted.exchange(w) != w && w) cv.notify_all();
@@ -111,6 +113,7 @@ private:
     unsigned tuneEpoch = 0;    // 新しい依頼のたびに増える (計算中に増えていたら Tune の結果を捨てる)
     void dropTune() { tunePending = false; ++tuneEpoch; }  // mx の中で呼ぶ
     std::atomic<bool> wanted {false};
+    std::atomic<bool> malletOnly {false};
     BarStatus st;
     BarCtrl built {};
     bool haveBuilt = false;
@@ -180,16 +183,18 @@ private:
         using P = RodPositions;
         const bow::Place place {P::barBow, 0.0, P::barPickL, 0.0, P::barStrike, 0.0};
         const std::vector<double> ks {0.0, 0.25, 0.5, 0.75, 1.0};
-        const auto map = bow::quickMap(work, "barc", {kBowModesRod[0][0], kBowModesRod[0][1], kBowModesRod[0][2]}, place, nThreads, 0.02,
-                                       nullptr, nullptr, ks);
         Engine::BowPoint bow[3][5];
         bool bowable[3] = {true, true, true};
-        for (int i = 0; i < 3; ++i)
-            for (int k = 0; k < 5; ++k) {
-                const auto& p = map[size_t(i)][size_t(k)];
-                bow[i][k] = {float(p.fb), float(p.vb)};
-                if (p.robust == 0) bowable[i] = false;
-            }
+        if (!malletOnly.load()) {
+            const auto map = bow::quickMap(work, "barc", {kBowModesRod[0][0], kBowModesRod[0][1], kBowModesRod[0][2]}, place, nThreads, 0.02,
+                                           nullptr, nullptr, ks);
+            for (int i = 0; i < 3; ++i)
+                for (int k = 0; k < 5; ++k) {
+                    const auto& p = map[size_t(i)][size_t(k)];
+                    bow[i][k] = {float(p.fb), float(p.vb)};
+                    if (p.robust == 0) bowable[i] = false;
+                }
+        }
         int a;
         while ((a = engine.freeBarAxis()) < 0) {  // 弓で押さえたままの音などで空きがなければ待つ
             std::unique_lock<std::mutex> lk(mx);

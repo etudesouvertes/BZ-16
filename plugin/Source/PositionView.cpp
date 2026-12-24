@@ -4,11 +4,11 @@
 
 namespace {
 constexpr float kMarkR = 9.f;
-const char* kIds[8] = {"strikex", "strikey", "bowx", "bowy", "pickuplx", "pickuply", "pickuprx", "pickupry"};
-const char* kGroupNamesEn[4] = {"Strike (S)", "Bow (B)", "Pickup L", "Pickup R"};
-const char* kGroupNamesJa[4] = {"打点 (S)", "弓 (B)", "収音点 L", "収音点 R"};
-const juce::Colour kColours[4] = {juce::Colour(0xffe0893a), juce::Colour(0xff4fc3d9), juce::Colour(0xffe8e8e8), juce::Colour(0xffa8b0bc)};
-const char* kLetters[4] = {"S", "B", "L", "R"};
+const char* kIds[6] = {"strikex", "strikey", "pickuplx", "pickuply", "pickuprx", "pickupry"};
+const char* kGroupNamesEn[3] = {"Strike (S)", "Pickup L", "Pickup R"};
+const char* kGroupNamesJa[3] = {"打点 (S)", "収音点 L", "収音点 R"};
+const juce::Colour kColours[3] = {juce::Colour(0xffe0893a), juce::Colour(0xffe8e8e8), juce::Colour(0xffa8b0bc)};
+const char* kLetters[3] = {"S", "L", "R"};
 
 // 初期位置 (m)
 bz16::Vec2 defaultPos(int pt)
@@ -16,8 +16,7 @@ bz16::Vec2 defaultPos(int pt)
     using P = bz16::Positions;
     switch (pt) {
         case 0: return {P::strikeX, P::strikeY};
-        case 1: return {P::bowX, P::bowY};
-        case 2: return {P::pickupX, P::pickupY};
+        case 1: return {P::pickupX, P::pickupY};
         default: return {P::pickupRX, P::pickupRY};
     }
 }
@@ -45,7 +44,7 @@ PositionView::PositionView(BZ16Processor& p) : proc(p), surface(p)
     poly = stdPoly;
     cands = stdCands;
 
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < int(knobs.size()); ++i) {
         auto& k = knobs[size_t(i)];
         k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
         k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 70, 18);
@@ -58,9 +57,9 @@ PositionView::PositionView(BZ16Processor& p) : proc(p), surface(p)
         k.label.setJustificationType(juce::Justification::centred);
         addAndMakeVisible(k.label);
         // 収音点のつまみを Auto のまま回したら Manual にする
-        if (i >= 4) k.slider.onDragStart = [this] { ensureManual(); };
+        if (i >= 2 * PickL) k.slider.onDragStart = [this] { ensureManual(); };
     }
-    for (int g = 0; g < 4; ++g) {
+    for (int g = 0; g < kNumPts; ++g) {
         auto& l = groupLabels[size_t(g)];
         l.setJustificationType(juce::Justification::centred);
         l.setColour(juce::Label::textColourId, kColours[g]);
@@ -87,20 +86,19 @@ PositionView::PositionView(BZ16Processor& p) : proc(p), surface(p)
 void PositionView::applyLanguage()
 {
     using Lang::tr;
-    for (int g = 0; g < 4; ++g)
+    for (int g = 0; g < kNumPts; ++g)
         groupLabels[size_t(g)].setText(juce::String::fromUTF8(Lang::isJapanese() ? kGroupNamesJa[g] : kGroupNamesEn[g]), juce::dontSendNotification);
-    pickupBox.setTooltip(tr("Auto: 決まった収音点（マレットと弓で別の点）。Manual: L と R の点",
-                            "Auto: the default pickups (different for mallet and bow). Manual: the L and R points"));
+    pickupBox.setTooltip(tr("Auto: 決まった収音点。Manual: L と R の点", "Auto: the default pickups. Manual: the L and R points"));
     pickupLabel.setText(tr("収音点", "Pickup"), juce::dontSendNotification);
     if (rodMode)
-        hint.setText(tr("Bar・Rod では打点（S）・弓（B）・収音点（L・R）の位置は決まっていて、動かせません。収音点はふつう両端（Wire の L は長さの 0.175）、弓はふつう端の近くです（Triangle の Mid・High は長さの 1/5）。",
-                        "With Bar and Rod the strike (S), bow (B) and pickup (L, R) points are fixed and cannot be moved. The pickups are usually at both ends (Wire L: 0.175 of the length); the bow is usually near one end (Triangle Mid and High: 1/5 of the length)."),
+        hint.setText(tr("Bar・Rod では打点（S）・収音点（L・R）の位置は決まっていて、動かせません。収音点はふつう両端（Wire の L は長さの 0.175）です。",
+                        "With Bar and Rod the strike (S) and pickup (L, R) points are fixed and cannot be moved. The pickups are usually at both ends (Wire L: 0.175 of the length)."),
                      juce::dontSendNotification);
     else
-    hint.setText(tr("板の上の S（打点）・B（弓・フィードバック）・L と R（収音点）をドラッグします。ダブルクリックで初期位置に戻ります。"
-                    "Custom で輪郭を変えると、位置も輪郭に合わせて動きます。Edge が Clamped のとき、B が初期位置なら Bow mode ごとに鳴りやすい点を使います。",
-                    "Drag S (strike), B (bow / feedback), L and R (pickups) on the plate. Double-click a point to reset it. "
-                    "Positions follow the outline when Custom has a different outline. With a clamped edge, B at its default uses a point suited to each Bow mode."),
+    hint.setText(tr("板の上の S（打点）・L と R（収音点）をドラッグします。ダブルクリックで初期位置に戻ります。"
+                    "Custom で輪郭を変えると、位置も輪郭に合わせて動きます。",
+                    "Drag S (strike), L and R (pickups) on the plate. Double-click a point to reset it. "
+                    "Positions follow the outline when Custom has a different outline."),
                  juce::dontSendNotification);
     warning.setText({}, juce::dontSendNotification);
     repaint();
@@ -117,7 +115,6 @@ void PositionView::setParam(const char* id, float v)
 }
 
 bool PositionView::manual() const { return param("pickup") > 0.5f; }
-bool PositionView::mallet() const { return int(param("exciter")) == int(bz16::Exciter::Mallet); }
 int PositionView::rodAxis() const
 {
     const int s = proc.surfaceIndex();
@@ -146,22 +143,11 @@ bool PositionView::clamped() const { return param("edge") > 0.5f || proc.surface
 
 bz16::Vec2 PositionView::paramPos(int pt) const
 {
-    // 標準の輪郭のドラムヘッドは弓の点が縁を固定した板と違う (Mid がモード 5)。描いた輪郭では縁を固定した板の点を写す
-    const auto d = bz16::Engine::Spots::defaults(clamped(), standard && proc.surfaceIndex() == bz16::kDrumSurface);
     if (pt >= PickL && !manual()) {
-        if (mallet()) return pt == PickL ? bz16::Vec2 {d.pickupX, d.pickupY} : bz16::Vec2 {d.pickupRX, d.pickupRY};
-        // 標準の輪郭のドラムヘッドの Mid は専用の収音点 (音源と同じ)
-        if (d.midPickup && juce::jlimit(0, 2, int(param("bowmode"))) == 1)
-            return pt == PickL ? bz16::Vec2 {d.midPickupX, d.midPickupY} : bz16::Vec2 {d.midPickupRX, d.midPickupRY};
-        return pt == PickL ? bz16::Vec2 {d.bowPickupX, d.bowPickupY} : bz16::Vec2 {d.bowPickupRX, d.bowPickupRY};
+        const auto d = bz16::Engine::Spots::defaults(clamped(), standard && proc.surfaceIndex() == bz16::kDrumSurface);
+        return pt == PickL ? bz16::Vec2 {d.pickupX, d.pickupY} : bz16::Vec2 {d.pickupRX, d.pickupRY};
     }
-    const bz16::Vec2 q {param(kIds[2 * pt]) * 0.01, param(kIds[2 * pt + 1]) * 0.01};
-    // 弓が既定の位置のままなら、音源と同じく Bow mode ごとの既定の点 (縁を固定した板ではモードごとに違う)
-    if (pt == Bow && std::abs(q.x - bz16::Positions::bowX) < 1e-5 && std::abs(q.y - bz16::Positions::bowY) < 1e-5) {
-        const int m = juce::jlimit(0, 2, int(param("bowmode")));
-        return {d.bowX[m], d.bowY[m]};
-    }
-    return q;
+    return {param(kIds[2 * pt]) * 0.01, param(kIds[2 * pt + 1]) * 0.01};
 }
 
 bz16::Vec2 PositionView::shown(int pt) const
@@ -182,8 +168,8 @@ void PositionView::ensureManual()
 {
     if (manual()) return;
     const auto l = paramPos(PickL), r = paramPos(PickR);
-    setParam(kIds[4], float(l.x * 100)); setParam(kIds[5], float(l.y * 100));
-    setParam(kIds[6], float(r.x * 100)); setParam(kIds[7], float(r.y * 100));
+    setParam(kIds[2], float(l.x * 100)); setParam(kIds[3], float(l.y * 100));
+    setParam(kIds[4], float(r.x * 100)); setParam(kIds[5], float(r.y * 100));
     setParam("pickup", 1.f);
 }
 
@@ -221,26 +207,13 @@ void PositionView::timerCallback()
     refreshOutline();
     setRodMode(rodAxis() >= 0);
     juce::String w;
-    if (!mallet() && !rodMode) {
-        const float c = proc.bowCoupling();
-        const bool fb = int(param("exciter")) == int(bz16::Exciter::Feedback);
-        using Lang::tr;
-        const juce::String what = fb ? tr("フィードバック", "Feedback") : tr("弓", "Bow");
-        const juce::String amt = tr("（初期位置の ", "(") + juce::String(c, 2) + tr(" 倍）", " x the default point)");
-        if (fb ? c < 0.1f : c < 0.25f)
-            w = what + tr("の点が、鳴らすモードの節の上にあります", " point is on a node of the bowed mode ") + amt
-                + tr("。ここでは持続しません。", ": it will not sustain here.");
-        else if (!fb && c < 0.5f)
-            w = what + tr("の点が節に近い位置です", " point is close to a node ") + amt
-                + tr("。持続しないか、小さな音になるかもしれません。", ": it may not sustain, or sound quiet.");
-    }
     // 縁を固定した板: 縁の近くはほとんど動かないので、打点・収音点が縁に近いと音が小さくなる (音源が比を計算する。
     // 低い 6 モードの大きさの既定の位置に対する比。0.25 で約 −9dB、0.08 で約 −18dB、edgecheck near)
     {
         using Lang::tr;
-        const bool mal = mallet(), man = manual();
+        const bool man = manual();
         struct Item { int idx; bool used; juce::String name; };
-        const Item items[] = {{0, mal, tr("打点（S）", "Strike point (S)")},
+        const Item items[] = {{0, true, tr("打点（S）", "Strike point (S)")},
                               {1, man, tr("収音点 L", "Pickup L")},
                               {2, man, tr("収音点 R", "Pickup R")}};
         for (const auto& it : items) {
@@ -259,7 +232,7 @@ void PositionView::timerCallback()
     if (warning.getText() != w) warning.setText(w, juce::dontSendNotification);
     // Auto の収音点のつまみは薄く (回すと Manual になる)
     const float alpha = rodMode ? 0.4f : manual() ? 1.f : 0.45f;
-    for (int i = 4; i < 8; ++i) knobs[size_t(i)].slider.setAlpha(alpha);
+    for (int i = 2 * PickL; i < int(knobs.size()); ++i) knobs[size_t(i)].slider.setAlpha(alpha);
     if (surface.update() || rodMode) repaint();
     else repaint(plateArea.toNearestInt().expanded(int(kMarkR) + 4));
 }
@@ -281,7 +254,7 @@ bz16::Vec2 PositionView::toMetres(juce::Point<float> p) const
 
 int PositionView::hit(juce::Point<float> p) const
 {
-    // 上に描いたもの (R, L, B, S の順) を先に拾う
+    // 上に描いたもの (R, L, S の順) を先に拾う
     for (int pt = kNumPts - 1; pt >= 0; --pt)
         if (toScreen(shown(pt)).getDistanceFrom(p) <= kMarkR + 4) return pt;
     return -1;
@@ -311,12 +284,11 @@ void PositionView::paint(juce::Graphics& g)
         g.strokePath(pa, juce::PathStrokeType(1.5f));
     }
 
-    const bool mal = mallet(), man = manual();
+    const bool man = manual();
     for (int pt = 0; pt < kNumPts; ++pt) {
         const auto c = toScreen(shown(pt));
-        // 今の励振で使わない点 (マレットの弓、弓・フィードバックの打点) は薄く、Auto の収音点は中抜き
-        const bool used = pt == Strike ? mal : pt == Bow ? !mal : true;
-        auto col = kColours[pt].withAlpha(used ? 1.f : 0.35f);
+        // Auto の収音点は中抜き
+        const auto col = kColours[pt];
         const juce::Rectangle<float> r(c.x - kMarkR, c.y - kMarkR, 2 * kMarkR, 2 * kMarkR);
         if (pt >= PickL && !man) {
             g.setColour(juce::Colour(0xff1e2126));
@@ -355,8 +327,8 @@ void PositionView::resized()
     }
     r.removeFromLeft(16);
     auto row = r.removeFromTop(130);
-    const int gw = row.getWidth() / 4;
-    for (int g = 0; g < 4; ++g) {
+    const int gw = row.getWidth() / kNumPts;
+    for (int g = 0; g < kNumPts; ++g) {
         auto col = row.removeFromLeft(gw).reduced(4, 0);
         groupLabels[size_t(g)].setBounds(col.removeFromTop(20));
         for (int k = 0; k < 2; ++k) {
@@ -372,7 +344,7 @@ void PositionView::resized()
     prow.removeFromLeft(6);
     pickupBox.setBounds(prow.removeFromLeft(110));
     r.removeFromTop(10);
-    warning.setBounds(r.removeFromTop(56));  // 弓・縁の近さで最大数行
+    warning.setBounds(r.removeFromTop(56));  // 縁の近さで最大数行
     hint.setBounds(r.removeFromTop(50));
 }
 
@@ -410,11 +382,9 @@ void PositionView::paintRod(juce::Graphics& g, int axis)
 {
     const auto area = plateArea;
     const auto sp = bz16::Engine::rodSpots(axis);
-    const bool mal = mallet();
-    const int bm = juce::jlimit(0, 2, int(param("bowmode")));
     auto frac = [](double x) { return float(juce::jlimit(0.0, 1.0, (x + 0.12) / 0.24)); };
-    const float sPts[4] = {frac(sp.strikeX), frac(sp.bowX[bm]), frac(mal ? sp.pickupX : sp.bowPickupX), frac(mal ? sp.pickupRX : sp.bowPickupRX)};
-    std::array<juce::Point<float>, 4> at;
+    const float sPts[kNumPts] = {frac(sp.strikeX), frac(sp.pickupX), frac(sp.pickupRX)};
+    std::array<juce::Point<float>, kNumPts> at;
     const auto body = juce::Colour(0xffb9c2cc), edgeCol = juce::Colour(0xff1e2126);
     juce::String name;
 
@@ -435,7 +405,7 @@ void PositionView::paintRod(juce::Graphics& g, int axis)
         g.fillPath(p);
         g.setColour(juce::Colours::white.withAlpha(0.5f));
         g.strokePath(p, juce::PathStrokeType(1.5f));
-        for (int i = 0; i < 4; ++i) at[size_t(i)] = {x0 + L * sc * sPts[i], yTop};
+        for (int i = 0; i < kNumPts; ++i) at[size_t(i)] = {x0 + L * sc * sPts[i], yTop};
         name = juce::String("Bar  -  Morph ") + juce::String(k, 2) + Lang::tr("（裏の削り）", " (undercut)");
     } else {  // Rod: 斜め上から見た図 (中心線を太い線で)
         // 描いた Rod は今の曲げ・ねじれの中心線
@@ -477,23 +447,22 @@ void PositionView::paintRod(juce::Graphics& g, int axis)
                 const float t = f - float(i);
                 return p2[i] + (p2[i + 1] - p2[i]) * t;
             };
-            for (int i = 0; i < 4; ++i) at[size_t(i)] = along(sPts[i]);
+            for (int i = 0; i < kNumPts; ++i) at[size_t(i)] = along(sPts[i]);
         }
         static const char* names[] = {"Straight", "Fork", "Triangle", "Helix", "Wire", "Custom"};
         name = juce::String("Rod  -  ") + names[axis >= bz16::kRodCustomAxis ? 5 : juce::jlimit(0, 4, axis - 1)];
     }
 
-    // 印 (L・R は両端、B は端の近くで重なりやすいので、少しずらして描く)
-    const juce::Point<float> offs[4] = {{0, -16}, {0, 16}, {14, -16}, {-14, -16}};
+    // 印 (少しずらして描く)
+    const juce::Point<float> offs[kNumPts] = {{0, -16}, {14, -16}, {-14, -16}};
     for (int pt = 0; pt < kNumPts; ++pt) {
-        const bool used = pt == Strike ? mal : pt == Bow ? !mal : true;
         const auto c = at[size_t(pt)] + offs[pt];
-        g.setColour(kColours[pt].withAlpha(used ? 0.8f : 0.3f));
+        g.setColour(kColours[pt].withAlpha(0.8f));
         g.drawLine({at[size_t(pt)], c}, 1.5f);
         const juce::Rectangle<float> r(c.x - kMarkR, c.y - kMarkR, 2 * kMarkR, 2 * kMarkR);
         g.setColour(edgeCol);
         g.fillEllipse(r.expanded(2.f));
-        g.setColour(kColours[pt].withAlpha(used ? 1.f : 0.35f));
+        g.setColour(kColours[pt]);
         g.fillEllipse(r);
         g.setColour(edgeCol);
         g.setFont(juce::FontOptions(12.f, juce::Font::bold));

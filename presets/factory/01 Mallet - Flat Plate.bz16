@@ -1,16 +1,12 @@
 {
   "format": "BZ-16 preset",
   "version": 1,
-  "note": "The plain aluminium plate. Turn Shape to bend it into a dome.",
+  "note": "The plain aluminium plate. Turn Morph to bend it into a dome.",
   "params": {
     "body": "Plate",
     "plateshape": "Dome",
     "drumshape": "Standard",
     "barprofile": "Standard",
-    "exciter": "Mallet",
-    "bowmode": "Low",
-    "pressure": 1.0,
-    "speed": 1.0,
     "shape": 0.0,
     "mallet": "Classic",
     "hardness": 0.5,

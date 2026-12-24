@@ -58,8 +58,8 @@ def body_of(surface):
     return "Plate" if surface in PLATE_SHAPES else {"Drumhead": "Drum", "Bar": "Bar", "Rod": "Rod"}[surface]
 
 
-def preset(name, note, surface="Dome", exciter="Mallet", bowmode="Low", shape=0.0, mallet="Classic", hardness=0.5,
-           decay=1.0, pressure=1.0, speed=1.0, volume=-6.0, custom=FLAT, outline="Rounded square",
+def preset(name, note, surface="Dome", shape=0.0, mallet="Classic", hardness=0.5,
+           decay=1.0, volume=-6.0, custom=FLAT, outline="Rounded square",
            material="Aluminium", width=0.7, edge="Free", envamount=0.0, envattack=0.0, envdecay=1.0, lforate=1.0, lfodepth=0.0,
            tensionbend=0.0, releasemute=0.0, air=0.0, kettle=0.0, shell=0.0, shelltune=0.0, snare=0.0, rodshape="Straight"):
     return name, {
@@ -69,8 +69,7 @@ def preset(name, note, surface="Dome", exciter="Mallet", bowmode="Low", shape=0.
         "params": {
             "body": body_of(surface), "plateshape": surface if surface in PLATE_SHAPES else "Dome",
             "drumshape": "Custom" if surface == "Drumhead" and outline != "Rounded square" else "Standard",
-            "barprofile": "Standard", "exciter": exciter, "bowmode": bowmode,
-            "pressure": pressure, "speed": speed, "shape": shape,
+            "barprofile": "Standard", "shape": shape,
             "mallet": mallet, "hardness": hardness, "decay": decay, "volume": volume,
             "material": material, "width": width, "edge": edge, "rodshape": rodshape,
             "envamount": envamount, "envattack": envattack, "envdecay": envdecay,
@@ -85,7 +84,7 @@ def preset(name, note, surface="Dome", exciter="Mallet", bowmode="Low", shape=0.
 
 PRESETS = [
     # マレット
-    preset("Mallet - Flat Plate", "The plain aluminium plate. Turn Shape to bend it into a dome.",
+    preset("Mallet - Flat Plate", "The plain aluminium plate. Turn Morph to bend it into a dome.",
            surface="Dome", shape=0.0, hardness=0.5, decay=1.0, volume=5.0),
     preset("Mallet - Bright Dome", "A fully domed plate struck with a hard mallet. Bell-like.",
            surface="Dome", shape=1.0, hardness=0.85, decay=1.6, volume=-0.5),
@@ -97,36 +96,14 @@ PRESETS = [
            surface="Custom", shape=1.0, hardness=0.7, decay=2.0, volume=0.5, custom=DOME, outline="Circle"),
     preset("Mallet - Bar Chime", "A long thin bar (Custom), short and woody.",
            surface="Custom", shape=0.3, hardness=0.9, decay=0.6, volume=5.5, custom=GUTTER, outline="Bar"),
-    # 弓
-    preset("Bow - Singing Plate", "The flat plate bowed on its lowest mode.",
-           surface="Dome", volume=-12.0, exciter="Bow", bowmode="Low", shape=0.0),
-    preset("Bow - Dome Mid", "A half-domed plate bowed on the middle mode. Turn Shape while holding a note.",
-           surface="Dome", volume=-13.5, exciter="Bow", bowmode="Mid", shape=0.5),
-    preset("Bow - Free High", "The free-form surface bowed on the high mode.",
-           surface="Free", volume=-10.5, exciter="Bow", bowmode="High", shape=0.7, pressure=1.1),
-    preset("Bow - Ellipse Saddle", "An elliptic saddle (Custom) bowed on its lowest mode.",
-           surface="Custom", volume=-14.0, exciter="Bow", bowmode="Low", shape=0.5, custom=SADDLE, outline="Ellipse"),
-    preset("Bow - Triangle Corner", "A rounded triangle with one corner raised (Custom), lowest mode.",
-           surface="Custom", volume=-10.5, exciter="Bow", bowmode="Low", shape=0.8, custom=CORNER, outline="Rounded triangle"),
-    # フィードバック
-    preset("Feedback - Gutter Low", "E-bow style feedback on a gutter, lowest mode.",
-           surface="Gutter", volume=-16.0, exciter="Feedback", bowmode="Low", shape=0.4),
-    preset("Feedback - Saddle High", "Feedback on a saddle, high mode. Glassy.",
-           surface="Saddle", volume=-14.0, exciter="Feedback", bowmode="High", shape=0.8, pressure=1.2),
-    preset("Feedback - Peanut Ridge", "Feedback on a peanut-shaped plate with a ridge (Custom).",
-           surface="Custom", volume=-15.5, exciter="Feedback", bowmode="Low", shape=0.6, custom=RIDGE, outline="Peanut"),
-    # 変形向け (Shape を動かして使う)
-    preset("Morph - Free Plate", "Starts flat. Strike a chord and sweep Shape to hear the partials move.",
+    # 変形向け (Morph を動かして使う)
+    preset("Morph - Free Plate", "Starts flat. Strike a chord and sweep Morph to hear the partials move.",
            surface="Free", shape=0.0, hardness=0.6, decay=3.0, volume=-1.0),
-    preset("Morph - Bowed Wave", "Starts flat (Custom wave). Hold a bowed note and sweep Shape.",
-           surface="Custom", volume=-13.0, exciter="Bow", bowmode="Low", shape=0.0, custom=WAVE, outline="Rounded rectangle"),
-    # 変形量の自動化 (Shape modulation)
-    preset("Morph - Bending Bell", "Strike a flat plate; it slowly bends into a dome by itself (shape envelope).",
+    # 変形量の自動化 (Morph modulation)
+    preset("Morph - Bending Bell", "Strike a flat plate; it slowly bends into a dome by itself (Morph envelope).",
            surface="Dome", shape=0.0, hardness=0.7, decay=2.5, volume=-3.5, envamount=1.0, envattack=1.5, envdecay=10.0),
     preset("Morph - Gong Swell", "Struck fully curved, the saddle relaxes back to flat. A gong-like downward sweep.",
            surface="Saddle", shape=0.0, hardness=0.55, decay=3.0, volume=0.5, envamount=1.0, envattack=0.0, envdecay=2.0),
-    preset("Morph - Shimmer Bow", "A bowed saddle with a gentle shape LFO: timbre and pitch waver together.",
-           surface="Saddle", volume=-12.5, exciter="Bow", bowmode="Low", shape=0.4, lforate=5.0, lfodepth=0.15),
     # マレットの種類 (2026-12-11。番号を変えないよう末尾に足す)
     preset("Mallet - Felt Gong", "A saddle struck with a soft felt mallet. Play softly for a dark bloom, hard for a bright one.",
            surface="Saddle", shape=1.0, mallet="Felt", hardness=0.5, decay=3.0, volume=2.0),
@@ -158,29 +135,20 @@ PRESETS = [
     preset("Drum - Snare", "A round drum with snare wires. Soft hits are almost clean; hard hits buzz.",
            surface="Drumhead", shape=0.7, mallet="Wood", hardness=0.7, decay=0.8, volume=-0.5, outline="Circle",
            releasemute=0.5, air=0.4, shell=0.4, shelltune=5.0, snare=1.0),
-    preset("Drum - Bowed Kettle", "A bowed kettle drum: a steady, hollow drone that follows the key.",
-           surface="Drumhead", exciter="Bow", bowmode="Low", shape=1.0, decay=1.0, volume=-12.5, outline="Circle",
-           air=0.6, kettle=0.8, shell=0.3),
     # 棒 (Bar・Rod、2026-12-14)
     preset("Bar - Marimba Bar", "A wooden bar with a deep undercut (1:4:10 overtones), struck with a felt mallet.",
            surface="Bar", shape=1.0, mallet="Felt", hardness=0.45, decay=1.0, material="Wood", volume=7.5),
     preset("Bar - Vibe Bar", "An aluminium bar with an undercut and a rubber mallet. Long, clear ring.",
            surface="Bar", shape=1.0, mallet="Rubber", hardness=0.5, decay=1.5, volume=2.5),
-    preset("Bar - Bowed Bar", "A half-undercut aluminium bar bowed near its end, like a bowed vibraphone.",
-           surface="Bar", exciter="Bow", bowmode="Low", shape=0.5, decay=1.0, volume=-11.5),
     preset("Rod - Tuning Fork", "A steel rod bent into a U, tapped with a rubber mallet. A pure, long tone.",
            surface="Rod", rodshape="Fork", mallet="Rubber", hardness=0.4, decay=2.0, material="Steel", volume=3.5),
     preset("Rod - Triangle", "A steel triangle struck with a metal beater. Bright and shimmering.",
            surface="Rod", rodshape="Triangle", mallet="Metal", hardness=0.7, decay=1.5, material="Steel", volume=3.0),
-    preset("Rod - Bowed Helix", "A bowed steel coil. A steady tone over closely packed overtones.",
-           surface="Rod", rodshape="Helix", exciter="Bow", bowmode="Low", decay=1.0, material="Steel", volume=-13.0),
-    preset("Rod - Wire Feedback", "A freely bent wire held in feedback on its middle mode.",
-           surface="Rod", rodshape="Wire", exciter="Feedback", bowmode="Mid", decay=1.0, material="Steel", volume=-18.0),
 ]
 
 
 # カテゴリーの順 (番号はこの順、同じカテゴリーの中は PRESETS に書いた順)
-CATEGORIES = ["Mallet", "Bow", "Feedback", "Morph", "Drum", "Bar", "Rod"]
+CATEGORIES = ["Mallet", "Morph", "Drum", "Bar", "Rod"]
 EXT = ".bz16"
 
 
