@@ -1,5 +1,6 @@
 // BZ-16: 描いた形の高さと計算の状態 (画面とプロセッサーの間で使う。Eigen に依存しない軽いヘッダー)
 #pragma once
+#include "../../cpp/src/OutlineGeom.h"
 #include <array>
 #include <cmath>
 
@@ -28,6 +29,14 @@ inline bool isStandardOutline(const CustomOutline& o)
     return true;
 }
 
+// 輪郭として受け付けるか (メッシュと同じ細かさで自己交差しない・細すぎない。outline::validAnchors)
+inline bool isValidOutline(const CustomOutline& o)
+{
+    outline::Anchors a;
+    for (int i = 0; i < outline::kAnchors; ++i) a[size_t(i)] = {o[size_t(2 * i)], o[size_t(2 * i + 1)]};
+    return outline::validAnchors(a);
+}
+
 struct CustomStatus {
     bool busy = false;                     // 計算中 (待ちを含む)
     float progress = 0.f;                  // 0〜1
@@ -42,6 +51,7 @@ struct CustomStatus {
     bool bowMapped = true;                 // 弓の地図を作った (false なら bowable は未確認。マレットのときは作らない)
     bool clamped = false;                  // いま鳴っている形は縁を固定した板として計算したもの
     bool drum = false;                     // いま鳴っている形はドラムヘッド (描いた輪郭に張力) として計算したもの
+    bool failed = false;                   // 直近の形の計算に失敗した (前の形のまま鳴っている)
 };
 
 // 全部の高さがほぼ 0 なら平板

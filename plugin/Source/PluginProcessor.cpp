@@ -64,6 +64,8 @@ BZ16Processor::BZ16Processor()
         engine.loadRodBowMap(std::string(mapR, size_t(size)));
         barBuilder = std::make_unique<bz16::BarBuilder>(engine, tablesJsonR);
         barBuilder->request(bz16::barDefaultCtrl());  // 計算は Bar profile: Custom を使うまで待つ
+        tuneSaver = std::make_unique<TuneSaver>(*this);
+        tuneSaver->startTimer(200);
         rodBuilder = std::make_unique<bz16::RodBuilder>(engine, tablesJsonR);
         rodBuilder->request(bz16::rodcurve::preset(bz16::rodcurve::Preset::Fork));  // 計算は Rod shape: Custom を使うまで待つ
     }
@@ -107,6 +109,7 @@ juce::String BZ16Processor::loadFactoryPreset(int i)
 
 BZ16Processor::~BZ16Processor()
 {
+    tuneSaver.reset();
     builder.reset();  // 計算中なら終わるまで待つ (Engine より先に止める)
     barBuilder.reset();
     rodBuilder.reset();
@@ -115,6 +118,14 @@ BZ16Processor::~BZ16Processor()
 bz16::CustomStatus BZ16Processor::customStatus() const { return builder->status(); }
 
 bz16::BarStatus BZ16Processor::barStatus() const { return barBuilder ? barBuilder->status() : bz16::BarStatus {}; }
+
+void BZ16Processor::TuneSaver::timerCallback()
+{
+    const auto st = p.barStatus();
+    if (st.tuneSerial == lastSerial) return;
+    lastSerial = st.tuneSerial;
+    p.setBarCtrl(st.tunedCtrl);  // 渡し済みの削りなので計算し直さない (BarBuilder が読み飛ばす)
+}
 
 bz16::BarCtrl BZ16Processor::getBarCtrl() const
 {
@@ -194,13 +205,15 @@ BZ16Processor::Outline BZ16Processor::getCustomOutline() const
     if (tok.size() != 16) return bz16::standardOutline();
     Outline o {};
     for (int i = 0; i < 16; ++i) o[size_t(i)] = tok[i].getDoubleValue();
-    return o;
+    return bz16::isValidOutline(o) ? o : bz16::standardOutline();  // 計算できない輪郭 (古い・手で書いた状態など) は今の輪郭
 }
 
 void BZ16Processor::setCustomHeights(const Heights& h) { setCustomShape(h, getCustomOutline()); }
 
-void BZ16Processor::setCustomShape(const Heights& h, const Outline& o)
+void BZ16Processor::setCustomShape(const Heights& h, const Outline& oIn)
 {
+    // 計算できない輪郭 (自己交差・細すぎる。プリセットのファイルなど) は今の輪郭にする
+    const Outline o = bz16::isValidOutline(oIn) ? oIn : bz16::standardOutline();
     juce::StringArray tok;
     for (double x : h) tok.add(juce::String(x, 4));
     apvts.state.setProperty("custom", tok.joinIntoString(" "), nullptr);
@@ -511,6 +524,7 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     engine.setChannelPressure(channelPressure.load());
     volume.setTargetValue(juce::Decibels::decibelsToGain(apvts.getRawParameterValue("volume")->load()));
 
+    if (pendingSoundOff.exchange(false)) engine.allSoundOff();
     keyboardState.processNextMidiBuffer(midi, 0, n, true);  // 画面の鍵盤の操作を MIDI に混ぜる
     // DAW のテンポ (ディレイの Sync)
     if (auto* ph = getPlayHead())
@@ -524,6 +538,8 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
         if (at > pos) { engine.render(mono.data() + pos, right.data() + pos, at - pos); pos = at; }
         if (msg.isNoteOn()) engine.noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
         else if (msg.isNoteOff()) engine.noteOff(msg.getNoteNumber());
+        else if (msg.isAllSoundOff()) engine.allSoundOff();  // CC120: すぐ止める
+        else if (msg.isAllNotesOff()) engine.allNotesOff();  // CC123 (DAW の停止など): 全部離鍵 (弓が鳴り続けないように)
         else if (msg.isController() && msg.getControllerNumber() == 1) {
             // モジュレーションホイール → 変形量 (次のブロックから)
             wheel.store(float(msg.getControllerValue()) / 127.f);
@@ -551,9 +567,13 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
         for (size_t i = 0; i < size_t(n); ++i) {
             float l = mono[i], r = right[i];
             fxChain.process(l, r);
-            mono[i] = stereo ? l : 0.5f * (l + r);  // モノラル出力のときは左右を混ぜる
+            mono[i] = l;
             right[i] = r;
         }
+    // モノラル出力のときは、エフェクトの有無によらず左右を混ぜる (以前はエフェクトを On にしたときだけ混ぜ、
+    // On にしただけで音が変わった)
+    if (!stereo)
+        for (size_t i = 0; i < size_t(n); ++i) mono[i] = 0.5f * (mono[i] + right[i]);
     buffer.copyFrom(0, 0, mono.data(), n);
     if (stereo) {
         buffer.copyFrom(1, 0, right.data(), n);

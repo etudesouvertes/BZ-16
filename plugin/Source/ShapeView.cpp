@@ -62,14 +62,8 @@ bz16::outline::Anchors anchorsOf(const bz16::CustomOutline& o)
 }
 
 // 輪郭として受け付けるか (自分と交差しない、つぶれていない)
-bool validOutline(const bz16::CustomOutline& o)
-{
-    const auto pts = bz16::outline::curve(anchorsOf(o), 12);
-    if (!bz16::outline::isSimple(pts)) return false;
-    double r2 = 0;
-    for (const auto& p : pts) r2 = std::max(r2, p.x * p.x + p.y * p.y);
-    return std::abs(bz16::outline::signedArea(pts)) > 0.05 * r2;  // 細すぎる形は受け付けない
-}
+// (メッシュを作るときと同じ 480 点で判定する。以前の 96 点では、通った輪郭がメッシュで失敗することがあった)
+bool validOutline(const bz16::CustomOutline& o) { return bz16::isValidOutline(o); }
 }  // namespace
 
 ShapeView::ShapeView(BZ16Processor& p) : proc(p)
@@ -406,6 +400,11 @@ void ShapeView::paint(juce::Graphics& g)
                    : built() && !status.bowMapped ? tr("弓の地図を計算中... ", "Computing bow map... ") + pct
                                 : tr("形を計算中... ", "Computing shape... ") + pct,
                    r.removeFromTop(18), juce::Justification::centredLeft);
+    } else if (status.failed) {
+        g.setColour(juce::Colour(0xffe0893a));
+        g.drawFittedText(Lang::tr("この形は計算できませんでした。前の形のまま鳴っています。点を少し動かしてください。",
+                                  "This shape could not be computed. The previous shape is still playing. Move a point slightly."),
+                         r.removeFromTop(36), juce::Justification::topLeft, 2);
     } else if (built() || (bz16::isFlatHeights(h) && bz16::isStandardOutline(o))) {
         juce::StringArray weak;
         const char* names[] = {"Low", "Mid", "High"};
@@ -694,7 +693,7 @@ void ShapeView::timerCallback()
     updateEditable();
     updateSurfaceNote();
     const auto s = proc.customStatus();
-    const bool changed = s.busy != status.busy || s.ready != status.ready || s.preview != status.preview || std::abs(s.progress - status.progress) > 0.005f
+    const bool changed = s.busy != status.busy || s.ready != status.ready || s.failed != status.failed || s.preview != status.preview || std::abs(s.progress - status.progress) > 0.005f
                          || s.heights != status.heights || s.outline != status.outline;
     status = s;
     if (changed || pendingCommit) repaint();

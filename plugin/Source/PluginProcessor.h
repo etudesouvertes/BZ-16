@@ -16,6 +16,7 @@ public:
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
+    void reset() override { pendingSoundOff = true; }  // 音を作るスレッドで止める (reset はほかのスレッドから呼ばれうる)
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
@@ -42,7 +43,8 @@ public:
     juce::MidiKeyboardState keyboardState;
     AudioTap scopeTap;  // Scope ページ用の出力のコピー (左右の平均)
     // モジュレーションホイールとアフタータッチ (0〜1)。MIDI と画面の確認用スライダーの、最後に動かした方
-    std::atomic<float> wheel {0.f}, channelPressure {0.f};  // 画面の鍵盤 (PC のキーボードでも弾ける)
+    std::atomic<float> wheel {0.f}, channelPressure {0.f};
+    std::atomic<bool> pendingSoundOff {false};  // reset() を受けた (次のブロックの初めに全部の音を止める)  // 画面の鍵盤 (PC のキーボードでも弾ける)
 
     // 描いた形 (Surface = Custom)。高さは apvts.state のプロパティ "custom"、輪郭は "outline" に16個の数で保存する
     using Heights = bz16::CustomHeights;
@@ -98,6 +100,14 @@ private:
     std::unique_ptr<bz16::CustomBuilder> builder;
     std::unique_ptr<bz16::BarBuilder> barBuilder;
     void requestBar();
+    // Tune の結果を apvts.state に保存する (画面を閉じていても。メッセージスレッドで 0.2 秒ごとに見る)
+    struct TuneSaver : juce::Timer {
+        BZ16Processor& p;
+        int lastSerial = 0;
+        explicit TuneSaver(BZ16Processor& o) : p(o) {}
+        void timerCallback() override;
+    };
+    std::unique_ptr<TuneSaver> tuneSaver;
     std::unique_ptr<bz16::RodBuilder> rodBuilder;
     void requestRod();
     std::atomic<int> plateBuiltin {-1};  // 描いた高さが既存の形 (Dome 0〜Free 3) と同じ (輪郭も標準) なら、その番号

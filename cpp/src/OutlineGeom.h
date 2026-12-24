@@ -78,6 +78,20 @@ inline std::vector<Vec2> polygon(const Anchors& a)
     return p;
 }
 
+// 輪郭として受け付けるか: メッシュを作るときと同じ細かさ (480 点) で自己交差せず、細すぎない
+// (画面のドラッグ・プリセット・プロジェクトの読み込みで使う。以前の画面の判定は 96 点で、通った輪郭がメッシュで失敗した)
+inline bool isSimple(const std::vector<Vec2>& p);
+inline bool validAnchors(const Anchors& a)
+{
+    for (const auto& q : a)
+        if (!std::isfinite(q.x) || !std::isfinite(q.y)) return false;
+    const auto pts = curve(a, 480 / kAnchors);
+    if (!isSimple(pts)) return false;
+    double r2 = 0;
+    for (const auto& p : pts) r2 = std::max(r2, p.x * p.x + p.y * p.y);
+    return std::abs(signedArea(pts)) > 0.05 * r2;  // 細すぎる形は受け付けない
+}
+
 // 線分どうしが交わるか (端点を共有する隣どうしは呼ばない)
 inline bool segmentsCross(Vec2 a, Vec2 b, Vec2 c, Vec2 d)
 {

@@ -60,7 +60,6 @@ private:
     juce::String shownKey;  // 表示が変わったか (形・Morph・励振・Bow mode・言語・削りの計算の状態)
     bz16::BarCtrl ctrl = bz16::barDefaultCtrl();  // 表示している削り (ドラッグ中は手元の値)
     int dragIdx = -1;
-    int lastTuneSerial = -1;
     bz16::BarStatus status;
     juce::Slider r2Slider, r3Slider;
     bz16::RodCtrl rodCtrl;  // 表示している曲げ・ねじれ (ドラッグ中は手元の値)

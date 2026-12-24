@@ -217,13 +217,16 @@ private:
                 lastO = o;
                 newer = false;
             }
+            bool ok = true;
             try {
                 build(h, o);
             } catch (...) {
-                // 計算に失敗したら (自己交差する輪郭など)、前の形のまま鳴らし続ける
+                // 計算に失敗したら (自己交差する輪郭・解けないなど)、前の形のまま鳴らし続け、画面で知らせる
                 base.valid = false;
+                ok = false;
             }
             std::lock_guard<std::mutex> lk(mx);
+            if (!ok) st.failed = true;
             if (!hasWant) st.busy = false;
         }
     }
@@ -518,6 +521,7 @@ private:
         const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         std::lock_guard<std::mutex> lk(mx);
         st.ready = true;
+        st.failed = false;
         st.heights = h;
         st.outline = o;
         st.preview = preview;

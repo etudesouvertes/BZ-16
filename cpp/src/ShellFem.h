@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <exception>
 #include <fstream>
 #include <functional>
 #include <limits>
@@ -324,19 +325,31 @@ public:
         const int nt = std::max(1, threads);
         const int perStep = todo.empty() ? 1 : std::max(1, nt / int(todo.size()));
         std::atomic<int> next {0};
+        // 例外 (分解の失敗・収束しないなど) はスレッドの中で捕まえ、join の後に呼び出し側へ投げ直す
+        // (std::thread の外へ出ると std::terminate でホストごと止まる)
+        std::exception_ptr err;
+        std::mutex errMutex;
+        std::atomic<bool> failed {false};
         auto worker = [&] {
-            for (int i; (i = next++) < int(todo.size());) {
-                if (cancel && cancel->load()) return;
-                const int s = todo[size_t(i)];
-                const double k = double(s) / (nSteps - 1);
-                const SpMat K = stiffness(k);
-                res[size_t(s)] = depth > 0 ? solveBlockK(K, ME, *X0, depth, perStep) : solveK(K, ME);
-                if (progress) ++*progress;
+            try {
+                for (int i; (i = next++) < int(todo.size());) {
+                    if ((cancel && cancel->load()) || failed.load()) return;
+                    const int s = todo[size_t(i)];
+                    const double k = double(s) / (nSteps - 1);
+                    const SpMat K = stiffness(k);
+                    res[size_t(s)] = depth > 0 ? solveBlockK(K, ME, *X0, depth, perStep) : solveK(K, ME);
+                    if (progress) ++*progress;
+                }
+            } catch (...) {
+                std::lock_guard<std::mutex> lock(errMutex);
+                if (!err) err = std::current_exception();
+                failed = true;
             }
         };
         std::vector<std::thread> pool;
         for (int i = 0; i < std::max(1, std::min(nt, int(todo.size()))); ++i) pool.emplace_back(worker);
         for (auto& th : pool) th.join();
+        if (err) std::rethrow_exception(err);
         if (cancel && cancel->load()) return {};
 
         // 追跡 (export_tables.track と同じ: cost = (1 - MAC) + 2 |log(f_prev / f_cur)|、割り当て問題)

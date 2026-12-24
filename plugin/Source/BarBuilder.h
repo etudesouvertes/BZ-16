@@ -124,11 +124,13 @@ private:
                 for (auto& x : c) x = std::round(x * 1e4) / 1e4;  // 保存するときと同じ 4 桁に (保存し直しで計算し直さない)
                 std::lock_guard<std::mutex> lk(mx);
                 st.tuning = false;
-                st.tuneSerial++;
+                // Tune の間に別の削り (ドラッグなど) や別の Tune が頼まれていたら、この結果は捨てて新しい方を計算する
+                // (後から頼んだものが勝つ。以前は Tune の結果でドラッグした形を上書きしていた)
+                if (haveWant || tuneWant) continue;
+                st.tuneSerial++;  // プロセッサーが tunedCtrl を保存する (TuneSaver)
                 st.tunedCtrl = c;
                 st.tunedR2 = got[0];
                 st.tunedR3 = got[1];
-                // Tune の後に別の削りが頼まれていたら、そちらを優先する (結果は画面が保存し、また request してくる)
             }
             if (!build(c, t0)) return;
         }

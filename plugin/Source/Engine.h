@@ -761,10 +761,11 @@ public:
         if (!v)
             for (auto& x : voices)
                 if (!x.active) { v = &x; break; }
-        if (!v) {  // 空きがなければいちばん古いボイスを使う
+        if (!v) {  // 空きがなければいちばん古いボイスを使う。同じ古さなら先に始めたもの (同じブロックで始めた声は
+                   // どれも age 0 なので、これがないと同じボイスばかり奪い、ユニゾン・和音の声が消えた)
             v = &voices[0];
             for (auto& x : voices)
-                if (x.age > v->age) v = &x;
+                if (x.age > v->age || (x.age == v->age && x.startSeq < v->startSeq)) v = &x;
             v->active = false;
         }
         const bool fresh = !v->active;
@@ -842,6 +843,7 @@ public:
         v->active = true;
         v->note = note;
         v->age = 0;
+        v->startSeq = ++startCounter;
         const int mt = std::clamp(params.mallet, 0, kNumMallets - 1);
         if (v->exciter == int(Exciter::Mallet) && mt > 0) {
             // 接触の物理モデル: マレットを打点のすぐ手前から速さ v0 で当てる。板は線形なので、力を hzScale 倍して
@@ -908,6 +910,26 @@ public:
             }
             // 強く弾くほど速く立ち上がる (0.4 秒〜0.1 秒)
             v->rampLen = std::max(1, int((0.4 - 0.3 * velocity) * sr));
+        }
+    }
+
+    // All Notes Off (CC123): 全部の音を離鍵したのと同じ
+    void allNotesOff()
+    {
+        for (auto& v : voices)
+            if (v.active) {
+                if (v.exciter != int(Exciter::Mallet)) v.gateTarget = 0.f;
+                v.released = true;
+            }
+    }
+    // All Sound Off (CC120)・ホストの reset: すぐに全部止める
+    void allSoundOff()
+    {
+        for (auto& v : voices) {
+            v.active = false;
+            v.mv.reset();
+            v.hz = false;
+            v.contactSamples = 0;
         }
     }
 
@@ -1091,11 +1113,12 @@ private:
         // 張力による音程の揺れ (ドラムヘッドのマレット)、離鍵で止める
         float vel2 = 0, bendPeak = 0, bendMul = 1;
         bool released = false;
+        std::uint64_t startSeq = 0;  // 打鍵の順番 (奪うボイスを選ぶとき、同じ age なら先に始めたもの)
         float muteMix = 0;                     // 離鍵後 20ms で 0 → 1
         // 胴の鳴り (ドラムヘッド): 膜の押しのける体積の速さ Σ shellQ_m v_m を共鳴体 3 つに通す
         bool shellOn = false;
         float snareAmt = 0;                    // 響き線 (打鍵で決まる。0 なら使わない)
-        float fbKettleK = -1, fbKettleF = 0;   // フィードバックのバンドパスの中心 (胴の空気で結ばれた後) を求めた変形量と周波数
+        float fbKettleK = -1, fbKettleF = 0, fbKettleKet = -1, fbKettleAir = -1;   // フィードバックのバンドパスの中心 (胴の空気で結ばれた後) を求めた変形量と周波数
         alignas(32) float shellQ[kMaxModes] {};  // nm より先は使わない (v が 0 なので AVX2 の和で読んでも 0)
         ShellRes shellBp;
     };
@@ -1233,6 +1256,7 @@ private:
     double sr = 88200;
     Params params;
     std::array<Voice, kVoices> voices;
+    std::uint64_t startCounter = 0;   // 打鍵の通し番号 (Voice::startSeq)
     std::minstd_rand uniRng {12345};  // ユニゾンの位相 (弓・フィードバックの鳴り始めの遅れ)
     std::array<Slot, kSlots> slots;
     int curSlot = 0;                       // 音を作るスレッドだけが書く
@@ -1821,8 +1845,11 @@ private:
         if (v.exciter == int(Exciter::Feedback)) {
             // 胴の空気があれば、結ばれた後の鳴らすモードの周波数 (曲げの倍率は近似で全体にかける)
             // (変形量が 0.001 以上変わったときだけ求め直す。二分法を毎回解くとボイスあたり約 1% 重い)
-            if (kettle && std::abs(v.k - v.fbKettleK) > 1e-3f) {
+            // Kettle・Air を動かしたときも求め直す (鳴らすモードが動き、Q30 のフィルターから外れるため)
+            if (kettle && (std::abs(v.k - v.fbKettleK) > 1e-3f || params.kettle != v.fbKettleKet || params.air != v.fbKettleAir)) {
                 v.fbKettleK = v.k;
+                v.fbKettleKet = params.kettle;
+                v.fbKettleAir = params.air;
                 v.fbKettleF = coupledFreq(v, v.target, v.k);
             }
             const double fc = kettle ? v.fbKettleF * v.ratio * v.bendMul

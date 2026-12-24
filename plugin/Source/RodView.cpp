@@ -252,10 +252,7 @@ void RodView::timerCallback()
     // Custom 以外では、今の形 (の近似) を出す。Wire は表せないので 0
     if (rodDragIdx < 0)
         rodCtrl = rodEdit ? proc.getRodCtrl() : axis >= 1 && axis <= 4 ? bz16::rodcurve::preset(bz16::rodcurve::Preset(axis - 1)) : bz16::RodCtrl {};
-    if (status.tuneSerial != lastTuneSerial) {  // Tune の結果を保存する (計算はもう済んでいる)
-        if (lastTuneSerial >= 0) proc.setBarCtrl(status.tunedCtrl);
-        lastTuneSerial = status.tuneSerial;
-    }
+    // Tune の結果の保存はプロセッサーが行う (BZ16Processor::TuneSaver。画面を閉じていても保存するため)
     if (dragIdx < 0) ctrl = proc.getBarCtrl();
     juce::String key = juce::String(axis) + "/" + juce::String(param("shape"), 3) + "/" + juce::String(int(param("exciter")))
                        + "/" + juce::String(int(param("bowmode"))) + "/" + juce::String(Lang::version()) + "/" + juce::String(int(barCustom()))
