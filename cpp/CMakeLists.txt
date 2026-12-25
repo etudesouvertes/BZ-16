@@ -136,3 +136,6 @@ if (MSVC)
 endif()
 enable_testing()
 add_test(NAME regress COMMAND regress ${CMAKE_CURRENT_SOURCE_DIR}/../data)
+
+# ゴングの 1 音の確認 (python/gong/check_cpp.py と照合・負荷)
+add_executable(gongcheck tools/gongcheck.cpp)
