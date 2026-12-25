@@ -8,6 +8,7 @@
 #include "ScopeView.h"
 #include "ShapeView.h"
 #include "RodView.h"
+#include "GongView.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
 // 画面の鍵盤。MIDI の全域を並べると白鍵が細く「C-1」が収まらないので、C-1 の名前は出さない
@@ -89,6 +90,8 @@ private:
     FullRangeKeyboard keyboard;
     ShapeView shapeView;
     RodView rodView;  // Shape ページで Surface が Bar・Rod のとき、板の編集の代わりに出す (見るだけ)
+    GongView gongView;  // Shape ページで Body が Gong のとき (見るだけ)
+    void showShapePage();  // Shape ページの中身を Body に合わせる
     PositionView positionView;
     ScopeView scopeView;  // Scope ページ: 出力の波形とスペクトル (AD-6 と同じ)
     ScopeView miniScope;  // 画面下に常に出す小さいスコープ (Scope ページでは隠す)

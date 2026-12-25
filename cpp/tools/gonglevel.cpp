@@ -1,0 +1,126 @@
+// ゴングの音量・負荷 (Engine 経由)。gonglevel <data> level|load|wav <出力先>
+// level: 大きさ・マレット・強さ・Bloom ごとの最大の瞬時ラウドネス (K 特性、400 ms、左右の和、LUFS) とピーク (dBFS)。Volume 0 dB
+#include "../../plugin/Source/Engine.h"
+#include <chrono>
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <thread>
+using namespace bz16;
+constexpr int SR = 48000, BLOCK = 64;
+struct R { double lufs, peak; };
+
+static R measure(Engine& e, const Engine::Params& p, int note, float vel, double sec)
+{
+    e.prepare(SR);
+    e.setParams(p);
+    e.noteOn(note, vel);
+    std::vector<float> l(size_t(sec * SR) / BLOCK * BLOCK), r(l.size());
+    for (size_t i = 0; i < l.size(); i += BLOCK) e.render(&l[i], &r[i], BLOCK);
+    double pk = 0;
+    std::vector<double> c(l.size() + 1);
+    for (int ch = 0; ch < 2; ++ch) {
+        const auto& x = ch ? r : l;
+        double a1 = 0, a2 = 0, b1 = 0, b2 = 0;
+        for (size_t i = 0; i < x.size(); ++i) {
+            pk = std::max(pk, double(std::abs(x[i])));
+            const double w = x[i] + 1.69065929318241 * a1 - 0.73248077421585 * a2, y = 1.53512485958697 * w - 2.69169618940638 * a1 + 1.19839281085285 * a2;
+            a2 = a1; a1 = w;
+            const double u = y + 1.99004745483398 * b1 - 0.99007225036621 * b2, z = u - 2 * b1 + b2;
+            b2 = b1; b1 = u;
+            c[i + 1] += z * z;
+        }
+    }
+    for (size_t i = 0; i < l.size(); ++i) c[i + 1] += c[i];
+    double m = 1e-20;
+    const size_t w = size_t(0.4 * SR);
+    for (size_t i = 0; i + w < c.size(); i += SR / 10) m = std::max(m, (c[i + w] - c[i]) / double(w));
+    return {-0.691 + 10 * std::log10(m), 20 * std::log10(pk + 1e-12)};
+}
+
+int main(int argc, char** argv)
+{
+    if (argc < 3) return 2;
+    const std::string dir = argv[1], mode = argv[2];
+    _mm_setcsr(_mm_getcsr() | 0x8040);
+    ShapeTable tab;
+    tab.load(dir + "/tables", {"dome", "saddle", "gutter", "free"});
+    std::ifstream f(dir + "/gong/disc.bin", std::ios::binary);
+    const std::vector<char> b((std::istreambuf_iterator<char>(f)), {});
+    auto make = [&] { auto e = std::make_unique<Engine>(); e->init(tab); if (!e->setGongTable(b.data(), b.size())) std::exit(1); return e; };
+    Engine::Params p;
+    p.surface = kGongSurface;
+    p.shape = 1;
+    p.material = 2;
+    p.width = 0.7f;
+    if (mode == "level") {
+        struct Row { std::string name; Engine::Params p; float vel; double sec; };
+        std::vector<Row> rows;
+        for (float v : {0.1f, 0.3f, 0.7f, 1.f}) rows.push_back({"Classic v" + std::to_string(v).substr(0, 3), p, v, 3});
+        for (int m = 1; m < kNumMallets; ++m) { auto q = p; q.mallet = m; rows.push_back({std::string(kMallets[m].name) + " v0.7", q, 0.7f, 3}); }
+        for (float k : {0.f, 0.5f}) { auto q = p; q.shape = k; rows.push_back({"Bloom " + std::to_string(k).substr(0, 3) + " v0.7", q, 0.7f, 3}); }
+        for (float h : {0.f, 1.f}) { auto q = p; q.hardness = h; rows.push_back({"Hardness " + std::to_string(int(h)) + " v0.7", q, 0.7f, 3}); }
+        { auto q = p; q.surface = 0; rows.push_back({"(plate) v0.7", q, 0.7f, 3}); }
+        const int notes[] = {12, 24, 36, 48, 60, 72, 84, 96, 108, 127};
+        std::vector<std::string> out(rows.size());
+        std::atomic<size_t> next {0};
+        std::vector<std::thread> th;
+        for (int t = 0; t < 6; ++t) th.emplace_back([&] {
+            _mm_setcsr(_mm_getcsr() | 0x8040);
+            auto e = make();
+            for (size_t i; (i = next++) < rows.size();) {
+                char s[64];
+                std::snprintf(s, sizeof s, "%-16s", rows[i].name.c_str());
+                out[i] = s;
+                for (int n : notes) { const auto r = measure(*e, rows[i].p, n, rows[i].vel, rows[i].sec); std::snprintf(s, sizeof s, " %6.1f/%5.1f", r.lufs, r.peak); out[i] += s; }
+            }
+        });
+        for (auto& t : th) t.join();
+        std::printf("%-16s", "LUFS/peak");
+        for (int n : notes) std::printf(" %13d", n);
+        std::printf("\n");
+        for (auto& s : out) std::printf("%s\n", s.c_str());
+    } else if (mode == "start") {  // 1 枚を用意する時間 (µs)
+        GongTable t;
+        t.load(b.data(), b.size());
+        auto v = std::make_unique<GongVoice>();
+        for (int n : {24, 36, 60, 84}) {
+            std::vector<double> x;
+            for (int i = 0; i < 2000; ++i) {
+                const auto t0 = std::chrono::steady_clock::now();
+                v->start(t, gongRadius(n), SR);
+                const auto t1 = std::chrono::steady_clock::now();
+                v->setDamping(0.15, 3.1e-4, 1);
+                x.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
+                if (i == 1999) std::printf("  damping %.0f", std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t1).count());
+            }
+            std::sort(x.begin(), x.end());
+            std::printf("  note %d: median %.0f, 99%% %.0f\n", n, x[1000], x[1980]);
+        }
+    } else if (mode == "load") {
+        using Clock = std::chrono::steady_clock;
+        for (double sr : {48000.0, 96000.0})
+            for (int kind = 0; kind < 3; ++kind) {  // 0: 押さえた 4 枚を 1 秒ごとに強く叩く、1: 0.1 秒ごとに別の鍵 (奪い続ける)、2: Bloom 0
+                auto e = make();
+                e->prepare(sr);
+                auto q = p;
+                if (kind == 2) q.shape = 0;
+                e->setParams(q);
+                std::vector<float> l(BLOCK), r(BLOCK);
+                std::vector<double> t;
+                int n = 0;
+                const int blocks = int(5 * sr / BLOCK), every = int((kind == 1 ? 0.1 : 1.0) * sr / BLOCK);
+                for (int i = 0; i < blocks; ++i) {
+                    const auto t0 = Clock::now();
+                    if (i % every == 0) for (int j = 0; j < 4; ++j) e->noteOn(kind == 1 ? 24 + (7 * n++) % 48 : 36 + 7 * j, 1.f);
+                    e->render(l.data(), r.data(), BLOCK);
+                    t.push_back(std::chrono::duration<double>(Clock::now() - t0).count() * sr / BLOCK * 100);
+                }
+                double sum = 0;
+                for (double x : t) sum += x;
+                std::sort(t.begin(), t.end());
+                std::printf("%.0f kHz %-28s mean %5.1f%%  99%% %5.1f%%  worst %5.1f%%\n", sr / 1000, kind == 0 ? "4 gongs, hit every second" : kind == 1 ? "4 new gongs every 0.1 s" : "Bloom 0", sum / t.size(),
+                            t[t.size() * 99 / 100], t.back());
+            }
+    }
+}

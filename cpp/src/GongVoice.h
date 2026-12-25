@@ -40,6 +40,10 @@ struct GongTable {
     }
 };
 
+// 叩く点と収音点 (板の中心から、半径を 1 とする。export_gong.py の STRIKE・PICKS と同じ)
+struct GongPoint { double x, y; };
+constexpr GongPoint kGongStrike {0.30, 0.10}, kGongPickL[2] {{-.45, .35}, {-.2, -.72}}, kGongPickR[2] {{.5, .3}, {.62, -.45}};
+
 class GongVoice {
 public:
     static constexpr int kN = 504, kFull = 150;  // 鳴らすモードの数、間引かずに使う低いモードの数
@@ -47,6 +51,7 @@ public:
     // 青銅の板。非線形の値は基準の計算 (plate_vk.py) に合わせたもの (kN・点の数を変えたら合わせ直す)
     static constexpr double kE = 110e9, kRho = 8700.0, kH = 0.0036, kPatch = 0.05, kFmax = 11000.0;
     static constexpr double kScale = 0.3, kK0 = 18.0, kOrder = 1.5;
+    static constexpr double kTop = 0.33;         // ベンドで上げてよい周波数の上限 (サンプルレートに対する割合)
     static constexpr float kRelax = 0.002f;
     // 非線形のエネルギーの 0.2 秒間の最大が全体のこの割合より小さくなったら、次に叩くか Bloom を上げるまで計算しない。
     // 自動で再開してはいけない: V は振動するので、小さいときに止めて大きいときに始めると、エネルギーが増え続ける
@@ -72,7 +77,7 @@ public:
         for (int i = 0; i < modes; ++i) {
             const int m = index[i];
             const double l = t.l[(size_t) m], w = weight[i];
-            freq[i] = t.f[(size_t) m] * a2i;
+            freq[i] = now[i] = t.f[(size_t) m] * a2i;
             const float* F = &t.F[(size_t) (m * t.R)];
             fs[i] = (float) (invMass * F[0] / a * w * std::exp(-0.5 * l * l * kPatch * kPatch / a));
             pl[i] = (float) ((F[1] + F[2]) / a * w);
@@ -80,38 +85,54 @@ public:
             const double r = l / kK0;
             const float s = (float) (w / std::sqrt(1 + r * r * r) * a2i);  // kOrder = 1.5
             const float* G = &t.G[(size_t) (m * 2 * t.P)];
-            for (int k = 0; k < rows; ++k) A[at(k, i)] = G[k] * s;
+            for (int k0 = 0; k0 < rows; k0 += 6) {
+                float* dst = A + at(k0, i);
+                for (int j = 0; j < 6 && k0 + j < rows; ++j) dst[8 * j] = G[k0 + j] * s;
+            }
         }
         for (int k = 0; k < padRows / 2; ++k)
             area[k] = k < t.P ? (float) (kScale * kE * kH / 8 * t.area[(size_t) k] * a * a) : 0.0f;
         gram();
         std::memset(y, 0, sizeof y);
-        psi = 0; active = false; count = 0; peakV = 0; bloom = 1;
+        psi = 0; active = false; count = 0; peakV = 0; bloom = 1; pitch = 1;
         window = (int) (0.2 * sr);
     }
 
-    // 減衰 σ = mult (a + c f)
-    void setDamping(double a, double c, double mult)
+    // 減衰 σ = mult (a + c f) + extra (extra は離鍵で止めるとき)。newPitch: 周波数の倍率 (ピッチベンド)。
+    // ピッチは時間の伸び縮みとして変える (速度も同じ比、非線形の力は 2 乗)。周波数だけを変えると、動かし続けたときに
+    // エネルギーが増え続ける (低いモードとの共振。±24 半音では発散した)
+    void setDamping(double a, double c, double mult, double extra = 0, double newPitch = 1)
     {
+        const bool bend = (float) newPitch != pitch;
+        const double total = bend ? energy() + 0.5 * (double) psi * psi * active : 0.0, up = newPitch / pitch;
+        pitch = (float) newPitch;
         const double dt = 1 / sr;
         for (int i = 0; i < modes; ++i) {
-            const double s = mult * (a + c * freq[i]), w0 = 2 * 3.14159265358979323846 * freq[i];
+            const double f = std::min(freq[i] * newPitch, kTop * sr);
+            d[i] *= (float) (f / now[i]);
+            now[i] = f;
+            // kTop より高くなったモードは消す (ナイキストに近いと非線形の計算が発散する)
+            const double s = mult * (a + c * f) + extra + (freq[i] * newPitch > kTop * sr ? 2000.0 : 0.0), w0 = 2 * 3.14159265358979323846 * f;
             const double e = std::exp(-s * dt), sn = std::sin(std::sqrt(std::max(w0 * w0 - s * s, 0.0)) * dt / 2);
             c2[i] = (float) (e * e);
             c1[i] = (float) ((1 - e) * (1 - e) + 4 * e * sn * sn);
             w2[i] = (float) (w0 * w0 * dt * dt);
         }
+        if (bend) balance(total * up * up);
     }
 
-    // 非線形の強さの倍率 (0 でなし)。鳴っている間に変えてよい (ψ を合わせ、蓄えたエネルギーを式どおりに保つ)
+    // 非線形の強さの倍率 (0 でなし)。鳴っている間に変えてよい。
+    // 変えた瞬間に全体のエネルギー (線形 E + 非線形 V) が変わらないよう、揺れを s 倍にする: E s² + V' s⁴ = E + V。
+    // そうしないと、LFO で動かし続けたときに低いモードと共振して増え続ける (直径 2.8m・10Hz で毎秒約 12dB だった)
     void setBloom(float k)
     {
         if (k == bloom) return;
         const bool wake = k > bloom && !active;
-        if (active) psi *= std::sqrt(k / std::max(bloom, 1e-12f));
-        if (k <= 0) active = false;
+        const double total = energy() + 0.5 * (double) psi * psi * active;
         bloom = k;
         if (wake) begin();
+        balance(total);
+        if (k <= 0) active = false;
     }
 
     float energy() const  // 線形の部分 (J)
@@ -128,7 +149,7 @@ public:
     void tick(float force, float& L, float& R)
     {
         if (!active && bloom > 0 && force != 0) begin();
-        const __m256 F = _mm256_set1_ps(force);
+        const __m256 F = _mm256_set1_ps(force * pitch);
         for (int b = 0; b < nv; ++b) {
             const int i = 8 * b;
             const __m256 Q = _mm256_load_ps(q + i), D = _mm256_load_ps(d + i);
@@ -151,16 +172,17 @@ public:
             _mm256_store_ps(d + i, U);
             _mm256_store_ps(q + i, _mm256_add_ps(_mm256_load_ps(q + i), U));
         }
-        L = hsum(l); R = hsum(r);
+        const float o = 1 / (pitch * pitch);  // ベンドで音量を変えない
+        L = hsum(l) * o; R = hsum(r) * o;
     }
 
 private:
     double sr = 44100;
     int nv = 0, padRows = 0, count = 0, window = 1;
-    float invMass = 0, psi = 0, bloom = 1, peakV = 0;
+    float invMass = 0, psi = 0, bloom = 1, peakV = 0, pitch = 1;
     int index[kN] {};
     float weight[kN] {};
-    double freq[kN] {};
+    double freq[kN] {}, now[kN] {};               // 周波数 (ベンドなし・今)
     alignas(32) float q[kN] {}, d[kN] {}, u[kN] {}, z[kN] {}, g[kN] {}, c1[kN] {}, c2[kN] {}, w2[kN] {}, fs[kN] {}, pl[kN] {}, pr[kN] {};
     alignas(32) float A[kMaxRows * kN] {};         // [行 6 本の組][8 モードの組][6][8]
     alignas(32) float AAt[kMaxRows * kMaxRows] {};
@@ -210,11 +232,34 @@ private:
     {
         std::memset(AAt, 0, sizeof AAt);
         for (int r = 0; r < rows; ++r)
-            for (int s = 0; s <= r; ++s) {
-                __m256 a = _mm256_setzero_ps();
-                for (int b = 0; b < nv; ++b) a = _mm256_fmadd_ps(_mm256_load_ps(A + at(r, 8 * b)), _mm256_load_ps(A + at(s, 8 * b)), a);
-                AAt[r * kMaxRows + s] = AAt[s * kMaxRows + r] = hsum(a);
+            for (int s0 = 0; s0 <= r; s0 += 6) {  // 6 行ずつ (打鍵のときに計算するので速く)
+                const float *x = A + at(r, 0), *a = A + at(s0, 0);
+                __m256 Y0 = _mm256_setzero_ps(), Y1 = Y0, Y2 = Y0, Y3 = Y0, Y4 = Y0, Y5 = Y0;
+                for (int b = 0; b < nv; ++b, x += 48, a += 48) {
+                    const __m256 X = _mm256_load_ps(x);
+                    Y0 = _mm256_fmadd_ps(X, _mm256_load_ps(a), Y0);      Y1 = _mm256_fmadd_ps(X, _mm256_load_ps(a + 8), Y1);
+                    Y2 = _mm256_fmadd_ps(X, _mm256_load_ps(a + 16), Y2); Y3 = _mm256_fmadd_ps(X, _mm256_load_ps(a + 24), Y3);
+                    Y4 = _mm256_fmadd_ps(X, _mm256_load_ps(a + 32), Y4); Y5 = _mm256_fmadd_ps(X, _mm256_load_ps(a + 40), Y5);
+                }
+                const float v[6] = { hsum(Y0), hsum(Y1), hsum(Y2), hsum(Y3), hsum(Y4), hsum(Y5) };
+                for (int j = 0; j < 6 && s0 + j <= r; ++j) AAt[r * kMaxRows + s0 + j] = AAt[(s0 + j) * kMaxRows + r] = v[j];
             }
+    }
+
+    // 揺れを s 倍にして、全体のエネルギーを total にする (E s² + V s⁴ = total)。ψ は今の揺れから取り直す
+    void balance(double total)
+    {
+        const double E = energy(), V = active ? (double) potential() : 0.0;
+        if (E < 1e-15 || !(total > 0)) return;
+        const double s2 = 2 * total / (E + std::sqrt(E * E + 4 * V * total));  // V が小さいときに桁落ちしない形
+        const float s1 = (float) std::sqrt(s2);
+        const __m256 S = _mm256_set1_ps(s1);
+        for (int b = 0; b < nv; ++b) {
+            _mm256_store_ps(q + 8 * b, _mm256_mul_ps(_mm256_load_ps(q + 8 * b), S));
+            _mm256_store_ps(d + 8 * b, _mm256_mul_ps(_mm256_load_ps(d + 8 * b), S));
+        }
+        for (auto& x : y) x *= s1;
+        psi = (float) (std::sqrt(2 * V + 1e-12) * s2);
     }
 
     // 点の傾き y から V と力の係数 c = ∂V/∂y
@@ -222,7 +267,7 @@ private:
     {
         float V = 0;
         for (int p = 0; p < padRows / 2; ++p) {
-            const float x = y[2 * p], w = y[2 * p + 1], s2 = x * x + w * w, k = area[p] * bloom;
+            const float x = y[2 * p], w = y[2 * p + 1], s2 = x * x + w * w, k = area[p] * bloom * pitch * pitch;
             V += k * s2 * s2;
             c[2 * p] = 4 * k * s2 * x;
             c[2 * p + 1] = 4 * k * s2 * w;

@@ -136,6 +136,10 @@ int main(int argc, char** argv)
     tabR.load(dir + "/tables_rod", {"bar", "straight", "fork", "triangle", "helix", "wire"});
     eng.setRodTable(tabR);
     {
+        const auto gong = readAll(dir + "/gong/disc.bin");
+        if (!eng.setGongTable(gong.data(), gong.size())) throw std::runtime_error("disc.bin");
+    }
+    {
         const auto airD = readAll(dir + "/tables_clamped/drum_air.bin");
         eng.setDrumAir(reinterpret_cast<const float*>(airD.data()), airD.size() / sizeof(float));
     }
@@ -170,7 +174,7 @@ int main(int argc, char** argv)
         // Body と形 (以前の形式のファイルは "surface")。Drum shape が Custom なら描いた輪郭の膜
         bool drumShapeCustom = false;
         if (has(s, "body")) {
-            const int b = indexOf(std::vector<std::string> {"Plate", "Drum", "Bar", "Rod"}, str(s, "body"));
+            const int b = indexOf(std::vector<std::string> {"Plate", "Drum", "Bar", "Rod", "Gong"}, str(s, "body"));
             const int ps = has(s, "plateshape") ? indexOf(std::vector<std::string> {"Dome", "Saddle", "Gutter", "Free", "Custom"}, str(s, "plateshape")) : 0;
             p.surface = body::surfaceOf(b, ps);
             drumShapeCustom = has(s, "drumshape") && str(s, "drumshape") == "Custom";

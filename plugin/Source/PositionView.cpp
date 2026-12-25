@@ -1,6 +1,7 @@
 #include "PositionView.h"
 #include "Lang.h"
 #include "RodGeometry.h"
+#include "GongView.h"
 
 namespace {
 constexpr float kMarkR = 9.f;
@@ -90,7 +91,11 @@ void PositionView::applyLanguage()
         groupLabels[size_t(g)].setText(juce::String::fromUTF8(Lang::isJapanese() ? kGroupNamesJa[g] : kGroupNamesEn[g]), juce::dontSendNotification);
     pickupBox.setTooltip(tr("Auto: 決まった収音点。Manual: L と R の点", "Auto: the default pickups. Manual: the L and R points"));
     pickupLabel.setText(tr("収音点", "Pickup"), juce::dontSendNotification);
-    if (rodMode)
+    if (fixedMode == 2)
+        hint.setText(tr("Gong では打点（S）・収音点（L・R、2 つずつ）の位置は決まっていて、動かせません。",
+                        "With Gong the strike (S) and pickup (L, R, two each) points are fixed and cannot be moved."),
+                     juce::dontSendNotification);
+    else if (rodMode)
         hint.setText(tr("Bar・Rod では打点（S）・収音点（L・R）の位置は決まっていて、動かせません。収音点はふつう両端（Wire の L は長さの 0.175）です。",
                         "With Bar and Rod the strike (S) and pickup (L, R) points are fixed and cannot be moved. The pickups are usually at both ends (Wire L: 0.175 of the length)."),
                      juce::dontSendNotification);
@@ -126,10 +131,11 @@ int PositionView::rodAxis() const
     return -1;
 }
 
-void PositionView::setRodMode(bool on)
+void PositionView::setFixedMode(int m)
 {
-    if (rodMode == on) return;
-    rodMode = on;
+    if (fixedMode == m) return;
+    fixedMode = m;
+    const bool on = rodMode = m != 0;
     drag = -1;
     for (auto& k : knobs) { k.slider.setEnabled(!on); k.slider.setAlpha(on ? 0.4f : 1.f); k.label.setAlpha(on ? 0.4f : 1.f); }
     for (auto& l : groupLabels) l.setAlpha(on ? 0.4f : 1.f);
@@ -205,7 +211,7 @@ void PositionView::timerCallback()
 {
     if (!isShowing()) return;
     refreshOutline();
-    setRodMode(rodAxis() >= 0);
+    setFixedMode(proc.surfaceIndex() == bz16::kGongSurface ? 2 : rodAxis() >= 0 ? 1 : 0);
     juce::String w;
     // 縁を固定した板: 縁の近くはほとんど動かないので、打点・収音点が縁に近いと音が小さくなる (音源が比を計算する。
     // 低い 6 モードの大きさの既定の位置に対する比。0.25 で約 −9dB、0.08 で約 −18dB、edgecheck near)
@@ -264,6 +270,10 @@ void PositionView::paint(juce::Graphics& g)
 {
     if (const int ra = rodAxis(); ra >= 0) {
         paintRod(g, ra);
+        return;
+    }
+    if (proc.surfaceIndex() == bz16::kGongSurface) {
+        paintGong(g);
         return;
     }
     juce::Path pa;
@@ -375,6 +385,30 @@ void PositionView::mouseDoubleClick(const juce::MouseEvent& e)
     const int pt = rodMode ? -1 : hit(e.position);
     if (pt >= 0) resetPoint(pt);
     repaint();
+}
+
+// ゴング: 正面から見た板と、決まった打点・収音点 (音源と同じ点)
+void PositionView::paintGong(juce::Graphics& g)
+{
+    const float R = 0.47f * juce::jmin(plateArea.getWidth(), plateArea.getHeight());
+    const auto c = plateArea.getCentre();
+    gongdraw::face(g, c, R);
+    auto mark = [&](bz16::GongPoint q, int pt) {
+        const auto r = juce::Rectangle<float>(2 * kMarkR, 2 * kMarkR).withCentre({c.x + float(q.x) * R, c.y - float(q.y) * R});
+        g.setColour(juce::Colour(0xff1e2126));
+        g.fillEllipse(r.expanded(2.f));
+        g.setColour(kColours[pt]);
+        g.fillEllipse(r);
+        g.setColour(juce::Colour(0xff1e2126));
+        g.setFont(juce::FontOptions(12.f, juce::Font::bold));
+        g.drawText(kLetters[pt], r, juce::Justification::centred);
+    };
+    for (const auto& q : bz16::kGongPickL) mark(q, PickL);
+    for (const auto& q : bz16::kGongPickR) mark(q, PickR);
+    mark(bz16::kGongStrike, Strike);
+    g.setColour(juce::Colours::white.withAlpha(0.7f));
+    g.setFont(juce::FontOptions(12.f));
+    g.drawText(juce::String("Gong") + Lang::tr("   （位置は固定）", "   (fixed points)"), plateArea.toNearestInt().removeFromBottom(14).translated(0, 16), juce::Justification::centred);
 }
 
 // 棒を描く。位置は音源と同じ固定の点 (Engine::rodSpots)。表の x (−0.12〜0.12) を棒の長さの割合 s に直して置く

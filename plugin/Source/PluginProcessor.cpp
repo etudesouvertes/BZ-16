@@ -8,6 +8,7 @@
 #include "TablesClampedData.h"
 #include "TablesRodData.h"
 #include "FactoryPresets.h"
+#include "GongData.h"
 #include "PluginEditor.h"
 
 namespace {
@@ -41,6 +42,10 @@ BZ16Processor::BZ16Processor()
         tableC.addAxis(bz16::surfaceKey(4), bin, size_t(size));
     }
     engine.init(table, &tableC);
+    {
+        const char* bin = GongData::getNamedResource("disc_bin", size);
+        engine.setGongTable(bin, size_t(size));
+    }
     {  // ドラムヘッドのまわりの空気 (標準の輪郭。描いた輪郭は計算したときに求める)
         const char* bin = TablesClampedData::getNamedResource("drum_air_bin", size);
         engine.setDrumAir(reinterpret_cast<const float*>(bin), size_t(size) / sizeof(float));
@@ -255,7 +260,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
                                              .withValueFromStringFunction(parse);
     // 何を鳴らすか (Body) と、その形 (Body ごとに 1 つ。Plate shape・Drum shape・Bar shape・Rod shape)。
     // 以前の Surface (1 つの選択肢) は 2026-12-14 にこの形に分けた。音源へは Surface の番号にして渡す (BodyParams.h)
-    l.add(std::make_unique<AudioParameterChoice>(ParameterID {"body", 1}, "Body", StringArray {"Plate", "Drum", "Bar", "Rod"}, 0));
+    l.add(std::make_unique<AudioParameterChoice>(ParameterID {"body", 1}, "Body", StringArray {"Plate", "Drum", "Bar", "Rod", "Gong"}, 0));
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"plateshape", 1}, "Plate shape",
                                                  StringArray {"Dome", "Saddle", "Gutter", "Free", "Custom"}, 0));
     // Drum の輪郭。Standard: 角の丸い正方形、Custom: Shape ページで描いた輪郭
@@ -447,7 +452,7 @@ bz16::fx::Params BZ16Processor::fxParams() const
     return p;
 }
 
-double BZ16Processor::getTailLengthSeconds() const { return juce::jmin(40.0, 10.0 + bz16::fx::tailSeconds(fxParams())); }
+double BZ16Processor::getTailLengthSeconds() const { return juce::jmin(40.0, (surfaceIndex() == bz16::kGongSurface ? 30.0 : 10.0) + bz16::fx::tailSeconds(fxParams())); }
 
 bool BZ16Processor::isBusesLayoutSupported(const BusesLayout& layouts) const
 {

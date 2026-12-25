@@ -13,7 +13,7 @@ constexpr int kNumWhiteKeys = 75;         // MIDI の全域 (0〜127) の白鍵�
 
 BZ16Editor::BZ16Editor(BZ16Processor& p)
     : AudioProcessorEditor(&p), proc(p),
-      keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), shapeView(p), rodView(p), positionView(p), scopeView(p.scopeTap), miniScope(p.scopeTap, true),
+      keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), shapeView(p), rodView(p), gongView(p), positionView(p), scopeView(p.scopeTap), miniScope(p.scopeTap, true),
       aboutDialog(p.wrapperType)
 {
     content.onPaint = [this](juce::Graphics& g) { paintContent(g); };
@@ -26,6 +26,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     savedScale = uiScale;
     addChildComponent(shapeView);
     addChildComponent(rodView);
+    addChildComponent(gongView);
     addChildComponent(positionView);
     addChildComponent(scopeView);
     addChildComponent(miniScope);
@@ -358,16 +359,16 @@ void BZ16Editor::applyLanguage()
         b.setTooltip(tr("かけて下がった音量を自動で補います（約 2 秒の平均。うねりの上下は残ります）。Off なら補いません",
                         "Makes up the level lost by the effect (averaged over about 2 s, so the sweep still rises and falls). Off: no make-up"));
     choices[0].box.setTooltip(tr("鳴らす物。Plate: 金属の板（Shape で曲げる形を選ぶ）。Drum: 縁を固定した膜（Morph は張力）。"
-                                 "Bar: まっすぐな長方形の棒（Morph は裏の削り）。Rod: 曲がった丸い棒（形は Shape）",
+                                 "Bar: まっすぐな長方形の棒（Morph は裏の削り）。Rod: 曲がった丸い棒（形は Shape）。Gong: 大きな丸い板（鍵盤で大きさが変わる。Morph は Bloom）",
                                  "What is played. Plate: a metal plate (Shape selects the bent shape). Drum: a membrane with a clamped edge (Morph is the tension). "
-                                 "Bar: a straight rectangular bar (Morph is the undercut). Rod: a bent round rod (shape set by Shape)"));
+                                 "Bar: a straight rectangular bar (Morph is the undercut). Rod: a bent round rod (shape set by Shape). Gong: a large round plate (the key sets its size; Morph is the bloom)"));
     uniKnobs[0].slider.setTooltip(tr("1 音に重ねる声の数。同時に鳴らせる 16 声のうちからこの数ずつ使います（Unison 4 なら同時に 4 音まで）",
                                      "Number of voices stacked per note. Each note uses this many of the 16 voices (Unison 4 allows 4 notes at once)"));
     uniKnobs[1].slider.setTooltip(tr("重ねた声の音程の開き（セント、両端の差の半分）。鳴っている音にもかかります",
                                      "Pitch spread of the stacked voices (cents, half the difference between the outermost). Also affects notes already playing"));
     uniKnobs[2].slider.setTooltip(tr("重ねた声の左右の広がり", "Stereo spread of the stacked voices"));
-    knobs[0].slider.setTooltip(tr("変形の量（0〜1）。Body によって意味が変わります（下に表示）。Plate: 平らな板から選んだ形への曲げ。Drum: 膜の張力。Bar: 裏の削り。Rod: 効きません",
-                                  "Amount of morph (0 to 1). Its meaning depends on Body (shown below the knob). Plate: bending from a flat plate to the selected shape. Drum: membrane tension. Bar: undercut. Rod: no effect"));
+    knobs[0].slider.setTooltip(tr("変形の量（0〜1）。Body によって意味が変わります（下に表示）。Plate: 平らな板から選んだ形への曲げ。Drum: 膜の張力。Bar: 裏の削り。Rod: 効きません。Gong: Bloom（強く叩いたときに高い音がふくらむ度合い）",
+                                  "Amount of morph (0 to 1). Its meaning depends on Body (shown below the knob). Plate: bending from a flat plate to the selected shape. Drum: membrane tension. Bar: undercut. Rod: no effect. Gong: bloom (how much the highs swell after a hard hit)"));
     shapes[0].box.setTooltip(tr("板の形。Dome・Saddle・Gutter・Free: Morph で平らな板からこの形へ曲げる。Custom: Shape ページで描いた高さと輪郭",
                                 "Plate shape. Dome, Saddle, Gutter, Free: Morph bends a flat plate into this shape. Custom: the heights and outline drawn on the Shape page"));
     shapes[1].box.setTooltip(tr("膜の輪郭。Standard: 角の丸い正方形。Custom: Shape ページで描いた輪郭（計算し直す）",
@@ -426,6 +427,7 @@ void BZ16Editor::applyLanguage()
     miniScopeButton.setTooltip(tr("画面下に波形とスペクトルを常に表示", "Always show the waveform and spectrum at the bottom"));
     updateKeysHint();
     shapeView.applyLanguage();
+    gongView.applyLanguage();
     positionView.applyLanguage();
     aboutDialog.applyLanguage();
     languageSwitch.repaint();
@@ -543,12 +545,7 @@ void BZ16Editor::setPage(int p)
             c->setVisible(f);
         repaint();  // 区画の枠
     }
-    {
-        const int surf = proc.surfaceIndex();
-        const bool rodPage = page == 1 && bz16::isRodSurface(surf);
-        shapeView.setVisible(page == 1 && !rodPage);
-        rodView.setVisible(rodPage);
-    }
+    showShapePage();
     positionView.setVisible(page == 3);
     scopeView.setVisible(page == 4);
     miniScope.setVisible(proc.miniScopeShown.load() && page != 4);
@@ -560,6 +557,15 @@ void BZ16Editor::setPage(int p)
     scopeTab.setToggleState(page == 4, juce::dontSendNotification);
     fxTab.setToggleState(page == 5, juce::dontSendNotification);
     keyboard.grabKeyboardFocus();
+}
+
+void BZ16Editor::showShapePage()
+{
+    const int surf = proc.surfaceIndex();
+    const bool rod = bz16::isRodSurface(surf), gong = surf == bz16::kGongSurface;
+    shapeView.setVisible(page == 1 && !rod && !gong);
+    rodView.setVisible(page == 1 && rod);
+    gongView.setVisible(page == 1 && gong);
 }
 
 void BZ16Editor::timerCallback()
@@ -585,10 +591,8 @@ void BZ16Editor::timerCallback()
         // Shape の場所には Body ごとの形を出す。Edge は Plate だけ (Drum は常に固定、Bar・Rod は両端自由)。Rod は形が固定で Morph を使わない
         const bool rod = surf == bz16::kRodSurface, bar = surf == bz16::kBarSurface;
         const int body = int(proc.apvts.getRawParameterValue("body")->load());
-        if (page == 1 && rodView.isVisible() != bz16::isRodSurface(surf)) {
-            rodView.setVisible(bz16::isRodSurface(surf));
-            shapeView.setVisible(!bz16::isRodSurface(surf));
-        }
+        const bool gong = surf == bz16::kGongSurface;
+        showShapePage();
         if (shownBody != body) {
             shownBody = body;
             for (size_t i = 0; i < shapes.size(); ++i) {
@@ -607,11 +611,13 @@ void BZ16Editor::timerCallback()
         };
         setActive(knobs[0].slider, knobs[0].label, !rod);       // Morph (Rod は形が固定)
         {
-            const char* cap = rod ? "" : bar ? "Undercut" : drum ? "Tension" : "Bend";
+            const char* cap = rod ? "" : bar ? "Undercut" : drum ? "Tension" : gong ? "Bloom" : "Bend";
             if (morphCaption.getText() != cap) morphCaption.setText(cap, juce::dontSendNotification);
         }
         {
-            const bool uni = proc.apvts.getRawParameterValue("unison")->load() > 1.5f;
+            setActive(uniKnobs[0].slider, uniKnobs[0].label, !gong);  // Gong は 1 鍵で 1 枚
+            setActive(strikeKnobs[8].slider, strikeKnobs[8].label, !gong);  // Low bright (接触時間は大きさで決まる)
+            const bool uni = !gong && proc.apvts.getRawParameterValue("unison")->load() > 1.5f;
             setActive(uniKnobs[1].slider, uniKnobs[1].label, uni);  // Detune・Spread (Unison 2 以上)
             setActive(uniKnobs[2].slider, uniKnobs[2].label, uni);
         }
@@ -878,6 +884,7 @@ void BZ16Editor::layoutContent()
     layoutEffects(r);
     shapeView.setBounds(r);
     rodView.setBounds(r);
+    gongView.setBounds(r);
     {
         // 上の段: 変形量の自動化 (5 つ)、下の段: ドラムヘッドと離鍵 (3 つ)。つまみは共通の帯と同じ大きさ
         auto m = r;

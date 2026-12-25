@@ -245,6 +245,101 @@ void testLowBright(Engine& eng)
         }
 }
 
+// ゴング: 同時に 4 枚、同じ鍵は同じ板に重ねる、クリックなし、止める操作、Bloom、サンプルレートによる音量
+void testGong(Engine& eng)
+{
+    Engine::Params p;
+    p.surface = kGongSurface;
+    p.shape = 1;
+    p.material = 2;
+    auto rms = [](const std::vector<float>& x, double a, double b) {
+        double e = 0;
+        for (size_t i = size_t(a * SR); i < size_t(b * SR); ++i) e += double(x[i]) * x[i];
+        return 10 * std::log10(e / ((b - a) * SR) + 1e-20);
+    };
+    // 6 kHz より上 (4 階差分) のピーク。急に切れるとここに出る
+    auto click = [](const std::vector<float>& x, double a, double b) {
+        double m = 1e-12;
+        for (size_t i = size_t(a * SR) + 2; i + 2 < std::min(x.size(), size_t(b * SR)); ++i)
+            m = std::max(m, std::abs(double(x[i - 2]) - 4.0 * x[i - 1] + 6.0 * x[i] - 4.0 * x[i + 1] + x[i + 2]) / 16);
+        return 20 * std::log10(m);
+    };
+    {
+        int most = 0, n = 0;
+        play(eng, p, 0.6, [&](double t) { if (t >= 0.05 * n && n < 9) eng.noteOn(36 + 5 * n++, 0.8f); most = std::max(most, eng.activeVoices()); });
+        const int end = eng.activeVoices();
+        n = 0;
+        play(eng, p, 0.4, [&](double t) { if (t >= 0.05 * n && n < 5) { eng.noteOn(48, 0.5f); ++n; } });
+        check(end == 4 && most <= 8 && eng.activeVoices() == 1, "at most 4 gongs, one per key: 9 keys -> " + std::to_string(end) + ", 5 hits on a key -> " + std::to_string(eng.activeVoices()));
+    }
+    {   // Bloom 0 で大きな音を、ごく弱い 4 音で奪う (崩れた音はもともと高域が多いので見分けられない)
+        auto q = p;
+        q.shape = 0;
+        q.mallet = 1;
+        int n = 0;
+        const auto x = play(eng, q, 1, [&](double t) {
+            if (n == 0) { eng.noteOn(36, 1.f); ++n; }
+            if (n == 1 && t >= 0.5) { for (int i = 0; i < 4; ++i) eng.noteOn(90 + i, 1e-5f); ++n; }
+        });
+        const double before = click(x, 0.45, 0.5), at = click(x, 0.5, 0.55), lv = rms(x, 0.45, 0.5), after = rms(x, 0.55, 0.6);
+        check(at < std::max(before + 6, lv - 60) && after < lv - 50, "no click when a gong is stolen: " + num(lv) + " dB, highs " + num(before) + " -> " + num(at) + ", gone " + num(after));
+    }
+    {   // 離鍵 (Release mute)、ペダル、CC120
+        auto q = p;
+        q.releaseMute = 1;
+        for (int mode = 0; mode < 3; ++mode) {
+            int n = 0;
+            const auto x = play(eng, q, 1.6, [&](double t) {
+                if (n == 0) { if (mode == 1) eng.setSustain(true); eng.noteOn(48, 0.8f); ++n; }
+                if (n == 1 && t >= 0.5) { if (mode == 2) eng.allSoundOff(); else eng.noteOff(48); ++n; }
+                if (n == 2 && t >= 1.0) { eng.setSustain(false); ++n; }
+            });
+            const double a = rms(x, 0.4, 0.5), b = rms(x, 0.8, 1.0), c = rms(x, 1.4, 1.6);
+            check(c < a - 60 && (mode == 1 ? b > a - 12 : b < a - 40), std::string(mode == 0 ? "gong release mute: " : mode == 1 ? "gong under the pedal: " : "gong all sound off: ") + num(a) + " / " + num(b) + " / " + num(c) + " dB");
+        }
+    }
+    {   // Bloom: 強く叩くと後から高い音がふくらむ。Bloom 0 ではふくらまない。LFO・ピッチベンドで動かし続けても発散しない
+        auto swell = [&](float k) {
+            auto q = p;
+            q.shape = k;
+            const auto x = play(eng, q, 1.5, [&](double t) { if (t == 0) eng.noteOn(36, 1.f); });
+            return click(x, 0.8, 1.2) - click(x, 0.05, 0.1);
+        };
+        const double a = swell(1), b = swell(0);
+        check(a > b + 10, "the bloom swells the highs after the hit: " + num(a) + " dB, without it " + num(b) + " dB");
+        // LFO と低いモードの共振、大きく上げたベンド (どちらも以前は増え続けた)
+        for (float semis : {0.f, 2.f, 24.f}) {
+            auto q = p;
+            q.shape = 0.5f;
+            q.lfoDepth = 0.5f;
+            q.lfoRate = 10;
+            q.decay = 4;
+            const auto x = play(eng, q, 4, [&](double t) {
+                if (t == 0) for (int n : {24, 30, 60, 84}) eng.noteOn(n, 1.f);
+                q.pitchBend = float(semis * std::sin(6.283 * 3 * t));
+                eng.setParams(q);
+            });
+            bool ok = true;
+            for (float v : x) ok = ok && std::isfinite(v);
+            check(ok && rms(x, 3, 4) < rms(x, 0, 1) + 3, "LFO and bend of " + num(semis) + " st on the gong stay bounded: " + num(rms(x, 0, 1)) + " -> " + num(rms(x, 3, 4)) + " dB");
+        }
+    }
+    {   // 96 kHz のホストでは半分のレートで動かして補間する。同じ音量になる
+        auto level = [&](double rate) {
+            eng.prepare(rate);
+            eng.setParams(p);
+            std::vector<float> x(size_t(rate * 1.024) / BLOCK * BLOCK);
+            eng.noteOn(48, 0.8f);
+            for (size_t i = 0; i < x.size(); i += BLOCK) eng.render(x.data() + i, BLOCK);
+            double e = 0;
+            for (float v : x) e += double(v) * v;
+            return 10 * std::log10(e / double(x.size()));
+        };
+        const double a = level(48000), b = level(96000), c = level(44100);
+        check(std::abs(a - b) < 1 && std::abs(a - c) < 1, "gong level at 44.1 / 48 / 96 kHz: " + num(c) + " / " + num(a) + " / " + num(b) + " dB");
+    }
+}
+
 void testEffects()
 {
     fx::Chain c;
@@ -320,11 +415,14 @@ int main(int argc, char** argv)
     Engine eng;
     eng.init(tab, &tabC);
     eng.setRodTable(tabR);
+    const auto gong = readAll(dir + "/gong/disc.bin");
+    check(eng.setGongTable(gong.data(), gong.size()), "gong table loads");
 
     testVoices(eng);
     testStealClick(eng);
     testDrumModes(eng);
     testLowBright(eng);
+    testGong(eng);
     testEffects();
     eng.prepare(SR);
     testBarTune(eng, dir);

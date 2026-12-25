@@ -43,7 +43,8 @@ private:
     bool clamped() const;  // Edge が Clamped (既定の収音点が違い、縁を枠として描く)
     int rodAxis() const;   // 棒の表の軸 (0: Bar、1〜5: Rod の形)。板なら -1
     void paintRod(juce::Graphics&, int axis);
-    void setRodMode(bool on);
+    void paintGong(juce::Graphics&);
+    void setFixedMode(int mode);  // 位置が決まっている Body か (0: 板・膜、1: 棒、2: ゴング)
 
     BZ16Processor& proc;
     std::vector<bz16::Vec2> stdPoly, poly;   // 今の輪郭、表示している輪郭 (m)
@@ -54,7 +55,8 @@ private:
     juce::Rectangle<float> plateArea;
     double scale = 1, cx = 0, cy = 0;        // m → 画素
     int drag = -1;
-    bool rodMode = false;
+    int fixedMode = 0;
+    bool rodMode = false;     // fixedMode が 0 でない (点を動かせない)
 
     struct Knob {
         juce::Slider slider;
