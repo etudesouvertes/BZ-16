@@ -340,6 +340,107 @@ void testGong(Engine& eng)
     }
 }
 
+// オルゴール: 音程、同じ歯は 1 本、奪うとき・箱を替えるときに跳びがない、止める操作、動かし続けても発散しない、レートによる音量
+void testComb(Engine& eng)
+{
+    Engine::Params p;
+    p.surface = kCombSurface;
+    auto rms = [](const std::vector<float>& x, double a, double b) {
+        double e = 0;
+        for (size_t i = size_t(a * SR); i < size_t(b * SR); ++i) e += double(x[i]) * x[i];
+        return 10 * std::log10(e / ((b - a) * SR) + 1e-20);
+    };
+    auto click = [](const std::vector<float>& x, double a, double b) {
+        double m = 1e-12;
+        for (size_t i = size_t(a * SR) + 2; i + 2 < std::min(x.size(), size_t(b * SR)); ++i)
+            m = std::max(m, std::abs(double(x[i - 2]) - 4.0 * x[i - 1] + 6.0 * x[i] - 4.0 * x[i + 1] + x[i + 2]) / 16);
+        return 20 * std::log10(m);
+    };
+    {   // 音程: 弾いた歯のいちばん低いモードが鍵盤の音程 (Morph によらない)
+        double worst = 0;
+        for (int note : {48, 69, 84}) for (float k : {0.f, 1.f}) {
+            auto q = p;
+            q.shape = k;
+            q.combBox = 4;
+            const auto x = play(eng, q, 1.2, [&](double t) { if (t == 0) eng.noteOn(note, 0.8f); });
+            const double f0 = 440 * std::exp2((note - 69) / 12.0);
+            double best = -1e9, at = 0;
+            for (double c = -30; c <= 30; c += 0.5) {
+                const double w = 2 * 3.141592653589793 * f0 * std::exp2(c / 1200) / SR;
+                double re = 0, im = 0;
+                const size_t n0 = size_t(0.1 * SR), n1 = size_t(1.1 * SR);
+                for (size_t i = n0; i < n1; ++i) {
+                    const double h = 0.5 - 0.5 * std::cos(2 * 3.141592653589793 * double(i - n0) / double(n1 - n0));
+                    re += h * x[i] * std::cos(w * double(i)); im += h * x[i] * std::sin(w * double(i));
+                }
+                if (re * re + im * im > best) { best = re * re + im * im; at = c; }
+            }
+            worst = std::max(worst, std::abs(at));
+        }
+        check(worst <= 1.5, "comb pitch within " + num(worst) + " cents");
+    }
+    {   // 同じ歯の弾き直しは 1 本、多すぎる音は古い順に消す
+        auto q = p;
+        q.unison = 8;
+        int n = 0, most = 0;
+        play(eng, q, 1.5, [&](double t) { if (n < 24 && t >= 0.03 * n) eng.noteOn(48 + n++, 0.7f); most = std::max(most, eng.activeVoices()); });
+        const int end = eng.activeVoices();
+        n = 0;
+        play(eng, p, 1, [&](double t) { if (n < 6 && t >= 0.1 * n) { eng.noteOn(60, 0.7f); ++n; } });
+        check(end == 64 && most <= 96 && eng.activeVoices() == 1, "at most 64 teeth: " + std::to_string(end) + " (" + std::to_string(most) + "), 6 plucks on a key -> " + std::to_string(eng.activeVoices()));
+    }
+    {   // 箱を替える (Morph・LFO はそのまま)。鳴っている低い音に高い成分の跳びが出ない (移り変わりなしだと -58 dB)
+        int n = 0;
+        auto q = p;
+        q.hardness = 0;
+        const auto x = play(eng, q, 2, [&](double t) {
+            if (t == 0) eng.noteOn(48, 1.f);
+            if (n < 5 && t >= 0.8 + 0.2 * n) { q.combBox = n; eng.setParams(q); ++n; }
+        });
+        check(click(x, 0.79, 1.9) < -95, "no click when the box changes: highs " + num(click(x, 0.6, 0.79)) + " -> " + num(click(x, 0.79, 1.9)) + " dB");
+    }
+    {
+        auto q = p;
+        q.releaseMute = 1;
+        for (int mode = 0; mode < 3; ++mode) {
+            int n = 0;
+            const auto x = play(eng, q, 1.6, [&](double t) {
+                if (n == 0) { if (mode == 1) eng.setSustain(true); eng.noteOn(60, 0.8f); ++n; }
+                if (n == 1 && t >= 0.5) { if (mode == 2) eng.allSoundOff(); else eng.noteOff(60); ++n; }
+                if (n == 2 && t >= 1.0) { eng.setSustain(false); ++n; }
+            });
+            const double a = rms(x, 0.4, 0.5), b = rms(x, 0.8, 1.0), c = rms(x, 1.4, 1.6);
+            check(c < a - 60 && (mode == 1 ? b > a - 15 : b < a - 40), std::string(mode == 0 ? "comb release mute: " : mode == 1 ? "comb under the pedal: " : "comb all sound off: ") + num(a) + " / " + num(b) + " / " + num(c) + " dB");
+        }
+    }
+    {
+        auto q = p;
+        q.shape = 0.5f; q.lfoDepth = 0.5f; q.lfoRate = 10; q.decay = 4; q.combBox = 3; q.unison = 2; q.pin = 1;
+        const auto x = play(eng, q, 4, [&](double t) {
+            if (t == 0) for (int n : {24, 60, 96, 120}) eng.noteOn(n, 1.f);
+            q.pitchBend = float(24 * std::sin(6.283 * 3 * t));
+            eng.setParams(q);
+        });
+        bool ok = true;
+        for (float v : x) ok = ok && std::isfinite(v);
+        check(ok && rms(x, 3, 4) < rms(x, 0, 1), "LFO and bend on the comb stay bounded: " + num(rms(x, 0, 1)) + " -> " + num(rms(x, 3, 4)) + " dB");
+    }
+    {
+        auto level = [&](double rate) {
+            eng.prepare(rate);
+            eng.setParams(p);
+            std::vector<float> x(size_t(rate * 1.024) / BLOCK * BLOCK);
+            eng.noteOn(72, 0.8f);
+            for (size_t i = 0; i < x.size(); i += BLOCK) eng.render(x.data() + i, BLOCK);
+            double e = 0;
+            for (float v : x) e += double(v) * v;
+            return 10 * std::log10(e / double(x.size()));
+        };
+        const double a = level(48000), b = level(96000), c = level(44100);
+        check(std::abs(a - b) < 0.5 && std::abs(a - c) < 0.5, "comb level at 44.1 / 48 / 96 kHz: " + num(c) + " / " + num(a) + " / " + num(b) + " dB");
+    }
+}
+
 void testEffects()
 {
     fx::Chain c;
@@ -423,6 +524,7 @@ int main(int argc, char** argv)
     testDrumModes(eng);
     testLowBright(eng);
     testGong(eng);
+    testComb(eng);
     testEffects();
     eng.prepare(SR);
     testBarTune(eng, dir);

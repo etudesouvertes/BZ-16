@@ -297,21 +297,22 @@ void testOffline(int part)
     }
 }
 
-// ゴング: 保存して読み込んでも同じ音で鳴る。ほかの Body の余韻と一緒に鳴る
-void testGong()
+// ゴング・オルゴール: 保存して読み込んでも同じ音で鳴る
+void testNewBody(int body, int surface, const char* name)
 {
     juce::MemoryBlock state;
     std::vector<float> x;
     const auto f = juce::File::createTempFile("bz16");
     {
         auto p = make();
-        set(*p, "body", 4);
+        set(*p, "body", float(body));
         set(*p, "shape", 1);
+        if (body == 5) { set(*p, "combshape", 3); set(*p, "pin", 0.5f); set(*p, "unison", 2); }
         set(*p, "material", 2);
         p->getStateInformation(state);
-        check(p->savePreset(f).isEmpty(), "a gong preset is written");
+        check(p->savePreset(f).isEmpty(), juce::String("a ") + name + " preset is written");
         x = play(*p, 1, {{0, on(48, 0.9f)}});
-        check(peak(x, 0, 1) > 0.01 && peak(x, 0, 1) < 1, "the gong sounds: peak " + juce::String(peak(x, 0, 1), 3));
+        check(peak(x, 0, 1) > 0.01 && peak(x, 0, 1) < 1, juce::String("the ") + name + " sounds: peak " + juce::String(peak(x, 0, 1), 3));
     }
     auto p = make();
     p->setStateInformation(state.getData(), int(state.getSize()));
@@ -321,7 +322,7 @@ void testGong()
     f.deleteFile();
     const double b = rmsDiffDb(play(*q, 1, {{0, on(48, 0.9f)}}), x);
     // 強く叩いた音はわずかな丸めの差が広がるが、保存した値は同じなので同じ波形になる
-    check(p->surfaceIndex() == bz16::kGongSurface && err.isEmpty() && a < -80 && b < -80, "a gong project and preset play the same: " + num(a) + " / " + num(b) + " dB");
+    check(p->surfaceIndex() == surface && err.isEmpty() && a < -80 && b < -80, juce::String("a ") + name + " project and preset play the same: " + num(a) + " / " + num(b) + " dB");
 }
 }  // namespace
 
@@ -382,7 +383,7 @@ int main(int argc, char** argv)
     if (only == "snap" && argc > 3)
         return snapshot(juce::File::getCurrentWorkingDirectory().getChildFile(juce::String(argv[2])), juce::String(argv[3]).getIntValue(),
                         argc > 4 ? juce::String(argv[4]).getIntValue() : -1, argc > 5 ? argv[5] : "", argc > 6 ? argv[6] : "");
-    if (!only.startsWith("offline")) { testBend(); testAftertouch(); testPedal(); testOldFiles(); testGong(); }
+    if (!only.startsWith("offline")) { testBend(); testAftertouch(); testPedal(); testOldFiles(); testNewBody(4, bz16::kGongSurface, "gong"); testNewBody(5, bz16::kCombSurface, "comb"); }
     if (only != "midi") testOffline(only.getTrailingIntValue());
     std::printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;

@@ -44,7 +44,8 @@ private:
     int rodAxis() const;   // 棒の表の軸 (0: Bar、1〜5: Rod の形)。板なら -1
     void paintRod(juce::Graphics&, int axis);
     void paintGong(juce::Graphics&);
-    void setFixedMode(int mode);  // 位置が決まっている Body か (0: 板・膜、1: 棒、2: ゴング)
+    void paintComb(juce::Graphics&);
+    void setFixedMode(int mode);  // 位置が決まっている Body か (0: 板・膜、1: 棒、2: ゴング、3: オルゴール)
 
     BZ16Processor& proc;
     std::vector<bz16::Vec2> stdPoly, poly;   // 今の輪郭、表示している輪郭 (m)

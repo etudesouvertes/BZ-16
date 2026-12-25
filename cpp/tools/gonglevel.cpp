@@ -1,4 +1,4 @@
-// ゴングの音量・負荷 (Engine 経由)。gonglevel <data> level|load|wav <出力先>
+// ゴングの音量・負荷 (Engine 経由)。gonglevel <data> level|load|comb|wav <出力先>
 // level: 大きさ・マレット・強さ・Bloom ごとの最大の瞬時ラウドネス (K 特性、400 ms、左右の和、LUFS) とピーク (dBFS)。Volume 0 dB
 #include "../../plugin/Source/Engine.h"
 #include <chrono>
@@ -53,7 +53,41 @@ int main(int argc, char** argv)
     p.shape = 1;
     p.material = 2;
     p.width = 0.7f;
-    if (mode == "level") {
+    if (mode == "comb") {  // オルゴール: 箱・Morph・マレットごとの音量、64 本を鳴らし続けたときの負荷
+        auto q = p;
+        q.surface = kCombSurface;
+        auto e = make();
+        auto row = [&](const std::string& name) {
+            std::printf("%-22s", name.c_str());
+            for (int n : {24, 36, 48, 60, 72, 84, 96, 108, 127}) { const auto r = measure(*e, q, n, 0.7f, 0.8); std::printf(" %6.1f/%5.1f", r.lufs, r.peak); }
+            std::printf("\n");
+        };
+        for (q.combBox = 0; q.combBox < kNumCombBoxes; ++q.combBox)
+            for (float k : {0.f, 1.f}) { q.shape = k; row(std::string(kCombBoxes[q.combBox].name) + (k > 0 ? " tip 1" : " tip 0")); }
+        q.combBox = 2;
+        q.shape = 0.3f;
+        for (q.mallet = 1; q.mallet < kNumMallets; ++q.mallet) row(kMallets[q.mallet].name);
+        q.mallet = 0;
+        q.pin = 1;
+        row("Pin noise 1");
+        for (int kind = 0; kind < 2; ++kind) {  // 0: 同じ 64 本、1: LFO で動かしながら
+            q = p; q.surface = kCombSurface; q.combBox = 3; q.unison = 2; q.uniDetune = 2.5f; q.shape = 0.5f; q.lfoDepth = kind ? 0.5f : 0.f; q.lfoRate = 5; q.decay = 4;
+            e->prepare(SR);
+            e->setParams(q);
+            std::vector<float> l(BLOCK), r(BLOCK);
+            std::vector<double> t;
+            for (int i = 0; i < 5 * SR / BLOCK; ++i) {
+                const auto t0 = std::chrono::steady_clock::now();
+                if (i % 750 == 0) for (int j = 0; j < 32; ++j) e->noteOn(40 + j, 0.8f);
+                e->render(l.data(), r.data(), BLOCK);
+                t.push_back(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() * SR / BLOCK * 100);
+            }
+            double sum = 0;
+            for (double x : t) sum += x;
+            std::sort(t.begin(), t.end());
+            std::printf("load, %d teeth%s: mean %.1f%%, 99%% %.1f%%\n", e->activeVoices(), kind ? " + LFO" : "", sum / double(t.size()), t[t.size() * 99 / 100]);
+        }
+    } else if (mode == "level") {
         struct Row { std::string name; Engine::Params p; float vel; double sec; };
         std::vector<Row> rows;
         for (float v : {0.1f, 0.3f, 0.7f, 1.f}) rows.push_back({"Classic v" + std::to_string(v).substr(0, 3), p, v, 3});

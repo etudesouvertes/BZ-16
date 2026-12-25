@@ -7,6 +7,7 @@
 #include "../../cpp/src/ShapeTable.h"
 #include "Decimator.h"
 #include "GongSection.h"
+#include "CombSection.h"
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -20,11 +21,12 @@ namespace bz16 {
 // Edge によらず縁を固定した板として鳴らす。パラメーターの選択肢では Custom の後 (保存した曲の番号を変えないため)
 // Bar・Rod (2026-12-14): 棒 (data/tables_rod、python/rod/export_rod_tables.py)。Bar はまっすぐな長方形の棒で Shape が裏の削り、
 // Rod は丸い棒で形は Rod shape (Straight・Fork・Triangle・Helix・Wire) で選ぶ (Shape は効かない)。番号は保存した曲を変えないよう末尾
-enum class Surface { Dome = 0, Saddle, Gutter, Free, Custom, Drumhead, Bar, Rod, Gong };
+enum class Surface { Dome = 0, Saddle, Gutter, Free, Custom, Drumhead, Bar, Rod, Gong, Comb };
 constexpr int kCustomSurface = int(Surface::Custom);
 constexpr int kDrumSurface = int(Surface::Drumhead);
 constexpr int kBarSurface = int(Surface::Bar);
 constexpr int kRodSurface = int(Surface::Rod);
+constexpr int kCombSurface = int(Surface::Comb);  // オルゴールの櫛 (CombSection.h)。表・縁・ボイスはほかの Body と別
 constexpr int kGongSurface = int(Surface::Gong);  // 丸い大きな板 (GongSection.h)。表・縁・ボイスはほかの Body と別
 inline bool isRodSurface(int s) { return s == kBarSurface || s == kRodSurface; }
 constexpr int kNumAxes = 14;  // 表の組ごとの軸の数の上限: 板は 4 曲面 + ドラムヘッド (5〜13 番は使わない)、棒は Bar + 丸い棒 5 + 描いた Bar 4 + 描いた Rod 4
@@ -191,6 +193,8 @@ public:
         // 低音の明るさ 0〜1 (マレット、打鍵で決まる)。接触時間は音程に反比例させている (低い音ほど長い) ので、低音では高域が
         // 出にくい。C4 より低い音で、接触時間を今の長さ (0) から C4 と同じ長さ (1) まで短くする。C4 以上には効かない
         float lowBright = 0.f;
+        int combBox = 2;          // Comb の箱 (kCombBoxes の番号)
+        float pin = 0.f;          // Comb: ピンが歯に触れる音 0〜1。0 より大きければ、弾くのが 10ms 遅れる
     };
     static constexpr int kMaxUnison = 8;
     // 半陰的オイラー法の周波数のずれの補正。ModalVoice の更新 (v' = c1·v − c2·q、q' = q + dt·v') の 1 サンプルで進む位相 θ は
@@ -295,6 +299,7 @@ public:
     // ゴングの表 (data/gong/disc.bin) を渡す (音を鳴らす前に 1 回)。渡さなければ Gong は Dome で鳴る
     bool setGongTable(const void* data, size_t bytes) { return gongs.load(data, bytes); }
     // 最後に叩いたゴングのノート (画面用。まだなら -1)
+    int lastCombNote() const { return lastComb.load(); }  // 最後に弾いたオルゴールの鍵 (画面用、まだなら -1)
     int lastGongNote() const { return lastGong.load(); }
     // ---- 描いた Bar (Bar profile: Custom)・描いた Rod (Rod shape: Custom) の受け渡し。作る側 (別スレッド) と音を作るスレッドの間でロックを使わない ----
     // pool: 0 = 描いた Bar (軸 kBarCustomAxis〜)、1 = 描いた Rod (軸 kRodCustomAxis〜)。
@@ -518,6 +523,7 @@ public:
         dec.prepare();
         decR.prepare();
         gongs.prepare(hostRate);
+        combs.prepare(hostRate);
         kCur = params.shape;
         pedal = false;
         blockPos = 0;
@@ -533,7 +539,7 @@ public:
         // 動く途中の形で鳴り始めたり、その形で音程を合わせたりしないように)
         for (const auto& v : voices)
             if (v.active) return;
-        if (gongs.sounding()) return;
+        if (gongs.sounding() || combs.sounding()) return;
         kCur = wantK();
     }
 
@@ -542,6 +548,11 @@ public:
         if (params.surface == kGongSurface && gongs.ready()) {  // 1 鍵で 1 枚 (ユニゾンは使わない)
             lastGong.store(note);
             gongs.noteOn(note, velocity, params, gongK());
+            return;
+        }
+        if (params.surface == kCombSurface) {
+            lastComb.store(note);
+            combs.noteOn(note, velocity, params, gongK());
             return;
         }
         const int n = std::clamp(params.unison, 1, kMaxUnison);
@@ -687,6 +698,7 @@ public:
         for (auto& v : voices)
             if (v.active) releaseVoice(v);
         gongs.allNotesOff();
+        combs.allNotesOff();
     }
     // サステインペダル (CC64): 踏んでいる間に離した鍵は、ペダルを戻すまで離鍵しない
     void setSustain(bool on)
@@ -696,6 +708,7 @@ public:
         for (auto& v : voices)
             if (v.active && v.sustained) releaseVoice(v);
         gongs.pedalUp();
+        combs.pedalUp();
     }
     // All Sound Off (CC120)・ホストの reset: すぐに全部止める
     void allSoundOff()
@@ -710,6 +723,7 @@ public:
         dec.reset();
         decR.reset();
         gongs.allSoundOff();
+        combs.allSoundOff();
     }
 
     void noteOff(int note)
@@ -720,6 +734,7 @@ public:
                 else if (!v.released) v.sustained = true;
             }
         gongs.noteOff(note, pedal);
+        combs.noteOff(note, pedal);
     }
 
     // ホストのレートで n サンプル (モノラル = 左の収音点) を書き込む
@@ -775,6 +790,10 @@ public:
                 float r = 0;
                 gongs.add(left[i], right ? right[i] : r, params.width);
             }
+            if (!combs.idle()) {
+                float r = 0;
+                combs.add(left[i], right ? right[i] : r, params.width);
+            }
         }
     }
 
@@ -786,6 +805,7 @@ public:
         for (auto& v : voices)
             if (v.active && v.note == note) v.press = std::clamp(p, 0.f, 1.f);
         gongs.setPolyPressure(note, std::clamp(p, 0.f, 1.f));
+        combs.setPolyPressure(note, std::clamp(p, 0.f, 1.f));
     }
     // CC121・ホストの reset: 押し込みを戻す
     void clearPressure()
@@ -793,6 +813,7 @@ public:
         chanPress = 0.f;
         for (auto& v : voices) v.press = 0.f;
         gongs.clearPressure();
+        combs.clearPressure();
     }
 
     double stealFadeOverride = -1;  // 試験用: 奪われた音を下げる秒数 (prepare の前に)
@@ -821,7 +842,7 @@ public:
     {
         int c = 0;
         for (auto& v : voices) c += v.active;
-        return c + gongs.sounding();
+        return c + gongs.sounding() + combs.sounding();
     }
 
 private:
@@ -1124,6 +1145,8 @@ private:
     };
     GongK gongK() const { return {*this}; }
     GongSection gongs;
+    CombSection combs;
+    std::atomic<int> lastComb {-1};
     std::atomic<int> lastGong {-1};
     int blockPos = 0;
 
@@ -1327,7 +1350,9 @@ private:
             for (int j = 0; j < 3; ++j) edgeCouplingShared[size_t(j)].store(ec[j]);
         }
         kCur += kAlpha * (wantK() - kCur);
-        gongs.update(params, float(kShapeBlock / sr), kAlpha, kVoiceAlpha, params.releaseMute > 0.f ? 6.9078f / releaseT60(params.releaseMute) : 0.f, gongK());
+        const float muteSigma = params.releaseMute > 0.f ? 6.9078f / releaseT60(params.releaseMute) : 0.f;
+        gongs.update(params, float(kShapeBlock / sr), kAlpha, kVoiceAlpha, muteSigma, gongK());
+        combs.update(params, float(kShapeBlock / sr), kAlpha, kVoiceAlpha, muteSigma, gongK());
         const int quietBlocks = int(0.2 * sr / kShapeBlock);
         for (auto& v : voices) {
             if (!v.active) continue;

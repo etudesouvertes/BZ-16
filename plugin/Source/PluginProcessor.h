@@ -83,10 +83,11 @@ public:
     std::atomic<float> uiScale {0.0f};  // 画面の拡大率 (0 = まだ決めていない)。状態に保存する
     int editorPage = 1;  // 画面で開いていたページ (1 = Shape, 2 = Modulation, 3 = Position, 4 = Scope, 5 = Effects。最初は Shape)。開き直したときに同じページから始める
 
+    int lastCombNote() const { return engine.lastCombNote(); }  // 最後に弾いたオルゴールの鍵
     int lastGongNote() const { return engine.lastGongNote(); }  // 最後に叩いたゴングの鍵 (画面の図用、まだなら -1)
     const bz16::ShapeTable& rodTable() const { return tableR; }
 
-    // 選んだ Body と形を、音源の Surface の番号 (Dome 0〜Free 3、Custom 4、Drumhead 5、Bar 6、Rod 7、Gong 8) で (BodyParams.h)
+    // 選んだ Body と形を、音源の Surface の番号 (Dome 0〜Free 3、Custom 4、Drumhead 5、Bar 6、Rod 7、Gong 8、Comb 9) で (BodyParams.h)
     int surfaceIndex() const;
     bool drumOutlineCustom() const;  // Body が Drum で Drum shape が Custom (描いた輪郭で鳴らす)  // 棒の表 (画面で倍音の比を出す。読むだけ)
 

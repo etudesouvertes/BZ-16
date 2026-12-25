@@ -2,6 +2,7 @@
 #include "Lang.h"
 #include "RodGeometry.h"
 #include "GongView.h"
+#include "CombView.h"
 
 namespace {
 constexpr float kMarkR = 9.f;
@@ -94,6 +95,10 @@ void PositionView::applyLanguage()
     if (fixedMode == 2)
         hint.setText(tr("Gong では打点（S）・収音点（L・R、2 つずつ）の位置は決まっていて、動かせません。",
                         "With Gong the strike (S) and pickup (L, R, two each) points are fixed and cannot be moved."),
+                     juce::dontSendNotification);
+    else if (fixedMode == 3)
+        hint.setText(tr("Comb では歯の先（S）を弾きます。音は、歯が支えを押す力を箱に響かせたものです。位置は動かせません。",
+                        "With Comb the tip of the tooth (S) is plucked, and the force on its base sounds through the box. The point cannot be moved."),
                      juce::dontSendNotification);
     else if (rodMode)
         hint.setText(tr("Bar・Rod では打点（S）・収音点（L・R）の位置は決まっていて、動かせません。収音点はふつう両端（Wire の L は長さの 0.175）です。",
@@ -211,7 +216,7 @@ void PositionView::timerCallback()
 {
     if (!isShowing()) return;
     refreshOutline();
-    setFixedMode(proc.surfaceIndex() == bz16::kGongSurface ? 2 : rodAxis() >= 0 ? 1 : 0);
+    setFixedMode(proc.surfaceIndex() == bz16::kGongSurface ? 2 : proc.surfaceIndex() == bz16::kCombSurface ? 3 : rodAxis() >= 0 ? 1 : 0);
     juce::String w;
     // 縁を固定した板: 縁の近くはほとんど動かないので、打点・収音点が縁に近いと音が小さくなる (音源が比を計算する。
     // 低い 6 モードの大きさの既定の位置に対する比。0.25 で約 −9dB、0.08 で約 −18dB、edgecheck near)
@@ -274,6 +279,10 @@ void PositionView::paint(juce::Graphics& g)
     }
     if (proc.surfaceIndex() == bz16::kGongSurface) {
         paintGong(g);
+        return;
+    }
+    if (proc.surfaceIndex() == bz16::kCombSurface) {
+        paintComb(g);
         return;
     }
     juce::Path pa;
@@ -385,6 +394,16 @@ void PositionView::mouseDoubleClick(const juce::MouseEvent& e)
     const int pt = rodMode ? -1 : hit(e.position);
     if (pt >= 0) resetPoint(pt);
     repaint();
+}
+
+// オルゴール: 1 本の歯を横から見た図 (最後に弾いた鍵)
+void PositionView::paintComb(juce::Graphics& g)
+{
+    const int n = proc.lastCombNote() >= 0 ? proc.lastCombNote() : 60;
+    combdraw::tooth(g, plateArea, bz16::combTip(param("shape"), n));
+    g.setColour(juce::Colours::white.withAlpha(0.7f));
+    g.setFont(juce::FontOptions(12.f));
+    g.drawText(juce::String("Comb") + Lang::tr("   （位置は固定）", "   (fixed point)"), plateArea.toNearestInt().removeFromBottom(14).translated(0, 16), juce::Justification::centred);
 }
 
 // ゴング: 正面から見た板と、決まった打点・収音点 (音源と同じ点)
