@@ -4,10 +4,10 @@ Version @VERSION@ (preview)
 
 ## 1. Introduction
 
-BZ-16 is a percussion synthesizer that computes the sound of plates, drumheads, bars and rods struck with a mallet from physics.
+BZ-16 is a percussion synthesizer that computes the sound of plates, drumheads, bars, rods and gongs struck with a mallet from physics.
 
 - **Sound from shape:** you set the height of the plate (a Bézier surface) and its outline (a Bézier curve). BZ-16 computes how a plate of that shape vibrates and plays it. The 16 in the name is the number of control points (4 × 4) that set the height.
-- **Change the shape while it sounds:** turning the Morph knob bends a flat plate into a curved one (with Drum it changes the tension, with Bar the undercut; a small caption under the knob shows the current meaning). All the partials move with the shape.
+- **Change the shape while it sounds:** turning the Morph knob bends a flat plate into a curved one (with Drum it changes the tension, with Bar the undercut, with Gong how much the sound swells after a hard hit; a small caption under the knob shows the current meaning). All the partials move with the shape.
 - **Five kinds of mallet:** Classic strikes with a fixed force; with Felt, Rubber, Wood and Metal, BZ-16 computes how the mallet collides with the plate.
 - **Draw your own shape:** move the height control points and the outline to make a new plate (Shape page).
 
@@ -49,7 +49,7 @@ BZ-16 computes these modes from the shape of the plate with the finite element m
 
 ### What is played and its shape (Body, Shape, Morph)
 
-- **Body** selects what is played: **Plate** (a metal plate), **Drum** (a stretched membrane, see below), or **Bar** and **Rod** (bars and rods, see below).
+- **Body** selects what is played: **Plate** (a metal plate), **Drum** (a stretched membrane, see below), **Bar** and **Rod** (bars and rods, see below), or **Gong** (a large round plate, see below).
 - **Shape** selects the shape of that body. Its choices depend on Body (Plate shape, Drum shape, Bar shape, Rod shape; these are the names shown in a DAW).
 - For Plate, Shape is the kind of curved surface: Dome, Saddle, Gutter, Free (an irregular surface), or Custom (the shape drawn on the Shape page).
 - **Morph** is the amount of bending, from a flat plate (0) to the selected surface (1). At Morph 1 the surface rises 15 mm from its lowest to its highest point.
@@ -103,6 +103,28 @@ The **Bar** and **Rod** surfaces play a bar or a rod instead of a plate. Both en
 - The strike and pickup points are fixed and cannot be moved (chapter 7).
 - A bar or rod has no edge, so Edge is not shown. The Drum settings on the Modulation page (Tension bend, Air and so on) have no effect either.
 
+### Gong
+
+The **Gong** body is a large, thin, flat round bronze plate (3.6 mm thick, free edge). Unlike the other bodies, **a hard hit makes the sound break up, and the highs swell after the hit**. This is the crash of a big gong or tam-tam.
+
+- **The key sets the size, not a pitch.** There is no clear pitch.
+
+| Key | Diameter |
+|---|---|
+| C2 | 2 m |
+| C3 | 1.4 m |
+| C4 | 1 m |
+| C5 | 71 cm |
+| C6 | 50 cm |
+
+- **Morph** is the **Bloom**, how strongly the sound breaks up. 1 is the natural amount; at 0 nothing breaks up and the sound of the hit simply fades. Morph may be at 0 when you first select Gong, so turn it up. You can also open it with the mod wheel or aftertouch while the gong sounds.
+- Velocity changes the character as well as the volume. The dynamic range is wider than with the other bodies, and soft hits are very quiet.
+- **Repeating a key** hits the same plate while it is still moving. Soft repeated hits build the sound up gradually (a roll).
+- **Up to 4 gongs sound at once.** A fifth key stops the oldest one.
+- Material changes only how it rings; the weight and stiffness are always bronze. Brass is the closest to a bronze plate.
+- There is one shape, so Shape is not shown. The strike and pickup points are fixed too (chapter 7).
+- Limits of the approximation: the plate is flat, with no central boss or turned rim. It has little of the very high sound of a cymbal.
+
 ### Striking (the mallet)
 
 Playing a key strikes once with the mallet. It keeps ringing after you release the key until it dies away (Release mute can stop it on release; chapter 6).
@@ -121,16 +143,17 @@ Settings that have no effect with the current choices are greyed out and cannot 
 | Setting | Greyed out |
 |---|---|
 | Body is Rod | Morph |
+| Body is Gong | Unison, Detune, Spread; Low bright on the Modulation page; everything on the Position page |
 | Body is not Drum | Tension bend, Air, Kettle, Shell, Shell tune and Snare on the Modulation page |
 | Unison is 1 | Detune, Spread |
 
-The Shape slot shows the one shape choice for the current Body. Edge appears only when Body is Plate.
+The Shape slot shows the one shape choice for the current Body (none for Gong). Edge appears only when Body is Plate.
 
 **Options**
 
 | Name | What it does |
 |---|---|
-| Body | What is played (Plate / Drum / Bar / Rod, chapter 3). Set when a note starts; sounding notes keep theirs |
+| Body | What is played (Plate / Drum / Bar / Rod / Gong, chapter 3). Set when a note starts; sounding notes keep theirs |
 | Shape (Plate) | The plate surface (Dome / Saddle / Gutter / Free / Custom: the shape drawn on the Shape page). Set when a note starts |
 | Shape (Drum) | The membrane outline (Standard: the rounded square / Custom: the outline drawn on the Shape page). Set when a note starts |
 | Shape (Bar) | The undercut (Standard: the built-in undercut / Custom: the undercut drawn on the Shape page, chapter 5) |
@@ -143,7 +166,7 @@ The Shape slot shows the one shape choice for the current Body. Edge appears onl
 
 | Name | What it does |
 |---|---|
-| Morph | Amount of bending, from a flat plate (0) to the surface (1). The tension with Drum, the undercut with Bar; no effect with Rod. The caption under the knob shows the current meaning (Bend / Tension / Undercut). Also acts on sounding notes |
+| Morph | Amount of bending, from a flat plate (0) to the surface (1). The tension with Drum, the undercut with Bar, the bloom with Gong (chapter 3); no effect with Rod. The caption under the knob shows the current meaning (Bend / Tension / Undercut / Bloom). Also acts on sounding notes |
 | Hardness | Mallet hardness. Harder means a shorter contact and a brighter sound |
 | Decay | Length of the ring (×0.25 to ×4) |
 | Width | Stereo width. 0 gives the same sound in both channels; 1 uses the left and right pickups as they are |
@@ -156,6 +179,8 @@ The Shape slot shows the one shape choice for the current Body. Edge appears onl
 
 - **Classic:** strikes with a fixed force pulse. Hardness changes the contact time (4 ms to 0.3 ms at C4).
 - **Felt / Rubber / Wood / Metal:** BZ-16 computes the collision from the mass and springiness of the mallet. Felt is soft and gets brighter the harder you play. Wood and Metal are hard and give a bright, clicky attack. Hardness scales their contact time from ×2 (0) to ×1/2 (1).
+
+With Gong, every mallet strikes with a fixed force pulse (the collision is not computed). The kind of mallet changes the contact time and the strength. The larger the plate, the longer the contact.
 
 **Materials**
 
@@ -244,9 +269,15 @@ The view on the left shows the drawn shape in 3D. It is for viewing only.
 - Drag to rotate freely. Use the wheel to zoom, and double-click to return to the starting view.
 - The height is exaggerated 5 times ("Height x5" at the top right). The lower left shows the directions of the X, Y and Z axes.
 
+### With Gong
+
+![Figure 4 Shape page (Body Gong)](images/en/gong.png)
+
+Gong has one shape, so this page is for viewing only. The left shows the plate of the last key you hit; the middle compares the sizes by key, all to the same scale.
+
 ## 6. Modulation page
 
-![Figure 4 Modulation page (factory preset "Drum - Snare")](images/en/modulation.png)
+![Figure 5 Modulation page (factory preset "Drum - Snare")](images/en/modulation.png)
 
 The upper row (Morph modulation) bends the plate on each note, separately for each note. This is added to the bending set by Morph and the mod wheel. The lower row is described in the "Drum, release, pitch bend and mallet lows" section below.
 
@@ -304,7 +335,7 @@ The upper row (Morph modulation) bends the plate on each note, separately for ea
   - It works only on the Drum (otherwise it is greyed out).
 - **Release mute:** works on every body. Notes can ring only while the key is held. While the sustain pedal is down, releasing the key does not stop them.
 - **Bend range:** works on every body. It moves the pitch of all sounding notes, including released ones that are still ringing. It is saved in presets.
-- **Low bright:** works on every body. The effect grows as you go down from C4; notes from C4 up do not change. The level is kept about the same. With mallets that are already hard, such as Metal, the change is smaller. It takes effect from the next note you strike.
+- **Low bright:** works on every body except Gong. The effect grows as you go down from C4; notes from C4 up do not change. The level is kept about the same. With mallets that are already hard, such as Metal, the change is smaller. It takes effect from the next note you strike.
 
 ## 7. Position page
 
@@ -328,16 +359,20 @@ The plate shows the current shape seen from above, coloured by height (blue is l
 
 **Bars and rods (Bar, Rod)**
 
-When Body is Bar or Rod, the page draws the bar or rod instead of the plate (Figure 5). Bar is seen from the side (thickness exaggerated three times), and its undercut follows Morph. Rod is seen from above at an angle.
+When Body is Bar or Rod, the page draws the bar or rod instead of the plate (Figure 6). Bar is seen from the side (thickness exaggerated three times), and its undercut follows Morph. Rod is seen from above at an angle.
 
 - The strike and pickup points are fixed and cannot be moved (dragging, the knobs and Pickup have no effect).
 - The pickups L and R are at the two ends of the rod (except Wire L, at 0.175 of the length). With Shape Custom the drawn shape is shown and the points are the same as on Straight. Each pickup senses the vibration in a direction chosen per shape so that every mode is picked up well.
 
-![Figure 5 Position page (Body Rod, Shape Triangle)](images/en/rod.png)
+![Figure 6 Position page (Body Rod, Shape Triangle)](images/en/rod.png)
+
+**Gong**
+
+When Body is Gong, the page shows the plate from the front with the strike point (S) and the pickups (L and R, two each). They are fixed and cannot be moved.
 
 ## 8. Scope page
 
-![Figure 6 Scope page](images/en/scope.png)
+![Figure 7 Scope page](images/en/scope.png)
 
 Shows the output waveform (top) and spectrum (bottom), averaged over the left and right channels.
 
@@ -355,7 +390,7 @@ Shows the output waveform (top) and spectrum (bottom), averaged over the left an
 
 ## 9. Effects page
 
-![Figure 7 Effects page (Chorus and Reverb on)](images/en/effects.png)
+![Figure 8 Effects page (Chorus and Reverb on)](images/en/effects.png)
 
 Effects on the output. They follow Volume and run from left to right (Chorus → Flanger → Delay → Reverb). The check box next to each name turns that effect on or off. An effect that is off is not computed, so it adds no CPU load. Switching an effect on or off crossfades briefly, so there is no click.
 
@@ -432,7 +467,7 @@ Adds the reverberation of a room or hall.
 | Sustain pedal (CC64) | Treats notes released while the pedal is down as held until you lift it (Release mute does not start) |
 | Aftertouch (channel and poly) | Moves Morph from its current value towards 1 while you press into the key (the same direction as the mod wheel). With polyphonic aftertouch, only the pressed key |
 
-Up to 16 notes can sound at once. Beyond that, the oldest note is stopped.
+Up to 16 notes can sound at once (4 with Gong). Beyond that, the oldest note is stopped.
 
 ## 11. Presets
 
@@ -445,6 +480,8 @@ Select them with "Factory..." in the top row. They also appear in your DAW's pro
 - **Bar, Rod:** bars and rods (Marimba Bar, Xylophone, Glockenspiel, Tuning Fork, Triangle, Clock Coil and others). Deep Marimba suits the low keys and Glockenspiel the high keys. Muted Triangle stops when you release the key.
 - **Drum:** Drum sounds, using Tension bend, Air, Kettle, Shell, Snare and Release mute (Timpani, Wood Tom, Snare, Conga and others). The round ones take about 25 to 30 seconds of computing after you select them before they sound with their outline.
 
+- **Gong:** gongs. Hit Great Gong hard on the low keys (around C2). Slow Bloom breaks up over about two seconds after the hit. Dark Plate breaks up when you use the mod wheel or aftertouch. Choked Gong suits the high keys (C5 and up) and stops when you release the key.
+
 ### Saving and loading
 
 - "Save..." saves all parameters and the drawn shape (height and outline) in one file (.bz16; the contents are JSON text). Load... also reads the older .json files.
@@ -456,5 +493,7 @@ Select them with "Factory..." in the top row. They also appear in your DAW's pro
 ## 12. Performance
 
 - With 16 notes sounding at once, the CPU load is about 6–13% of one core (measured on a Ryzen 9 8940HX). Drum with Air, Kettle, Shell and Snare all in use reaches about 30%. All four effects together add less than 1%.
-- Internally, BZ-16 runs at twice your DAW's sample rate.
+- Gong is heavier than the other bodies: 4 gongs at once take about 20–30% of one core (this depends on the state of the computer). With Morph at 0 it drops to about 5%.
+- **With Gong, quickly repeating chords of four different keys can make the sound drop out.** Each new key has to prepare a new plate while the one it replaces is faded out. If this happens, repeat the same key (it stays one plate), use fewer keys, or raise the buffer size in your DAW.
+- Internally, BZ-16 runs at twice your DAW's sample rate (Gong at the DAW's rate or lower).
 - The drawn shape is computed on a separate thread, so the sound does not stop during the calculation.

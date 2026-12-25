@@ -56,12 +56,12 @@ XYLO = [0.742, 0.788, 0.846, 0.913, 0.98]
 COIL = [round(10 * 5 ** (i / 12), 2) for i in range(13)] + [2.0] * 13
 
 
-# surface は以前の Surface の名前 (Dome〜Free・Custom・Drumhead・Bar・Rod)。書き出しでは Body と形に分ける (plugin/Source/BodyParams.h)
+# surface は以前の Surface の名前 (Dome〜Free・Custom・Drumhead・Bar・Rod・Gong)。書き出しでは Body と形に分ける (plugin/Source/BodyParams.h)
 PLATE_SHAPES = ("Dome", "Saddle", "Gutter", "Free", "Custom")
 
 
 def body_of(surface):
-    return "Plate" if surface in PLATE_SHAPES else {"Drumhead": "Drum", "Bar": "Bar", "Rod": "Rod"}[surface]
+    return "Plate" if surface in PLATE_SHAPES else {"Drumhead": "Drum", "Bar": "Bar", "Rod": "Rod", "Gong": "Gong"}[surface]
 
 
 def preset(name, note, surface="Dome", shape=0.0, mallet="Classic", hardness=0.5,
@@ -181,11 +181,23 @@ PRESETS = [
            surface="Rod", rodshape="Triangle", mallet="Metal", hardness=0.6, decay=1.5, material="Steel", volume=3.0, releasemute=0.9),
     preset("Rod - Clock Coil", "A steel rod wound into a loose spiral (Custom), like the gong of an old clock.",
            surface="Rod", rodshape="Custom", mallet="Felt", hardness=0.8, decay=2.5, material="Steel", volume=3.5, rodcustom=COIL),
+    # ゴング (2026-12-25)
+    preset("Gong - Great Gong", "A huge bronze gong and a soft beater. Play around C2 and hit hard: the highs swell after the hit.",
+           surface="Gong", shape=1.0, mallet="Felt", hardness=0.6, material="Brass", volume=0.0),
+    preset("Gong - Bright Tam-tam", "A bronze plate hit with a hard stick. The highs build up over the first second.",
+           surface="Gong", shape=1.0, mallet="Wood", hardness=0.6, decay=1.3, material="Steel", volume=-3.5),
+    preset("Gong - Slow Bloom", "Starts clean; the bloom opens over two seconds by itself (Morph envelope). Hit it hard.",
+           surface="Gong", shape=0.0, mallet="Classic", hardness=0.5, decay=1.5, material="Brass", volume=-3.5,
+           envamount=1.0, envattack=2.0, envdecay=10.0),
+    preset("Gong - Dark Plate", "A dark, clean plate. Push the mod wheel or press the key (aftertouch) to let it break up.",
+           surface="Gong", shape=0.25, mallet="Rubber", hardness=0.45, decay=2.0, material="Brass", volume=5.0),
+    preset("Gong - Choked Gong", "A small plate hit with metal. Play C5 and up; release the key to choke it.",
+           surface="Gong", shape=1.0, mallet="Metal", hardness=0.6, material="Brass", volume=4.5, releasemute=0.9),
 ]
 
 
 # カテゴリーの順 (番号はこの順、同じカテゴリーの中は PRESETS に書いた順)
-CATEGORIES = ["Mallet", "Morph", "Drum", "Bar", "Rod"]
+CATEGORIES = ["Mallet", "Morph", "Drum", "Bar", "Rod", "Gong"]
 EXT = ".bz16"
 
 
