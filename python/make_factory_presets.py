@@ -56,19 +56,19 @@ XYLO = [0.742, 0.788, 0.846, 0.913, 0.98]
 COIL = [round(10 * 5 ** (i / 12), 2) for i in range(13)] + [2.0] * 13
 
 
-# surface は以前の Surface の名前 (Dome〜Free・Custom・Drumhead・Bar・Rod・Gong)。書き出しでは Body と形に分ける (plugin/Source/BodyParams.h)
+# surface は以前の Surface の名前 (Dome〜Free・Custom・Drumhead・Bar・Rod・Gong・Comb)。書き出しでは Body と形に分ける (plugin/Source/BodyParams.h)
 PLATE_SHAPES = ("Dome", "Saddle", "Gutter", "Free", "Custom")
 
 
 def body_of(surface):
-    return "Plate" if surface in PLATE_SHAPES else {"Drumhead": "Drum", "Bar": "Bar", "Rod": "Rod", "Gong": "Gong"}[surface]
+    return "Plate" if surface in PLATE_SHAPES else {"Drumhead": "Drum", "Bar": "Bar", "Rod": "Rod", "Gong": "Gong", "Comb": "Comb"}[surface]
 
 
 def preset(name, note, surface="Dome", shape=0.0, mallet="Classic", hardness=0.5,
            decay=1.0, volume=-6.0, custom=FLAT, outline="Rounded square",
            material="Aluminium", width=0.7, edge="Free", envamount=0.0, envattack=0.0, envdecay=1.0, lforate=1.0, lfodepth=0.0,
            tensionbend=0.0, releasemute=0.0, air=0.0, kettle=0.0, shell=0.0, shelltune=0.0, snare=0.0, rodshape="Straight",
-           lowbright=0.0, barcustom=None, rodcustom=None):
+           lowbright=0.0, barcustom=None, rodcustom=None, combshape=None, pin=0.0, unison=1, unidetune=10.0, unispread=50.0):
     data = {
         "format": "BZ-16 preset",
         "version": 1,
@@ -90,6 +90,12 @@ def preset(name, note, surface="Dome", shape=0.0, mallet="Classic", hardness=0.5
     # 使うプリセットにだけ書く (ないファイルは、プラグインが既定にする)
     if lowbright:
         data["params"]["lowbright"] = lowbright
+    if combshape:
+        data["params"]["combshape"] = combshape
+    if pin:
+        data["params"]["pin"] = pin
+    if unison > 1:
+        data["params"].update(unison=unison, unidetune=unidetune, unispread=unispread)
     if barcustom:
         data["barcustom"] = barcustom  # 中央から端への 5 点の厚さの割合
     if rodcustom:
@@ -193,11 +199,24 @@ PRESETS = [
            surface="Gong", shape=0.25, mallet="Rubber", hardness=0.45, decay=2.0, material="Brass", volume=5.0),
     preset("Gong - Choked Gong", "A small plate hit with metal. Play C5 and up; release the key to choke it.",
            surface="Gong", shape=1.0, mallet="Metal", hardness=0.6, material="Brass", volume=4.5, releasemute=0.9),
+    # オルゴール (2026-12-25)
+    preset("Comb - Hand Crank", "A tiny hand-cranked movement held in the air. Thin and ticky.",
+           surface="Comb", combshape="Hand crank", material="Steel", width=0.4, volume=-1.5, pin=0.6),
+    preset("Comb - Tabletop Crank", "The same little movement pressed against a table, which sings along.",
+           surface="Comb", combshape="Tabletop", material="Steel", volume=-2.0, pin=0.5),
+    preset("Comb - Wooden Music Box", "A music box in a small wooden case. Turn Morph to weight the tips of the teeth.",
+           surface="Comb", combshape="Wooden", shape=0.3, material="Steel", volume=2.0, pin=0.2),
+    preset("Comb - Grand Music Box", "A large cabinet with a long, wide ring. Play slowly, from C3 up.",
+           surface="Comb", combshape="Grand", shape=0.5, material="Steel", volume=-1.0),
+    preset("Comb - Twin Combs", "Two combs tuned slightly apart in a large cabinet (Unison 2). A slow shimmer on every note.",
+           surface="Comb", combshape="Grand", shape=0.5, material="Steel", volume=-1.5, unison=2, unidetune=2.5, unispread=60.0),
+    preset("Comb - Felt Teeth", "Weighted teeth tapped with felt instead of plucked. Soft and round.",
+           surface="Comb", combshape="Wooden", shape=0.6, mallet="Felt", decay=1.5, material="Steel", volume=2.5),
 ]
 
 
 # カテゴリーの順 (番号はこの順、同じカテゴリーの中は PRESETS に書いた順)
-CATEGORIES = ["Mallet", "Morph", "Drum", "Bar", "Rod", "Gong"]
+CATEGORIES = ["Mallet", "Morph", "Drum", "Bar", "Rod", "Gong", "Comb"]
 EXT = ".bz16"
 
 

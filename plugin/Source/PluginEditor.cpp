@@ -386,7 +386,7 @@ void BZ16Editor::applyLanguage()
     modTitle.setText(tr("Morph modulation（音ごと）: 打鍵ごとに、エンベロープと LFO で Morph が動きます。Morph つまみとモジュレーションホイールの分に足されます",
                         "Morph modulation (per note): Morph moves on each note by an envelope and an LFO, added to the Morph knob and the mod wheel"),
                      juce::dontSendNotification);
-    strikeTitle.setText(tr("ドラムヘッド・離鍵・ピッチベンド・マレットの低音", "Drum, release, pitch bend and mallet lows"), juce::dontSendNotification);
+    strikeTitle.setText(tr("ドラムヘッド・離鍵・ピッチベンド・マレットの低音・ピンの音", "Drum, release, pitch bend, mallet lows and pin noise"), juce::dontSendNotification);
     strikeKnobs[0].slider.setTooltip(tr("Drumhead のマレット: 叩いた直後に膜の張力が増えて上がる音程（強さ 1 のとき、半音）。揺れが減ると鍵盤の音程に戻ります。弱く叩くほど小さく（強さの 2 乗）",
                                         "Drumhead with a mallet: how far the pitch rises right after a hit, as the membrane tension grows (semitones at velocity 1). It falls back to the key pitch as the vibration dies away; softer hits bend less (velocity squared)"));
     strikeKnobs[1].slider.setTooltip(tr("Drumhead のまわりの空気。1 で本物の太鼓の膜の重さ。膜が空気を押すので、膜全体が同じ向きに動くモードほど音程が下がり、早く消えます。"
