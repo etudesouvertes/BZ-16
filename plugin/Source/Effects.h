@@ -1,5 +1,5 @@
-// 出口のエフェクト (Chorus → Flanger → Delay → Reverb)。1 サンプルずつ左右を処理する。
-// AD-6 の Effects.h を元にした (Chorus・Delay・Reverb は同じ処理、Tremolo は外し、Flanger を加えた。2026-12-13)。
+// 出口のエフェクト (Drive → Chorus → Flanger → Delay → Reverb)。1 サンプルずつ左右を処理する。
+// AD-6 の Effects.h を元にした (Chorus・Delay・Reverb は同じ処理、Tremolo は外し、Flanger を加えた。2026-12-13。Drive は 2026-12-26)。
 // 各エフェクトは On / Off を短いフェードでつなぐ。Off でフェードが終わっていれば処理を飛ばす (音は素通し)。
 // 確認用のツール (presetcheck) からも使うので JUCE に頼らない
 #pragma once
@@ -58,6 +58,158 @@ struct Fade {
         else if (cur > target) cur = std::max(target, cur - step);
         return cur;
     }
+};
+
+// 2 倍のレートとの行き来 (楕円ハーフバンドを 2 本のオールパスに分けた IIR。遅れは数サンプル)。
+// 係数は Valenzuela–Constantinides の設計式。kTransition = 遷移域の幅 (低い方のレートに対する割合の半分)
+class HalfBand {
+public:
+    static constexpr int kCoefs = 8;
+    static constexpr double kTransition = 0.04;  // 48kHz で約 20kHz まで通す
+
+    HalfBand()
+    {
+        constexpr double pi = kTwoPi / 2;
+        double k = std::tan((1 - kTransition * 2) * pi / 4);
+        k *= k;
+        const double root = std::pow(1 - k * k, 0.25), e = 0.5 * (1 - root) / (1 + root), e4 = e * e * e * e;
+        const double q = e * (1 + e4 * (2 + e4 * (15 + 150 * e4)));
+        constexpr int order = 2 * kCoefs + 1;
+        for (int i = 0; i < kCoefs; ++i) {
+            const int c = i + 1;
+            double num = 0, den = 0.5;
+            for (int j = 0; j < 8; ++j) num += (j & 1 ? -1 : 1) * std::pow(q, j * (j + 1)) * std::sin((2 * j + 1) * c * pi / order);
+            for (int j = 1; j < 8; ++j) den += (j & 1 ? -1 : 1) * std::pow(q, j * j) * std::cos(2 * j * c * pi / order);
+            const double w = num * std::pow(q, 0.25) / den, w2 = w * w;
+            const double x = std::sqrt((1 - w2 * k) * (1 - w2 / k)) / (1 + w2);
+            a[size_t(i)] = float((1 - x) / (1 + x));
+        }
+        clear();
+    }
+    void clear()
+    {
+        for (auto* m : {&ux, &uy, &dx, &dy}) m->fill(0.f);
+    }
+    void up(float x, float& o0, float& o1)
+    {
+        o0 = path(x, 0, ux, uy);
+        o1 = path(x, 1, ux, uy);
+    }
+    float down(float i0, float i1) { return 0.5f * (path(i1, 0, dx, dy) + path(i0, 1, dx, dy)); }
+
+private:
+    using State = std::array<float, size_t(kCoefs)>;
+    float path(float x, int first, State& sx, State& sy) const
+    {
+        for (size_t i = size_t(first); i < size_t(kCoefs); i += 2) {
+            const float y = sx[i] + a[i] * (x - sy[i]);
+            sx[i] = x;
+            sy[i] = y;
+            x = y;
+        }
+        return x;
+    }
+    std::array<float, size_t(kCoefs)> a {};
+    State ux {}, uy {}, dx {}, dy {};
+};
+
+// 歪み: tanh で上下をつぶす。Drive を上げるほど硬いつぶれ方 (ほぼクリップ) になり、弱い音・余韻ほど持ち上がる。
+// ピークが kRef の音は、Drive を変えても大きさがほぼ変わらないようにする。
+// 折り返しを抑えるため、4 倍のレート (88.2k 以上は 2 倍、176.4k 以上は等倍) で、tanh の積分の差分 (ADAA) を使って計算する。
+// 混ぜる前の音も同じフィルターを通すので、Mix で位相のずれによる打ち消しは起きない
+class Drive {
+public:
+    static constexpr double kRef = 0.15;  // 約 −16 dBFS
+
+    void prepare(double sampleRate)
+    {
+        fs = sampleRate;
+        stages = fs < 70000 ? 2 : fs < 140000 ? 1 : 0;
+        smooth = float(1 - std::exp(-1 / (0.01 * fs)));
+        dcA = float(std::exp(-kTwoPi * 5 / fs));
+        clear();
+    }
+    void clear()
+    {
+        for (auto& c : ch) c.clear();
+        g = gT;
+        wet = wetT;
+        dry = dryT;
+    }
+    void set(float driveDb, float toneHz, float levelDb, float mix01)
+    {
+        const double gain = std::pow(10.0, double(driveDb) / 20), level = std::pow(10.0, double(levelDb) / 20);
+        gT = float(gain);
+        wetT = float(level * mix01 * kRef / std::tanh(gain * kRef));
+        dryT = 1.f - mix01;
+        tone = float(1 - std::exp(-kTwoPi * double(toneHz) / (fs * double(1 << stages))));
+    }
+    void process(float& L, float& R)
+    {
+        g += (gT - g) * smooth;
+        wet += (wetT - wet) * smooth;
+        dry += (dryT - dry) * smooth;
+        L = channel(ch[0], L);
+        R = channel(ch[1], R);
+    }
+
+private:
+    struct Channel {
+        HalfBand h1, h2;
+        double x1 = 0, f1 = 0;
+        float lp1 = 0, lp2 = 0, dcX = 0, dcY = 0;
+        void clear()
+        {
+            h1.clear();
+            h2.clear();
+            x1 = f1 = 0;
+            lp1 = lp2 = dcX = dcY = 0;
+        }
+    };
+    // log cosh x (tanh の積分)
+    static double integral(double x)
+    {
+        const double a = std::abs(x);
+        return a + std::log1p(std::exp(-2 * a)) - 0.6931471805599453;
+    }
+    float shape(Channel& c, float in) const
+    {
+        const double x = double(in) * double(g), f = integral(x), d = x - c.x1;
+        const double y = std::abs(d) > 1e-4 ? (f - c.f1) / d : std::tanh(0.5 * (x + c.x1));
+        c.x1 = x;
+        c.f1 = f;
+        c.lp1 += (float(y) - c.lp1) * tone;
+        c.lp2 += (c.lp1 - c.lp2) * tone;
+        return in * dry + c.lp2 * wet;
+    }
+    float twice(Channel& c, float in) const
+    {
+        float a, b;
+        c.h2.up(in, a, b);
+        a = shape(c, a);
+        b = shape(c, b);
+        return c.h2.down(a, b);
+    }
+    float channel(Channel& c, float in) const
+    {
+        float y;
+        if (stages == 0) y = shape(c, in);
+        else {
+            float a, b;
+            c.h1.up(in, a, b);
+            if (stages == 1) { a = shape(c, a); b = shape(c, b); }
+            else { a = twice(c, a); b = twice(c, b); }
+            y = c.h1.down(a, b);
+        }
+        // 非対称な波形で出る直流を除く (5 Hz)
+        c.dcY = dcA * (c.dcY + y - c.dcX);
+        c.dcX = y;
+        return c.dcY;
+    }
+    std::array<Channel, 2> ch;
+    double fs = 44100;
+    int stages = 2;
+    float smooth = 0.01f, dcA = 0.999f, tone = 1, g = 1, gT = 1, wet = 1, wetT = 1, dry = 0, dryT = 0;
 };
 
 // ステレオコーラス: 左右の遅延線を逆の位相で揺らす (AD-6 と同じ)
@@ -386,6 +538,8 @@ private:
 
 struct Params {
     bool enabled = true;  // 全体のスイッチ (FX)
+    bool driveOn = false;
+    float driveAmount = 24.f /* dB */, driveTone = 8000.f, driveLevel = 0.f /* dB */, driveMix = 1.f;
     bool chorusOn = false;
     float chorusRate = 0.6f, chorusDepth = 0.5f, chorusMix = 0.5f;
     bool chorusAutoGain = true;
@@ -405,25 +559,28 @@ class Chain {
 public:
     void prepare(double sampleRate)
     {
+        drive.prepare(sampleRate);
         chorus.prepare(sampleRate);
         flanger.prepare(sampleRate);
         delay.prepare(sampleRate);
         reverb.prepare(sampleRate);
         chorusAgc.prepare(sampleRate);
         flangerAgc.prepare(sampleRate);
-        for (auto* f : {&chorusFade, &flangerFade, &delayFade, &reverbFade}) {
+        for (auto* f : {&driveFade, &chorusFade, &flangerFade, &delayFade, &reverbFade}) {
             f->step = float(1 / (0.02 * sampleRate));  // 20 ms
             f->cur = f->target;  // 準備し直したときはフェードしない
         }
     }
     void set(const Params& p)
     {
+        drive.set(p.driveAmount, p.driveTone, p.driveLevel, p.driveMix);
         chorus.set(p.chorusRate, p.chorusDepth, p.chorusMix);
         flanger.set(p.flangerRate, p.flangerDepth, p.flangerManual, p.flangerFeedback, p.flangerMix);
         delay.set(p.delaySeconds, p.delayFeedback, p.delayTone, p.delayPingPong, p.delayMix);
         reverb.set(p.reverbPreDelay, p.reverbSize, p.reverbDecay, p.reverbDamping, p.reverbLowCut, p.reverbWidth, p.reverbMix);
         chorusAuto = p.chorusAutoGain;
         flangerAuto = p.flangerAutoGain;
+        setTarget(driveFade, p.enabled && p.driveOn, [this] { drive.clear(); });
         setTarget(chorusFade, p.enabled && p.chorusOn, [this] { chorus.clear(); chorusAgc.clear(); });
         setTarget(flangerFade, p.enabled && p.flangerOn, [this] { flanger.clear(); flangerAgc.clear(); });
         setTarget(delayFade, p.enabled && p.delayOn, [this] { delay.clear(); });
@@ -432,6 +589,7 @@ public:
     // 残響も含めて全部消す (All Sound Off・ホストの reset)
     void clear()
     {
+        drive.clear();
         chorus.clear();
         flanger.clear();
         delay.clear();
@@ -439,9 +597,10 @@ public:
         chorusAgc.clear();
         flangerAgc.clear();
     }
-    bool idle() const { return chorusFade.idle() && flangerFade.idle() && delayFade.idle() && reverbFade.idle(); }
+    bool idle() const { return driveFade.idle() && chorusFade.idle() && flangerFade.idle() && delayFade.idle() && reverbFade.idle(); }
     void process(float& L, float& R)
     {
+        run(drive, driveFade, L, R);
         run(chorus, chorusFade, L, R, &chorusAgc, chorusAuto);
         run(flanger, flangerFade, L, R, &flangerAgc, flangerAuto);
         run(delay, delayFade, L, R);
@@ -469,11 +628,12 @@ private:
         f.target = on ? 1.f : 0.f;
     }
 
+    Drive drive;
     Chorus chorus;
     Flanger flanger;
     Delay delay;
     Reverb reverb;
-    Fade chorusFade, flangerFade, delayFade, reverbFade;
+    Fade driveFade, chorusFade, flangerFade, delayFade, reverbFade;
     AutoGain chorusAgc, flangerAgc;
     bool chorusAuto = true, flangerAuto = true;
 };
@@ -483,6 +643,7 @@ inline double tailSeconds(const Params& p)
 {
     if (!p.enabled) return 0;
     double tail = 0;
+    if (p.driveOn && p.driveMix > 0) tail += 5;  // 余韻が持ち上がり、長く聞こえる
     if (p.delayOn && p.delayMix > 0) {
         const double fb = std::clamp(double(p.delayFeedback), 0.001, 0.95);
         tail += p.delaySeconds * (1 + std::log(0.001) / std::log(fb));

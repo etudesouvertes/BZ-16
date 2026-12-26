@@ -45,10 +45,11 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     scopeTab.onClick = [this] { setPage(4); };
     fxTab.onClick = [this] { setPage(5); };
     {
-        // Effects ページ。区画の順は音の流れ (Chorus → Flanger → Delay → Reverb)
+        // Effects ページ。区画の順は音の流れ (Drive → Chorus → Flanger → Delay → Reverb)
         struct Def { const char* on; const char* name; int cols; std::vector<std::pair<const char*, const char*>> knobs; };
         const Def defs[] = {
-            {"chorus", "Chorus", 3, {{"chorusrate", "Rate"}, {"chorusdepth", "Depth"}, {"chorusmix", "Mix"}}},
+            {"drive", "Drive", 2, {{"driveamount", "Drive"}, {"drivetone", "Tone"}, {"drivelevel", "Level"}, {"drivemix", "Mix"}}},
+            {"chorus", "Chorus", 2, {{"chorusrate", "Rate"}, {"chorusdepth", "Depth"}, {"chorusmix", "Mix"}}},
             {"flanger", "Flanger", 3, {{"flangerrate", "Rate"}, {"flangerdepth", "Depth"}, {"flangermanual", "Manual"}, {"flangerfeedback", "Feedback"}, {"flangermix", "Mix"}}},
             {"delay", "Delay", 3, {{"delaytime", "Time"}, {"delayfeedback", "Feedback"}, {"delaytone", "Tone"}, {"delaymix", "Mix"}}},
             {"reverb", "Reverb", 4, {{"reverbpredelay", "Pre-Delay"}, {"reverbsize", "Size"}, {"reverbdecay", "Decay"}, {"reverbdamping", "Damping"},
@@ -319,14 +320,15 @@ void BZ16Editor::applyLanguage()
     shapeTab.setTooltip(tr("Shape で選んだ形を見る。Custom ならここで描く", "View the shape selected in Shape; draw it here when Shape is Custom"));
     modTab.setTooltip(tr("音ごとの Morph の変化（エンベロープと LFO）", "Morph modulation per note (envelope and LFO)"));
     positionTab.setTooltip(tr("打点・収音点の位置", "Strike and pickup positions"));
-    fxTab.setTooltip(tr("出口のエフェクト（Chorus・Flanger・Delay・Reverb）", "Output effects (chorus, flanger, delay and reverb)"));
+    fxTab.setTooltip(tr("出口のエフェクト（Drive・Chorus・Flanger・Delay・Reverb）", "Output effects (drive, chorus, flanger, delay and reverb)"));
     fxTitle.setText(tr("エフェクトは Volume の後に、左から順にかかります。FX を外すと全部を素通しにします（FX はプリセットに保存しません）",
                        "The effects follow Volume, left to right. Turn FX off to bypass them all (FX is not saved in presets)"),
                     juce::dontSendNotification);
     fxEnable.setTooltip(tr("全部のエフェクトをまとめて On / Off（比べるとき用。プリセットには保存しません）",
                            "Turns all effects on or off at once, for comparing (not saved in presets)"));
     {
-        const std::array<std::pair<const char*, const char*>, 4> onTips {{
+        const std::array<std::pair<const char*, const char*>, 5> onTips {{
+            {"ドライブ: 音を歪ませます。強い音ほどつぶれ、余韻は持ち上がります", "Drive: distorts the sound. Loud hits are squashed and the ringing is brought up"},
             {"コーラス: 少し遅らせて揺らした音を重ね、音を広げます", "Chorus: adds a slightly delayed, wavering copy to widen the sound"},
             {"フランジャー: ごく短い遅れを揺らし、うなるような山谷を付けます", "Flanger: sweeps a very short delay for a whooshing comb-filter sound"},
             {"ディレイ: 音を遅らせて繰り返します（やまびこ）", "Delay: repeats the sound after a delay (echo)"},
@@ -334,26 +336,30 @@ void BZ16Editor::applyLanguage()
         }};
         for (size_t s = 0; s < fx.size(); ++s) fx[s].on.setTooltip(tr(onTips[s].first, onTips[s].second));
         auto tip = [&](size_t s, size_t k, const char* ja, const char* en) { fx[s].knobs[k]->slider.setTooltip(tr(ja, en)); };
-        tip(0, 0, "揺れの速さ", "Speed of the wavering");
-        tip(0, 1, "揺れの深さ（遅れを最大 ±5 ms 動かす）", "Depth of the wavering (moves the delay by up to ±5 ms)");
-        tip(0, 2, "揺らした音を混ぜる量（50% でいちばん強く効く）", "How much of the wavering copy to mix in (strongest at 50%)");
-        tip(1, 0, "うねりの速さ", "Speed of the sweep");
-        tip(1, 1, "うねりの深さ（遅れを Manual の 0.1〜1.9 倍に動かす）", "Depth of the sweep (moves the delay between 0.1 and 1.9 times Manual)");
-        tip(1, 2, "基準の遅れ。短いほど山谷の間隔が広く、高い音域で効きます", "Centre delay. Shorter values space the notches wider, higher up the spectrum");
-        tip(1, 3, "返りの量。大きいほどクセが強くなります。マイナスにすると山谷が入れ替わり、うつろな響きに",
+        tip(0, 0, "歪みの深さ。Volume や打つ強さでも変わります（大きい音ほど歪む）", "Amount of distortion. It also depends on Volume and velocity (louder sounds distort more)");
+        tip(0, 1, "歪ませた音の高音を削る（低いほどこもった音に）", "Cuts the highs of the distorted sound (lower values sound duller)");
+        tip(0, 2, "歪ませた音の大きさ", "Level of the distorted sound");
+        tip(0, 3, "歪ませた音を混ぜる量（100% で歪ませた音だけ）", "How much distorted sound to mix in (100% is distorted only)");
+        tip(1, 0, "揺れの速さ", "Speed of the wavering");
+        tip(1, 1, "揺れの深さ（遅れを最大 ±5 ms 動かす）", "Depth of the wavering (moves the delay by up to ±5 ms)");
+        tip(1, 2, "揺らした音を混ぜる量（50% でいちばん強く効く）", "How much of the wavering copy to mix in (strongest at 50%)");
+        tip(2, 0, "うねりの速さ", "Speed of the sweep");
+        tip(2, 1, "うねりの深さ（遅れを Manual の 0.1〜1.9 倍に動かす）", "Depth of the sweep (moves the delay between 0.1 and 1.9 times Manual)");
+        tip(2, 2, "基準の遅れ。短いほど山谷の間隔が広く、高い音域で効きます", "Centre delay. Shorter values space the notches wider, higher up the spectrum");
+        tip(2, 3, "返りの量。大きいほどクセが強くなります。マイナスにすると山谷が入れ替わり、うつろな響きに",
                "Amount fed back. Higher values sound more resonant; negative values swap peaks and notches for a hollow sound");
-        tip(1, 4, "フランジャーの音を混ぜる量（50% で山谷がいちばん深い）", "How much flanged sound to mix in (deepest notches at 50%)");
-        tip(2, 0, "遅れの長さ（Sync が Off のとき）", "Delay time (when Sync is Off)");
-        tip(2, 1, "繰り返しの量", "How much is repeated");
-        tip(2, 2, "繰り返しの高音を削る（低いほどこもった音に）", "Cuts the highs of the repeats (lower values sound duller)");
-        tip(2, 3, "ディレイの音を混ぜる量", "How much delayed sound to mix in");
-        tip(3, 0, "残響が始まるまでの時間", "Time before the reverberation starts");
-        tip(3, 1, "部屋の大きさ", "Size of the room");
-        tip(3, 2, "残響が −60 dB まで減る時間", "Time for the reverberation to fall by 60 dB");
-        tip(3, 3, "残響の高音の減り（低いほど早く高音が消える）", "How fast the highs of the reverberation fade (lower values fade faster)");
-        tip(3, 4, "残響に入れる音の低音を削る", "Cuts the lows that go into the reverb");
-        tip(3, 5, "残響の左右の広がり", "Stereo width of the reverberation");
-        tip(3, 6, "残響を混ぜる量", "How much reverberation to mix in");
+        tip(2, 4, "フランジャーの音を混ぜる量（50% で山谷がいちばん深い）", "How much flanged sound to mix in (deepest notches at 50%)");
+        tip(3, 0, "遅れの長さ（Sync が Off のとき）", "Delay time (when Sync is Off)");
+        tip(3, 1, "繰り返しの量", "How much is repeated");
+        tip(3, 2, "繰り返しの高音を削る（低いほどこもった音に）", "Cuts the highs of the repeats (lower values sound duller)");
+        tip(3, 3, "ディレイの音を混ぜる量", "How much delayed sound to mix in");
+        tip(4, 0, "残響が始まるまでの時間", "Time before the reverberation starts");
+        tip(4, 1, "部屋の大きさ", "Size of the room");
+        tip(4, 2, "残響が −60 dB まで減る時間", "Time for the reverberation to fall by 60 dB");
+        tip(4, 3, "残響の高音の減り（低いほど早く高音が消える）", "How fast the highs of the reverberation fade (lower values fade faster)");
+        tip(4, 4, "残響に入れる音の低音を削る", "Cuts the lows that go into the reverb");
+        tip(4, 5, "残響の左右の広がり", "Stereo width of the reverberation");
+        tip(4, 6, "残響を混ぜる量", "How much reverberation to mix in");
     }
     delaySync.setTooltip(tr("DAW のテンポに合わせた長さ（拍）。Off なら Time の長さ。D は付点、T は 3 連符",
                             "Delay length in beats of the DAW tempo. Off uses Time. D is dotted, T is triplet"));
@@ -647,13 +653,13 @@ void BZ16Editor::timerCallback()
             const bool on = all && fx[s].on.getToggleState();
             fx[s].on.setAlpha(all ? 1.f : 0.4f);
             for (size_t k = 0; k < fx[s].knobs.size(); ++k)
-                setActive(fx[s].knobs[k]->slider, fx[s].knobs[k]->label, on && !(s == 2 && k == 0 && sync));
+                setActive(fx[s].knobs[k]->slider, fx[s].knobs[k]->label, on && !(s == kFxDelay && k == 0 && sync));
         }
-        const bool delayOn = all && fx[2].on.getToggleState();
+        const bool delayOn = all && fx[kFxDelay].on.getToggleState();
         setActive(delaySync, delaySyncLabel, delayOn);
         setActive(delayPingPong, delayPingPong, delayOn);
         for (size_t i = 0; i < autoGain.size(); ++i) {
-            const bool on = all && fx[i].on.getToggleState();
+            const bool on = all && fx[kFxChorus + i].on.getToggleState();
             setActive(autoGain[i], autoGain[i], on);
         }
     }
@@ -941,8 +947,9 @@ void BZ16Editor::layoutEffects(juce::Rectangle<int> r)
         auto in = box.reduced(8, 4);
         {
             auto headRow = in.removeFromTop(26);
+            const bool ag = s == kFxChorus || s == kFxChorus + 1;
+            if (ag) autoGain[s - kFxChorus].setBounds(headRow.removeFromRight(sec.cols > 2 ? 110 : 92));  // Chorus・Flanger: 名前の行の右に Auto Gain
             sec.on.setBounds(headRow.removeFromLeft(120));
-            if (s < 2) autoGain[s].setBounds(headRow.removeFromRight(110));  // Chorus・Flanger: 名前の行の右に Auto Gain
         }
         for (int row = 0; row < 2; ++row) {
             auto line = in.removeFromTop(kRowH);
@@ -950,7 +957,7 @@ void BZ16Editor::layoutEffects(juce::Rectangle<int> r)
                 const size_t k = size_t(row * sec.cols + c);
                 auto cell = line.removeFromLeft(kKnobW);
                 if (k >= sec.knobs.size()) {
-                    if (s == 2 && k == sec.knobs.size()) {  // Delay: Sync と Ping-Pong を 2 つ分の幅に
+                    if (s == kFxDelay && k == sec.knobs.size()) {  // Delay: Sync と Ping-Pong を 2 つ分の幅に
                         auto area = cell.getUnion(line.removeFromLeft(kKnobW)).reduced(4, 0);
                         auto syncRow = area.removeFromTop(16 + 30).withTrimmedTop(16);
                         delaySyncLabel.setBounds(syncRow.removeFromLeft(40));

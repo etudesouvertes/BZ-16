@@ -531,7 +531,7 @@ void testEffects()
 {
     fx::Chain c;
     fx::Params p;
-    p.chorusOn = p.flangerOn = p.delayOn = p.reverbOn = true;
+    p.driveOn = p.chorusOn = p.flangerOn = p.delayOn = p.reverbOn = true;
     c.prepare(SR);
     c.set(p);
     auto run = [&](float in, int n) {
@@ -544,6 +544,78 @@ void testEffects()
     c.clear();
     const float after = run(0.f, SR * 3);
     check(before > 0.01f && after == 0.f, "effect tails are cleared by all sound off");
+}
+
+// 歪み: 折り返し・大きさ・極端な値
+void testDrive()
+{
+    constexpr double pi = 3.14159265358979;
+    for (int rate : {44100, 48000, 96000, 192000}) {
+        fx::Chain c;
+        fx::Params p;
+        p.driveOn = true;
+        p.driveAmount = 36;
+        p.driveTone = 20000;
+        c.prepare(rate);
+        c.set(p);
+        // 1 秒分がちょうど整数周期の 5001 Hz。倍音 (奇数倍) でない所に出る成分が折り返し
+        std::vector<double> x(static_cast<size_t>(rate));
+        for (int i = 0; i < 2 * rate; ++i) {
+            float l = float(0.15 * std::sin(2 * pi * 5001.0 * i / rate)), r = l;
+            c.process(l, r);
+            if (i >= rate) x[size_t(i - rate)] = l;
+        }
+        auto amp = [&](int hz) {
+            const double k = 2 * std::cos(2 * pi * hz / rate);
+            double s1 = 0, s2 = 0;
+            for (double v : x) { const double s = v + k * s1 - s2; s2 = s1; s1 = s; }
+            return 2 * std::sqrt(std::max(0.0, s1 * s1 + s2 * s2 - k * s1 * s2)) / rate;
+        };
+        const double f0 = amp(5001);
+        double alias = 0;
+        for (int n = 3; n < 400; n += 2) {  // 倍音が折り返して来る所
+            int f = int((long long)(n) * 5001 % rate);
+            if (f > rate / 2) f = rate - f;
+            if (n * 5001 < rate / 2 || f > 18000 || f < 20) continue;
+            alias = std::max(alias, amp(f));
+        }
+        const double db = 20 * std::log10(alias / f0 + 1e-12);
+        check(db < -60, "drive aliasing at " + num(rate / 1000.0) + " kHz: " + num(db) + " dB");
+    }
+    // Drive・Mix を端まで動かしながら大きな音を通す。モノラルの音は左右同じまま
+    fx::Chain c;
+    fx::Params p;
+    p.driveOn = true;
+    c.prepare(SR);
+    float m = 0;
+    bool same = true, finite = true;
+    for (int i = 0; i < SR * 4; ++i) {
+        if (i % 64 == 0) {
+            p.driveAmount = float(24 + 24 * std::sin(i * 1e-3));
+            p.driveMix = float(0.5 + 0.5 * std::sin(i * 3e-4));
+            p.driveTone = i / 6400 % 2 ? 500.f : 20000.f;
+            c.set(p);
+        }
+        float l = float(4 * std::sin(i * i * 1e-7)), r = l;
+        c.process(l, r);
+        finite = finite && std::isfinite(l);
+        same = same && l == r;
+        m = std::max(m, std::abs(l));
+    }
+    check(finite && same && m < 6, "drive stays bounded while its knobs move: peak " + num(m));
+    // Drive 0 dB・Tone 最大なら、小さい音はほぼそのまま
+    p.driveAmount = 0;
+    p.driveMix = 1;
+    p.driveTone = 20000;
+    c.set(p);
+    double a = 0, b = 0;
+    for (int i = 0; i < SR; ++i) {
+        const float in = float(0.05 * std::sin(2 * pi * 440 * i / SR));
+        float l = in, r = in;
+        c.process(l, r);
+        if (i > SR / 2) { a += double(in) * in; b += double(l) * l; }
+    }
+    check(std::abs(10 * std::log10(b / a)) < 0.2, "drive at 0 dB keeps the level: " + num(10 * std::log10(b / a)) + " dB");
 }
 
 void testBarTune(Engine& eng, const std::string& dir)
@@ -615,6 +687,7 @@ int main(int argc, char** argv)
     testComb(eng);
     testRebar(eng);
     testEffects();
+    testDrive();
     eng.prepare(SR);
     testBarTune(eng, dir);
     testShapeFailure(eng, dir);

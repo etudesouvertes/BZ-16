@@ -99,7 +99,7 @@ private:
     PositionView positionView;
     ScopeView scopeView;  // Scope ページ: 出力の波形とスペクトル (AD-6 と同じ)
     ScopeView miniScope;  // 画面下に常に出す小さいスコープ (Scope ページでは隠す)
-    // Effects ページ (AD-6 の形): 全体のスイッチ FX と、区画ごとの On とつまみ (Chorus・Flanger・Delay・Reverb)
+    // Effects ページ (AD-6 の形): 全体のスイッチ FX と、区画ごとの On とつまみ (Drive・Chorus・Flanger・Delay・Reverb)
     struct FxSection {
         juce::ToggleButton on;
         std::unique_ptr<ButtonAttachment> onAttachment;
@@ -107,7 +107,8 @@ private:
         int cols = 3;                  // つまみの列の数 (2 段に並べる)
         juce::Rectangle<int> bounds;   // 区画の枠
     };
-    std::array<FxSection, 4> fx;
+    static constexpr size_t kFxChorus = 1, kFxDelay = 3;  // fx の番号 (Flanger は kFxChorus + 1)
+    std::array<FxSection, 5> fx;
     juce::ToggleButton fxEnable {"FX"};
     std::unique_ptr<ButtonAttachment> fxEnableAttachment;
     juce::Label fxTitle;

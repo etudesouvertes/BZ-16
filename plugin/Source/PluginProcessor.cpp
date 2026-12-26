@@ -422,6 +422,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
             for (const auto& s : bz16::kRebarShapes) rods.add(s.name);
             l.add(std::make_unique<AudioParameterChoice>(ParameterID {"rebarshape", 1}, "Rebar shape", rods, 2));
         }
+        // 歪み (エフェクトの最初)
+        sw("drive", "Drive", false);
+        fl("driveamount", "Drive amount", {0.f, 48.f}, d.driveAmount, db);
+        fl("drivetone", "Drive tone", {500.f, 20000.f, 0.f, 0.3f}, d.driveTone, unit("Hz", 0));
+        fl("drivelevel", "Drive level", {-24.f, 12.f}, d.driveLevel, db);
+        fl("drivemix", "Drive mix", {0.f, 100.f}, d.driveMix * 100, unit("%", 0));
     }
     return l;
 }
@@ -444,6 +450,11 @@ bz16::fx::Params BZ16Processor::fxParams() const
     auto on = [&](const char* id) { return v(id) > 0.5f; };
     bz16::fx::Params p;
     p.enabled = on("fxenable");
+    p.driveOn = on("drive");
+    p.driveAmount = v("driveamount");
+    p.driveTone = v("drivetone");
+    p.driveLevel = v("drivelevel");
+    p.driveMix = v("drivemix") * 0.01f;
     p.chorusOn = on("chorus");
     p.chorusRate = v("chorusrate");
     p.chorusDepth = v("chorusdepth") * 0.01f;
@@ -768,7 +779,7 @@ juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce:
                                                            "pickuplx", "pickuply", "pickuprx", "pickupry", "tensionbend", "releasemute", "air", "kettle", "shell", "shelltune", "snare",
                                                            "unison", "unidetune", "unispread", "bendrange", "lowbright", "combshape", "pin", "rebarshape"};
             // エフェクトがない古いファイルは、エフェクトを全部既定 (Off) にする
-            const bool fx = rp->getParameterID().startsWith("chorus") || rp->getParameterID().startsWith("flanger")
+            const bool fx = rp->getParameterID().startsWith("drive") || rp->getParameterID().startsWith("chorus") || rp->getParameterID().startsWith("flanger")
                             || rp->getParameterID().startsWith("delay") || rp->getParameterID().startsWith("reverb");
             if (fx || resetIfMissing.contains(rp->getParameterID())) {
                 rp->beginChangeGesture();

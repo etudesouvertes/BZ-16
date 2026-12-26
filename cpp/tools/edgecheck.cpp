@@ -654,10 +654,10 @@ int main(int argc, char** argv)
         std::vector<float> noise(static_cast<size_t>(N));
         uint32_t seed = 1;
         for (auto& x : noise) { seed = seed * 1664525u + 1013904223u; x = float(int32_t(seed)) * 2.3e-10f; }
-        const char* names[] = {"chorus", "flanger", "delay", "reverb", "all four"};
-        for (int e = 0; e < 5; ++e) {
+        const char* names[] = {"chorus", "flanger", "delay", "reverb", "drive", "all five"};
+        for (int e = 0; e < 6; ++e) {
             bz16::fx::Params fp;
-            fp.chorusOn = e == 0 || e == 4; fp.flangerOn = e == 1 || e == 4; fp.delayOn = e == 2 || e == 4; fp.reverbOn = e == 3 || e == 4;
+            fp.chorusOn = e == 0 || e == 5; fp.flangerOn = e == 1 || e == 5; fp.delayOn = e == 2 || e == 5; fp.reverbOn = e == 3 || e == 5; fp.driveOn = e >= 4;
             double best = 1e9;
             float sink = 0;
             for (int rep = 0; rep < 2; ++rep) {

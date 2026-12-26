@@ -3,11 +3,11 @@
 // 名前が "Morph" で始まるものは、鳴らしたまま Shape を 0→1→0 に動かす。
 // NaN・ピーク・音ごとの RMS を表示する。
 // 使い方: presetcheck <data ディレクトリ> <出力ディレクトリ> <preset.json>...
-// エフェクト: プリセットの設定 (chorus・flanger・delay・reverb が "On") でかける。確認用に環境変数 BZ_FX=chorus,flanger,delay,reverb で
+// エフェクト: プリセットの設定 (drive・chorus・flanger・delay・reverb が "On") でかける。確認用に環境変数 BZ_FX=drive,chorus,flanger,delay,reverb で
 // 既定の値のまま On にでき、BZ_FXP='"flangerfeedback": -90, "delaypingpong": "On"' のように値を上書きできる (テンポは 120)
 // 音量合わせ: 環境変数 BZ_LOUD=1 で、どのプリセットも同じ試し弾き (C3・C4・C5 を強さ 0.7 で 2 秒ずつ、最後に強さ 1.0 の C4-E4-G4)
 // にし、音ごとの最大の瞬時ラウドネス (BS.1770 の K 特性、400 ms) と、その平均 (LUFS)、和音のピークを表示する。
-// エフェクトはかけず、Morph は Shape を 0.5 に止める
+// プリセットのエフェクトはかける。Morph は Shape を 0.5 に止める
 // 台本: 環境変数 BZ_SCRIPT=<ファイル> で、試し弾きの代わりに台本どおり鳴らす (紹介動画の音)。1 行 1 命令 (# 以降は無視):
 //   dur <秒>                          書き出す長さ
 //   <秒> on <ノート> <強さ 0〜1>       / <秒> off <ノート>
@@ -235,6 +235,11 @@ int main(int argc, char** argv)
             const char* force = std::getenv("BZ_FX");
             auto on = [&](const char* k) { return (has(s, k) && str(s, k) == "On") || (force && std::string(force).find(k) != std::string::npos); };
             auto v = [&](const char* k, float def) { return has(s, k) ? float(num(s, k)) : def; };
+            fp.driveOn = on("drive");
+            fp.driveAmount = v("driveamount", fp.driveAmount);
+            fp.driveTone = v("drivetone", fp.driveTone);
+            fp.driveLevel = v("drivelevel", fp.driveLevel);
+            fp.driveMix = v("drivemix", fp.driveMix * 100) * 0.01f;
             fp.chorusOn = on("chorus");
             fp.chorusRate = v("chorusrate", fp.chorusRate);
             fp.chorusDepth = v("chorusdepth", fp.chorusDepth * 100) * 0.01f;
@@ -268,7 +273,7 @@ int main(int argc, char** argv)
         fx::Chain chain;
         chain.prepare(SR);
         chain.set(fp);
-        const bool useFx = !loud && !chain.idle();
+        const bool useFx = !chain.idle();
 
         std::string warn;
         double secs = 0;

@@ -178,6 +178,7 @@ void testOldFiles()
     {
         auto p = make();
         set(*p, "shape", 0.7f);
+        set(*p, "drive", 1.f);  // エフェクトのない古いファイルでは Off に戻る
         const auto f = juce::File::createTempFile("bz16");
         const auto text = [](const char* extra) {
             return juce::String("{\"format\":\"BZ-16 preset\",\"version\":1,\"params\":{") + extra + "\"shape\":0.0}}";

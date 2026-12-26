@@ -471,12 +471,23 @@ Shows the output waveform (top) and spectrum (bottom), averaged over the left an
 
 ## 9. Effects page
 
-![Figure 10 Effects page (Chorus and Reverb on)](images/en/effects.png)
+![Figure 10 Effects page (Drive and Reverb on)](images/en/effects.png)
 
-Effects on the output. They follow Volume and run from left to right (Chorus → Flanger → Delay → Reverb). The check box next to each name turns that effect on or off. An effect that is off is not computed, so it adds no CPU load. Switching an effect on or off crossfades briefly, so there is no click.
+Effects on the output. They follow Volume and run from left to right (Drive → Chorus → Flanger → Delay → Reverb). The check box next to each name turns that effect on or off. An effect that is off is not computed, so it adds no CPU load. Switching an effect on or off crossfades briefly, so there is no click.
 
 - **FX:** turns all effects on or off at once, for comparing the sound with and without them. FX is not saved in presets.
 - The knobs of an effect that is off are greyed out.
+
+### Drive
+
+Distorts the sound. The loud start of a hit is squashed and the quiet ringing is brought up, so the sound becomes rough and rings longer.
+
+- **Drive:** amount of distortion (0 to 48 dB). Higher values sound harder and rougher.
+- **Tone:** cuts the highs of the distorted sound. Lower values sound duller.
+- **Level:** level of the distorted sound.
+- **Mix:** how much distorted sound to mix in. At 100% you hear only the distorted sound. Lower values keep the sharp attack of the original.
+
+Drive comes after Volume, so louder sounds distort more, and both Volume and velocity change the distortion. To change only the loudness, use Level (with Mix at 100%). Raising Drive hardly changes the peaks, but it sounds louder because the ringing is brought up.
 
 ### Chorus
 
@@ -569,13 +580,13 @@ Select them with "Factory..." in the top row. They also appear in your DAW's pro
 
 - "Save..." saves all parameters and the drawn shape (height and outline) in one file (.bz16; the contents are JSON text). Load... also reads the older .json files.
 - The effect settings (chapter 9) are saved too. The FX switch is not.
-- "Load..." loads one. Files saved by older versions can be loaded too. Settings missing from the file keep their current values, except the strike and pickup positions and the mallet type, which return to their defaults, Edge, which becomes Free, and the effects, which are all turned off. The factory presets also have the effects off. The single Surface choice of earlier versions is converted to Body and Shape (Drumhead becomes Drum, with Drum Shape set to Custom if an outline was drawn). Projects are converted the same way.
+- "Load..." loads one. Files saved by older versions can be loaded too. Settings missing from the file keep their current values, except the strike and pickup positions and the mallet type, which return to their defaults, Edge, which becomes Free, and the effects, which are all turned off. Among the factory presets, only those whose names start with "Scrap" (scrap metal distorted with Drive) use the effects. The single Surface choice of earlier versions is converted to Body and Shape (Drumhead becomes Drum, with Drum Shape set to Custom if an outline was drawn). Projects are converted the same way.
 - The Bow and Feedback exciters of earlier versions have been removed. Files and projects that used them still load, but play with the mallet.
 - The default folder is "Documents\\Etudes ouvertes\\BZ-16\\Presets". BZ-16 remembers the last folder you used. "Open" in the About window opens this folder.
 
 ## 12. Performance
 
-- With 16 notes sounding at once, the CPU load is about 6–13% of one core (measured on a Ryzen 9 8940HX). Drum with Air, Kettle, Shell and Snare all in use reaches about 30%. All four effects together add less than 1%.
+- With 16 notes sounding at once, the CPU load is about 6–13% of one core (measured on a Ryzen 9 8940HX). Drum with Air, Kettle, Shell and Snare all in use reaches about 30%. All five effects together add about 2% (Drive about 1%).
 - Gong is heavier than the other bodies: 4 gongs at once take about 20–30% of one core (this depends on the state of the computer). With Morph at 0 it drops to about 5%.
 - Comb is light: 64 teeth at once take about 1–4% of one core.
 - Rebar takes about 15% of one core for its one bundle, and about 30% when you hit different keys in quick succession.

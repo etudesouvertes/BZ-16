@@ -56,6 +56,16 @@ XYLO = [0.742, 0.788, 0.846, 0.913, 0.98]
 COIL = [round(10 * 5 ** (i / 12), 2) for i in range(13)] + [2.0] * 13
 
 
+# エフェクト (パラメーターの ID と値、使う区画だけ On)
+def drive(amount, tone, level, mix=100.0):
+    return {"drive": "On", "driveamount": amount, "drivetone": tone, "drivelevel": level, "drivemix": mix}
+
+
+def reverb(size, decay, damping, mix, predelay=10.0, lowcut=80.0):
+    return {"reverb": "On", "reverbpredelay": predelay, "reverbsize": size, "reverbdecay": decay, "reverbdamping": damping,
+            "reverblowcut": lowcut, "reverbwidth": 100.0, "reverbmix": mix}
+
+
 # surface は以前の Surface の名前 (Dome〜Free・Custom・Drumhead・Bar・Rod・Gong・Comb・Rebar)。書き出しでは Body と形に分ける (plugin/Source/BodyParams.h)
 PLATE_SHAPES = ("Dome", "Saddle", "Gutter", "Free", "Custom")
 
@@ -68,7 +78,7 @@ def preset(name, note, surface="Dome", shape=0.0, mallet="Classic", hardness=0.5
            decay=1.0, volume=-6.0, custom=FLAT, outline="Rounded square",
            material="Aluminium", width=0.7, edge="Free", envamount=0.0, envattack=0.0, envdecay=1.0, lforate=1.0, lfodepth=0.0,
            tensionbend=0.0, releasemute=0.0, air=0.0, kettle=0.0, shell=0.0, shelltune=0.0, snare=0.0, rodshape="Straight",
-           lowbright=0.0, barcustom=None, rodcustom=None, combshape=None, rebarshape=None, pin=0.0, unison=1, unidetune=10.0, unispread=50.0):
+           lowbright=0.0, barcustom=None, rodcustom=None, combshape=None, rebarshape=None, pin=0.0, unison=1, unidetune=10.0, unispread=50.0, fx=None):
     data = {
         "format": "BZ-16 preset",
         "version": 1,
@@ -98,6 +108,8 @@ def preset(name, note, surface="Dome", shape=0.0, mallet="Classic", hardness=0.5
         data["params"]["pin"] = pin
     if unison > 1:
         data["params"].update(unison=unison, unidetune=unidetune, unispread=unispread)
+    if fx:
+        data["params"].update(fx)
     if barcustom:
         data["barcustom"] = barcustom  # 中央から端への 5 点の厚さの割合
     if rodcustom:
@@ -226,11 +238,38 @@ PRESETS = [
            surface="Rebar", rebarshape="19 rods", shape=0.5, material="Steel", volume=5.5, lforate=6.0, lfodepth=0.5),
     preset("Rebar - Choked Hits", "Stops as soon as you let go of the key. For tight rhythms.",
            surface="Rebar", rebarshape="12 rods", hardness=0.65, material="Steel", volume=2.0, releasemute=0.9),
+    # 廃材 (Drive を使う。音量は drivelevel で合わせる: volume を変えると歪み方が変わるため。2026-12-26)
+    preset("Scrap - Steel Yard", "A loose bundle of rods, distorted, in a small dark hall. Hit it hard around C2 to C4.",
+           surface="Rebar", rebarshape="19 rods", material="Steel", volume=3.0,
+           fx=drive(36.0, 4000.0, -8.0) | reverb(35.0, 1.2, 3000.0, 22.0)),
+    preset("Scrap - Bridge Cavity", "Seven rods struck inside a huge hollow steel bridge. Leave space between the hits.",
+           surface="Rebar", rebarshape="7 rods", shape=0.2, mallet="Metal", decay=1.5, material="Steel", volume=5.5,
+           fx=drive(20.0, 5000.0, 3.5) | reverb(100.0, 6.0, 2500.0, 40.0, predelay=45.0)),
+    preset("Scrap - Torn Sheet", "A big metal sheet hit until it breaks up. Release the key to choke it.",
+           surface="Gong", shape=1.0, mallet="Metal", hardness=0.6, material="Brass", volume=2.0, releasemute=0.6,
+           fx=drive(38.0, 6000.0, -12.0) | reverb(40.0, 1.0, 4000.0, 15.0)),
+    preset("Scrap - Oil Barrel", "The bent lid of a steel barrel, struck with wood. Short, hollow and dirty.",
+           surface="Gutter", shape=0.3, edge="Clamped", mallet="Wood", hardness=0.6, decay=0.5, material="Steel", volume=5.0,
+           fx=drive(28.0, 3500.0, -6.0) | reverb(20.0, 0.7, 3000.0, 25.0)),
+    preset("Scrap - Iron Pipe", "A straight steel rod hit with metal, close and overdriven. Play it low for girders, high for pipes.",
+           surface="Rod", rodshape="Straight", mallet="Metal", hardness=0.6, decay=0.7, material="Steel", volume=3.0, lowbright=0.8,
+           fx=drive(30.0, 5000.0, -8.0) | reverb(45.0, 1.5, 3500.0, 20.0)),
+    preset("Scrap - Grinder", "Hold the key: the bundle is shaken into a harsh, sweeping noise. Let go to stop it.",
+           surface="Rebar", rebarshape="19 rods", shape=0.5, material="Steel", volume=5.5, lforate=10.0, lfodepth=0.5, releasemute=0.8,
+           fx=drive(48.0, 7000.0, -11.5) | {"flanger": "On", "flangerrate": 0.15, "flangerdepth": 60.0, "flangermanual": 1.2,
+                                            "flangerfeedback": 70.0, "flangermix": 50.0}),
+    preset("Scrap - Machine Loop", "Choked, distorted clanks with a tempo-synced echo. Play short, steady notes.",
+           surface="Rebar", rebarshape="12 rods", shape=0.6, hardness=0.65, material="Steel", volume=4.0, releasemute=0.9,
+           fx=drive(34.0, 4500.0, -3.5) | {"delay": "On", "delaysync": "1/8 D", "delayfeedback": 50.0, "delaytone": 2500.0,
+                                            "delaypingpong": "On", "delaymix": 28.0}),
+    preset("Scrap - Crushed Coil", "A steel coil driven hard until its ring turns into a wall of sound.",
+           surface="Rod", rodshape="Helix", mallet="Metal", hardness=0.4, decay=1.5, material="Steel", volume=3.0, releasemute=0.3,
+           fx=drive(44.0, 4000.0, -13.0) | reverb(55.0, 2.0, 3000.0, 20.0)),
 ]
 
 
 # カテゴリーの順 (番号はこの順、同じカテゴリーの中は PRESETS に書いた順)
-CATEGORIES = ["Mallet", "Morph", "Drum", "Bar", "Rod", "Gong", "Comb", "Rebar"]
+CATEGORIES = ["Mallet", "Morph", "Drum", "Bar", "Rod", "Gong", "Comb", "Rebar", "Scrap"]
 EXT = ".bz16"
 
 
