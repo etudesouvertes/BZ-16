@@ -310,6 +310,7 @@ void testNewBody(int body, int surface, const char* name)
         set(*p, "shape", 1);
         if (body == 5) { set(*p, "combshape", 3); set(*p, "pin", 0.5f); set(*p, "unison", 2); }
         if (body == 6) { set(*p, "shape", 0.3f); set(*p, "rebarshape", 1); }
+        if (body == 7) { set(*p, "shape", 0.6f); set(*p, "springshape", 2); set(*p, "scrape", 0.4f); }
         set(*p, "material", 2);
         p->getStateInformation(state);
         check(p->savePreset(f).isEmpty(), juce::String("a ") + name + " preset is written");
@@ -385,7 +386,7 @@ int main(int argc, char** argv)
     if (only == "snap" && argc > 3)
         return snapshot(juce::File::getCurrentWorkingDirectory().getChildFile(juce::String(argv[2])), juce::String(argv[3]).getIntValue(),
                         argc > 4 ? juce::String(argv[4]).getIntValue() : -1, argc > 5 ? argv[5] : "", argc > 6 ? argv[6] : "");
-    if (!only.startsWith("offline")) { testBend(); testAftertouch(); testPedal(); testOldFiles(); testNewBody(4, bz16::kGongSurface, "gong"); testNewBody(5, bz16::kCombSurface, "comb"); testNewBody(6, bz16::kRebarSurface, "rebar"); }
+    if (!only.startsWith("offline")) { testBend(); testAftertouch(); testPedal(); testOldFiles(); testNewBody(4, bz16::kGongSurface, "gong"); testNewBody(5, bz16::kCombSurface, "comb"); testNewBody(6, bz16::kRebarSurface, "rebar"); testNewBody(7, bz16::kSpringSurface, "spring"); }
     if (only != "midi") testOffline(only.getTrailingIntValue());
     std::printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;

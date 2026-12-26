@@ -66,19 +66,19 @@ def reverb(size, decay, damping, mix, predelay=10.0, lowcut=80.0):
             "reverblowcut": lowcut, "reverbwidth": 100.0, "reverbmix": mix}
 
 
-# surface は以前の Surface の名前 (Dome〜Free・Custom・Drumhead・Bar・Rod・Gong・Comb・Rebar)。書き出しでは Body と形に分ける (plugin/Source/BodyParams.h)
+# surface は以前の Surface の名前 (Dome〜Free・Custom・Drumhead・Bar・Rod・Gong・Comb・Rebar・Spring)。書き出しでは Body と形に分ける (plugin/Source/BodyParams.h)
 PLATE_SHAPES = ("Dome", "Saddle", "Gutter", "Free", "Custom")
 
 
 def body_of(surface):
-    return "Plate" if surface in PLATE_SHAPES else {"Drumhead": "Drum", "Bar": "Bar", "Rod": "Rod", "Gong": "Gong", "Comb": "Comb", "Rebar": "Rebar"}[surface]
+    return "Plate" if surface in PLATE_SHAPES else {"Drumhead": "Drum", "Bar": "Bar", "Rod": "Rod", "Gong": "Gong", "Comb": "Comb", "Rebar": "Rebar", "Spring": "Spring"}[surface]
 
 
 def preset(name, note, surface="Dome", shape=0.0, mallet="Classic", hardness=0.5,
            decay=1.0, volume=-6.0, custom=FLAT, outline="Rounded square",
            material="Aluminium", width=0.7, edge="Free", envamount=0.0, envattack=0.0, envdecay=1.0, lforate=1.0, lfodepth=0.0,
            tensionbend=0.0, releasemute=0.0, air=0.0, kettle=0.0, shell=0.0, shelltune=0.0, snare=0.0, rodshape="Straight",
-           lowbright=0.0, barcustom=None, rodcustom=None, combshape=None, rebarshape=None, pin=0.0, unison=1, unidetune=10.0, unispread=50.0, fx=None):
+           lowbright=0.0, barcustom=None, rodcustom=None, combshape=None, rebarshape=None, springshape=None, scrape=0.0, pin=0.0, unison=1, unidetune=10.0, unispread=50.0, fx=None):
     data = {
         "format": "BZ-16 preset",
         "version": 1,
@@ -102,6 +102,10 @@ def preset(name, note, surface="Dome", shape=0.0, mallet="Classic", hardness=0.5
         data["params"]["lowbright"] = lowbright
     if rebarshape:
         data["params"]["rebarshape"] = rebarshape
+    if springshape:
+        data["params"]["springshape"] = springshape
+    if scrape:
+        data["params"]["scrape"] = scrape
     if combshape:
         data["params"]["combshape"] = combshape
     if pin:
@@ -265,11 +269,25 @@ PRESETS = [
     preset("Scrap - Crushed Coil", "A steel coil driven hard until its ring turns into a wall of sound.",
            surface="Rod", rodshape="Helix", mallet="Metal", hardness=0.4, decay=1.5, material="Steel", volume=3.0, releasemute=0.3,
            fx=drive(44.0, 4000.0, -13.0) | reverb(55.0, 2.0, 3000.0, 20.0)),
+    preset("Scrap - Dragged Coil", "Hold the key: a rod is dragged along a heavy spring, distorted, in a large space.",
+           surface="Spring", springshape="Large", shape=0.5, scrape=0.3, material="Steel", volume=0.0,
+           fx=drive(26.0, 6000.0, -2.5) | reverb(70.0, 3.5, 6000.0, 25.0, lowcut=150.0)),
+    # コイルばね (2026-12-26)
+    preset("Spring - Pshew", "A small coil spring heard through a contact microphone. The highs arrive first.",
+           surface="Spring", springshape="Small", material="Steel", volume=-0.5),
+    preset("Spring - Reverb Tank", "A spring fixed to a steel sheet. Turn Morph down for the bare wire.",
+           surface="Spring", springshape="Medium", shape=0.75, material="Steel", volume=-0.5),
+    preset("Spring - Heavy Coil", "A large, thick spring struck with metal. Try the low keys.",
+           surface="Spring", springshape="Large", shape=0.6, mallet="Metal", decay=1.5, material="Steel", volume=-0.5),
+    preset("Spring - Long Scrape", "Hold the key: a rod is dragged along the coils from end to end. Let go to stop.",
+           surface="Spring", springshape="Medium", shape=0.5, scrape=0.75, material="Steel", volume=0.5),
+    preset("Spring - Felt Thump", "A large spring struck with felt, heard through the sheet. Low and soft.",
+           surface="Spring", springshape="Large", shape=1.0, mallet="Felt", material="Steel", volume=-4.0),
 ]
 
 
 # カテゴリーの順 (番号はこの順、同じカテゴリーの中は PRESETS に書いた順)
-CATEGORIES = ["Mallet", "Morph", "Drum", "Bar", "Rod", "Gong", "Comb", "Rebar", "Scrap"]
+CATEGORIES = ["Mallet", "Morph", "Drum", "Bar", "Rod", "Gong", "Comb", "Rebar", "Scrap", "Spring"]
 EXT = ".bz16"
 
 

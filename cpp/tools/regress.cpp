@@ -442,6 +442,110 @@ void testComb(Engine& eng)
 }
 
 // 鉄筋の束: 1 束だけ、同じ鍵は叩き直し、クリックなし、止める操作、締めると短くなる、動かし続けても発散しない、離すと終わる、レートによる音量
+void testSpring(Engine& eng)
+{
+    Engine::Params p;
+    p.surface = kSpringSurface;
+    p.material = 1;
+    p.shape = 0.5f;
+    auto rms = [](const std::vector<float>& x, double a, double b) {
+        double e = 0;
+        for (size_t i = size_t(a * SR); i < size_t(b * SR); ++i) e += double(x[i]) * x[i];
+        return 10 * std::log10(e / ((b - a) * SR) + 1e-20);
+    };
+    auto finite = [](const std::vector<float>& x, float limit) {
+        for (float v : x) if (!std::isfinite(v) || std::abs(v) > limit) return false;
+        return true;
+    };
+    {   // 8 音まで。同じ鍵は同じばねを叩き直す
+        int n = 0;
+        play(eng, p, 0.6, [&](double t) { if (n < 14 && t >= 0.03 * n) eng.noteOn(40 + n++, 0.8f); });
+        const int many = eng.activeVoices();
+        n = 0;
+        play(eng, p, 0.6, [&](double t) { if (n < 14 && t >= 0.03 * n) { eng.noteOn(48, 0.8f); ++n; } });
+        check(many == 8 && eng.activeVoices() == 1, "8 springs at most: " + std::to_string(many) + ", the same key hits one spring again: " + std::to_string(eng.activeVoices()));
+    }
+    {   // 奪われたばねが消えるときの跳び: 小さく叩いた 9 音目までの、隣のサンプルとの差
+        double jump[2];
+        for (int steal = 0; steal < 2; ++steal) {
+            auto q = p;
+            q.shape = 0;
+            q.mallet = 1;
+            int n = 0;
+            const auto x = play(eng, q, 0.8, [&](double t) {
+                if (n == 0) { for (int i = 0; i < 8; ++i) eng.noteOn(30 + i, 0.9f); ++n; }
+                if (n == 1 && t >= 0.5) { if (steal) for (int i = 0; i < 4; ++i) eng.noteOn(60 + i, 1e-4f); ++n; }
+            });
+            jump[steal] = 0;
+            for (size_t i = size_t(0.49 * SR); i < size_t(0.54 * SR); ++i) jump[steal] = std::max(jump[steal], double(std::abs(x[i + 1] - x[i])));
+        }
+        check(jump[1] < 1.2 * jump[0] + 1e-5, "no click when springs are stolen: " + num(1e4 * jump[0]) + " -> " + num(1e4 * jump[1]) + " (1e-4)");
+    }
+    for (int mode = 0; mode < 3; ++mode) {  // 離鍵 (Release mute)、ペダル、CC120
+        auto q = p;
+        q.releaseMute = 1;
+        int n = 0;
+        const auto x = play(eng, q, 1, [&](double t) {
+            if (n == 0) { if (mode == 1) eng.setSustain(true); eng.noteOn(60, 1.f); ++n; }
+            if (n == 1 && t >= 0.1) { if (mode == 2) eng.allSoundOff(); else eng.noteOff(60); ++n; }
+            if (n == 2 && t >= 0.3) { eng.setSustain(false); ++n; }
+        });
+        const double a = rms(x, 0.05, 0.1), b = rms(x, 0.25, 0.3), c = rms(x, 0.7, 0.9);
+        check(c < a - 30 && (mode == 1 ? b > a - 15 : b < a - 40), std::string(mode == 0 ? "spring release mute: " : mode == 1 ? "spring under the pedal: " : "spring all sound off: ") + num(a) + " / " + num(b) + " / " + num(c) + " dB");
+    }
+    {   // こする: 押さえている間続き、離すとやめる
+        auto q = p;
+        q.shape = 0;
+        q.scrape = 1;
+        q.decay = 0.25f;
+        double lv[2];
+        for (int off = 0; off < 2; ++off) {
+            int n = 0;
+            const auto x = play(eng, q, 3, [&](double t) { if (n == 0) { eng.noteOn(60, 0.8f); ++n; } if (off && n == 1 && t >= 0.5) { eng.noteOff(60); ++n; } });
+            lv[off] = rms(x, 2, 2.8) - rms(x, 0.1, 0.5);
+        }
+        check(lv[0] > -8 && lv[1] < lv[0] - 15, "a scrape goes on while held and stops on release: " + num(lv[0]) + " / " + num(lv[1]) + " dB");
+    }
+    {   // 叩き続けながら Morph・ベンドを大きく動かす。離したら終わる
+        auto q = p;
+        q.lfoDepth = 0.5f; q.lfoRate = 10;
+        int n = 0;
+        const auto x = play(eng, q, 40.1, [&](double t) {
+            if (t < 10 && t >= 0.12 * n) { eng.noteOn(48 + 5 * (n % 3), 1.f); ++n; }
+            q.pitchBend = t < 20 ? float(24 * std::sin(6.283 * 3 * t)) : 0.f;
+            eng.setParams(q);
+        });
+        check(finite(x, 4.f) && std::abs(rms(x, 5, 10) - rms(x, 0, 5)) < 6 && rms(x, 15, 20) < rms(x, 5, 10) && rms(x, 39, 40) < -90 && eng.activeVoices() == 0,
+              "a roll with LFO and bend stays even and ends: " + num(rms(x, 0, 5)) + " / " + num(rms(x, 5, 10)) + " / " + num(rms(x, 15, 20)) + " / " + num(rms(x, 39, 40)) + " dB, " + std::to_string(eng.activeVoices()) + " voices");
+    }
+    {   // 大きさ・鍵盤の端・マレット・こするの全部で鳴り、値が壊れない
+        bool ok = true;
+        double lo = 1e9, hi = -1e9;
+        for (int s = 0; s < kNumSprings; ++s) for (int m = 0; m <= kNumMallets; ++m) for (int note : {0, 36, 71, 127}) {
+            auto q = p;
+            q.springShape = s; q.mallet = std::min(m, kNumMallets - 1); q.scrape = m == kNumMallets ? 0.3f : 0.f; q.hardness = 1;
+            const auto x = play(eng, q, 0.4, [&](double t) { if (t == 0) eng.noteOn(note, 1.f); });
+            ok = ok && finite(x, 1.f);
+            lo = std::min(lo, rms(x, 0, 0.39)); hi = std::max(hi, rms(x, 0, 0.39));
+        }
+        check(ok && hi - lo < 20, "every spring, mallet and key sounds: " + num(lo) + " to " + num(hi) + " dB");
+    }
+    {
+        double lv[4];
+        const double rates[] = {48000, 96000, 44100, 192000};
+        for (int i = 0; i < 4; ++i) {
+            eng.prepare(rates[i]);
+            eng.setParams(p);
+            std::vector<float> x(size_t(rates[i] * 0.5) / BLOCK * BLOCK);
+            for (int note = 40; note < 72; note += 8) eng.noteOn(note, 0.6f);
+            for (size_t k = 0; k < x.size(); k += BLOCK) eng.render(x.data() + k, BLOCK);
+            double e = 0;
+            for (float v : x) e += double(v) * v;
+            lv[i] = 10 * std::log10(e / double(x.size()));
+        }
+        check(std::abs(lv[0] - lv[1]) < 1 && std::abs(lv[0] - lv[2]) < 1 && std::abs(lv[0] - lv[3]) < 1, "spring level at 44.1 / 48 / 96 / 192 kHz: " + num(lv[2]) + " / " + num(lv[0]) + " / " + num(lv[1]) + " / " + num(lv[3]) + " dB");
+    }
+}
 void testRebar(Engine& eng)
 {
     Engine::Params p;
@@ -678,6 +782,8 @@ int main(int argc, char** argv)
     check(eng.setGongTable(gong.data(), gong.size()), "gong table loads");
     const auto bundle = readAll(dir + "/rebar/bundle.bin"), rest = readAll(dir + "/rebar/rest.bin");
     check(eng.setRebarTables(bundle.data(), bundle.size(), rest.data(), rest.size()), "rebar tables load");
+    const auto coils = readAll(dir + "/spring/coils.bin");
+    check(eng.setSpringTable(coils.data(), coils.size()), "spring table loads");
 
     testVoices(eng);
     testStealClick(eng);
@@ -686,6 +792,7 @@ int main(int argc, char** argv)
     testGong(eng);
     testComb(eng);
     testRebar(eng);
+    testSpring(eng);
     testEffects();
     testDrive();
     eng.prepare(SR);

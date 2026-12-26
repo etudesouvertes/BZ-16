@@ -85,10 +85,11 @@ public:
 
     int lastCombNote() const { return engine.lastCombNote(); }  // 最後に弾いたオルゴールの鍵
     int lastRebarNote() const { return engine.lastRebarNote(); }  // 最後に叩いた鉄筋の束の鍵
+    int lastSpringNote() const { return engine.lastSpringNote(); }  // 最後に叩いたコイルばねの鍵
     int lastGongNote() const { return engine.lastGongNote(); }  // 最後に叩いたゴングの鍵 (画面の図用、まだなら -1)
     const bz16::ShapeTable& rodTable() const { return tableR; }
 
-    // 選んだ Body と形を、音源の Surface の番号 (Dome 0〜Free 3、Custom 4、Drumhead 5、Bar 6、Rod 7、Gong 8、Comb 9、Rebar 10) で (BodyParams.h)
+    // 選んだ Body と形を、音源の Surface の番号 (Dome 0〜Free 3、Custom 4、Drumhead 5、Bar 6、Rod 7、Gong 8、Comb 9、Rebar 10、Spring 11) で (BodyParams.h)
     int surfaceIndex() const;
     bool drumOutlineCustom() const;  // Body が Drum で Drum shape が Custom (描いた輪郭で鳴らす)  // 棒の表 (画面で倍音の比を出す。読むだけ)
 

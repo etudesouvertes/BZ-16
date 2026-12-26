@@ -10,6 +10,7 @@
 #include "FactoryPresets.h"
 #include "GongData.h"
 #include "RebarData.h"
+#include "SpringData.h"
 #include "PluginEditor.h"
 
 namespace {
@@ -52,6 +53,10 @@ BZ16Processor::BZ16Processor()
         const char* bundle = RebarData::getNamedResource("bundle_bin", size);
         const char* rest = RebarData::getNamedResource("rest_bin", size2);
         engine.setRebarTables(bundle, size_t(size), rest, size_t(size2));
+    }
+    {  // コイルばね
+        const char* bin = SpringData::getNamedResource("coils_bin", size);
+        engine.setSpringTable(bin, size_t(size));
     }
     {  // ドラムヘッドのまわりの空気 (標準の輪郭。描いた輪郭は計算したときに求める)
         const char* bin = TablesClampedData::getNamedResource("drum_air_bin", size);
@@ -267,7 +272,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
                                              .withValueFromStringFunction(parse);
     // 何を鳴らすか (Body) と、その形 (Body ごとに 1 つ。Plate shape・Drum shape・Bar shape・Rod shape)。
     // 以前の Surface (1 つの選択肢) は 2026-12-14 にこの形に分けた。音源へは Surface の番号にして渡す (BodyParams.h)
-    l.add(std::make_unique<AudioParameterChoice>(ParameterID {"body", 1}, "Body", StringArray {"Plate", "Drum", "Bar", "Rod", "Gong", "Comb", "Rebar"}, 0));
+    l.add(std::make_unique<AudioParameterChoice>(ParameterID {"body", 1}, "Body", StringArray {"Plate", "Drum", "Bar", "Rod", "Gong", "Comb", "Rebar", "Spring"}, 0));
     l.add(std::make_unique<AudioParameterChoice>(ParameterID {"plateshape", 1}, "Plate shape",
                                                  StringArray {"Dome", "Saddle", "Gutter", "Free", "Custom"}, 0));
     // Drum の輪郭。Standard: 角の丸い正方形、Custom: Shape ページで描いた輪郭
@@ -428,6 +433,18 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
         fl("drivetone", "Drive tone", {500.f, 20000.f, 0.f, 0.3f}, d.driveTone, unit("Hz", 0));
         fl("drivelevel", "Drive level", {-24.f, 12.f}, d.driveLevel, db);
         fl("drivemix", "Drive mix", {0.f, 100.f}, d.driveMix * 100, unit("%", 0));
+        // Body が Spring (コイルばね) のときの大きさと、棒でこする長さ
+        {
+            StringArray springs;
+            for (const auto& s : bz16::kSpringShapes) springs.add(s.name);
+            l.add(std::make_unique<AudioParameterChoice>(ParameterID {"springshape", 1}, "Spring shape", springs, 1));
+        }
+        l.add(std::make_unique<AudioParameterFloat>(ParameterID {"scrape", 1}, "Scrape", NormalisableRange<float>(0.f, 1.f), 0.f,
+                                                    AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
+                                                        return v <= 0.f ? String("Off") : String(bz16::SpringSection::scrapeSeconds(v), 2) + " s"; })
+                                                                               .withValueFromStringFunction([](const String& t) {
+                                                        const float s = t.getFloatValue();
+                                                        return s <= 0.f ? 0.f : jlimit(0.01f, 1.f, std::log(s / 0.12f) / std::log(25.f)); })));
     }
     return l;
 }
@@ -485,7 +502,7 @@ bz16::fx::Params BZ16Processor::fxParams() const
     return p;
 }
 
-double BZ16Processor::getTailLengthSeconds() const { return juce::jmin(40.0, (surfaceIndex() == bz16::kGongSurface || surfaceIndex() == bz16::kCombSurface || surfaceIndex() == bz16::kRebarSurface ? 30.0 : 10.0) + bz16::fx::tailSeconds(fxParams())); }
+double BZ16Processor::getTailLengthSeconds() const { return juce::jmin(40.0, (surfaceIndex() == bz16::kGongSurface || surfaceIndex() == bz16::kCombSurface || surfaceIndex() == bz16::kRebarSurface || surfaceIndex() == bz16::kSpringSurface ? 30.0 : 10.0) + bz16::fx::tailSeconds(fxParams())); }
 
 bool BZ16Processor::isBusesLayoutSupported(const BusesLayout& layouts) const
 {
@@ -546,6 +563,8 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     p.lowBright = apvts.getRawParameterValue("lowbright")->load();
     p.combBox = int(apvts.getRawParameterValue("combshape")->load());
     p.rebarShape = int(apvts.getRawParameterValue("rebarshape")->load());
+    p.springShape = int(apvts.getRawParameterValue("springshape")->load());
+    p.scrape = apvts.getRawParameterValue("scrape")->load();
     p.pin = apvts.getRawParameterValue("pin")->load();
     p.air = apvts.getRawParameterValue("air")->load();
     p.kettle = apvts.getRawParameterValue("kettle")->load();
@@ -777,7 +796,7 @@ juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce:
             // ないものは今の値のまま。ただし後から足したマレットの種類・縁・位置は、ない古いファイルでは既定 (以前の音) にする
             static const juce::StringArray resetIfMissing {"mallet", "edge", "rodshape", "barprofile", "drumshape", "strikex", "strikey", "pickup",
                                                            "pickuplx", "pickuply", "pickuprx", "pickupry", "tensionbend", "releasemute", "air", "kettle", "shell", "shelltune", "snare",
-                                                           "unison", "unidetune", "unispread", "bendrange", "lowbright", "combshape", "pin", "rebarshape"};
+                                                           "unison", "unidetune", "unispread", "bendrange", "lowbright", "combshape", "pin", "rebarshape", "springshape", "scrape"};
             // エフェクトがない古いファイルは、エフェクトを全部既定 (Off) にする
             const bool fx = rp->getParameterID().startsWith("drive") || rp->getParameterID().startsWith("chorus") || rp->getParameterID().startsWith("flanger")
                             || rp->getParameterID().startsWith("delay") || rp->getParameterID().startsWith("reverb");

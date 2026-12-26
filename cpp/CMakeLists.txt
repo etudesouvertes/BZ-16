@@ -146,3 +146,6 @@ add_executable(bundlecheck tools/bundlecheck.cpp)
 # 鉄筋の束の、落ち着いた形の表 (data/rebar/rest.bin) を作る
 add_executable(rebarrest tools/rebarrest.cpp)
 target_compile_definitions(rebarrest PRIVATE _CRT_SECURE_NO_WARNINGS)
+
+# コイルばねの音量・負荷・照合 (python/spring/check_cpp.py)
+add_executable(springcheck tools/springcheck.cpp)

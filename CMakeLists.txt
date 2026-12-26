@@ -80,6 +80,13 @@ juce_add_binary_data(BZ16Rebar
     SOURCES data/rebar/bundle.bin data/rebar/rest.bin)
 target_link_libraries(BZ16 PUBLIC BZ16Rebar)
 
+# コイルばね (python/spring/export_spring.py が作る)
+juce_add_binary_data(BZ16Spring
+    HEADER_NAME SpringData.h
+    NAMESPACE SpringData
+    SOURCES data/spring/coils.bin)
+target_link_libraries(BZ16 PUBLIC BZ16Spring)
+
 # 工場出荷のプリセット (python/make_factory_presets.py が作る presets/factory/NN Category - Name.bz16、中身は JSON)
 file(GLOB BZ16_FACTORY_PRESETS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/presets/factory/*.bz16)
 # About の画面のロゴ (Études ouvertes のロゴ。ライセンスの対象外、Resources/Icons/README.md)
@@ -94,7 +101,7 @@ juce_add_binary_data(BZ16Presets
     SOURCES ${BZ16_FACTORY_PRESETS})
 target_link_libraries(BZ16 PUBLIC BZ16Presets)
 
-target_sources(BZ16 PRIVATE plugin/Source/PluginProcessor.cpp plugin/Source/PluginEditor.cpp plugin/Source/ShapeView.cpp plugin/Source/PositionView.cpp plugin/Source/SurfacePreview.cpp plugin/Source/Shape3DView.cpp plugin/Source/RodView.cpp plugin/Source/GongView.cpp plugin/Source/CombView.cpp plugin/Source/RebarView.cpp)
+target_sources(BZ16 PRIVATE plugin/Source/PluginProcessor.cpp plugin/Source/PluginEditor.cpp plugin/Source/ShapeView.cpp plugin/Source/PositionView.cpp plugin/Source/SurfacePreview.cpp plugin/Source/Shape3DView.cpp plugin/Source/RodView.cpp plugin/Source/GongView.cpp plugin/Source/CombView.cpp plugin/Source/RebarView.cpp plugin/Source/SpringView.cpp)
 
 # 描いた形の有限要素法 (ステップ5): Eigen (MPL2 の部分のみ)、Spectra (MPL2)、CDT (MPL2、中の predicates.h は BSD-3)
 target_include_directories(BZ16 PRIVATE external/eigen external/spectra/include external/CDT/CDT/include)
