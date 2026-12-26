@@ -9,6 +9,7 @@
 #include "ShapeView.h"
 #include "RodView.h"
 #include "GongView.h"
+#include "RebarView.h"
 #include "CombView.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
@@ -68,7 +69,7 @@ private:
     bool settingSize = false;  // updateWindowSize の途中 (大きさから拡大率を決め直さない)
     juce::ComboBox scaleBox;   // 拡大率の選択 (上の行、JA/EN の左)
     std::array<Choice, 4> choices;  // Body・Edge・Mallet・Material
-    std::array<Choice, 5> shapes;  // Body ごとの形 (Plate shape・Drum shape・Bar shape・Rod shape・Comb shape。Gong にはない)。Body の下に 1 つだけ出す
+    std::array<Choice, 6> shapes;  // Body ごとの形 (Plate shape・Drum shape・Bar shape・Rod shape・Comb shape・Rebar shape。Gong にはない)。Body の下に 1 つだけ出す
     int shownBody = -1;
     static constexpr int kEdgeW = 124;  // Shape の右の Edge (Plate だけ)
     juce::Label morphCaption;  // Morph つまみの下: 今の Surface での意味
@@ -92,6 +93,7 @@ private:
     ShapeView shapeView;
     RodView rodView;  // Shape ページで Surface が Bar・Rod のとき、板の編集の代わりに出す (見るだけ)
     GongView gongView;  // Shape ページで Body が Gong のとき (見るだけ)
+    RebarView rebarView;  // Body が Rebar のとき (見るだけ)
     CombView combView;  // Body が Comb のとき (見るだけ)
     void showShapePage();  // Shape ページの中身を Body に合わせる
     PositionView positionView;

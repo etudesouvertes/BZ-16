@@ -45,7 +45,8 @@ private:
     void paintRod(juce::Graphics&, int axis);
     void paintGong(juce::Graphics&);
     void paintComb(juce::Graphics&);
-    void setFixedMode(int mode);  // 位置が決まっている Body か (0: 板・膜、1: 棒、2: ゴング、3: オルゴール)
+    void paintRebar(juce::Graphics&);
+    void setFixedMode(int mode);  // 位置が決まっている Body か (0: 板・膜、1: 棒、2: ゴング、3: オルゴール、4: 鉄筋の束)
 
     BZ16Processor& proc;
     std::vector<bz16::Vec2> stdPoly, poly;   // 今の輪郭、表示している輪郭 (m)

@@ -138,6 +138,8 @@ int main(int argc, char** argv)
     {
         const auto gong = readAll(dir + "/gong/disc.bin");
         if (!eng.setGongTable(gong.data(), gong.size())) throw std::runtime_error("disc.bin");
+        const auto bundle = readAll(dir + "/rebar/bundle.bin"), rest = readAll(dir + "/rebar/rest.bin");
+        if (!eng.setRebarTables(bundle.data(), bundle.size(), rest.data(), rest.size())) throw std::runtime_error("rebar");
     }
     {
         const auto airD = readAll(dir + "/tables_clamped/drum_air.bin");
@@ -174,7 +176,7 @@ int main(int argc, char** argv)
         // Body と形 (以前の形式のファイルは "surface")。Drum shape が Custom なら描いた輪郭の膜
         bool drumShapeCustom = false;
         if (has(s, "body")) {
-            const int b = indexOf(std::vector<std::string> {"Plate", "Drum", "Bar", "Rod", "Gong", "Comb"}, str(s, "body"));
+            const int b = indexOf(std::vector<std::string> {"Plate", "Drum", "Bar", "Rod", "Gong", "Comb", "Rebar"}, str(s, "body"));
             const int ps = has(s, "plateshape") ? indexOf(std::vector<std::string> {"Dome", "Saddle", "Gutter", "Free", "Custom"}, str(s, "plateshape")) : 0;
             p.surface = body::surfaceOf(b, ps);
             drumShapeCustom = has(s, "drumshape") && str(s, "drumshape") == "Custom";
@@ -218,6 +220,7 @@ int main(int argc, char** argv)
         if (has(s, "lfodepth")) p.lfoDepth = float(num(s, "lfodepth"));
         if (has(s, "tensionbend")) p.tensionBend = float(num(s, "tensionbend"));
         if (has(s, "combshape")) for (int i = 0; i < kNumCombBoxes; ++i) if (str(s, "combshape") == kCombBoxes[i].name) p.combBox = i;
+        if (has(s, "rebarshape")) for (int i = 0; i < kNumRebarShapes; ++i) if (str(s, "rebarshape") == kRebarShapes[i].name) p.rebarShape = i;
         if (has(s, "pin")) p.pin = float(num(s, "pin"));
         if (has(s, "lowbright")) p.lowBright = float(num(s, "lowbright"));
         if (has(s, "releasemute")) p.releaseMute = float(num(s, "releasemute"));

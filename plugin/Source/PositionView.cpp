@@ -2,6 +2,7 @@
 #include "Lang.h"
 #include "RodGeometry.h"
 #include "GongView.h"
+#include "RebarView.h"
 #include "CombView.h"
 
 namespace {
@@ -99,6 +100,10 @@ void PositionView::applyLanguage()
     else if (fixedMode == 3)
         hint.setText(tr("Comb では歯の先（S）を弾きます。音は、歯が支えを押す力を箱に響かせたものです。位置は動かせません。",
                         "With Comb the tip of the tooth (S) is plucked, and the force on its base sounds through the box. The point cannot be moved."),
+                     juce::dontSendNotification);
+    else if (fixedMode == 4)
+        hint.setText(tr("Rebar では束の上の段の鉄筋（S）を上から叩き、少し離れた 2 か所で音を拾います。位置は動かせません。",
+                        "With Rebar the hammer hits a rod in the top row (S) from above, and two points a little way off pick up the sound. The points cannot be moved."),
                      juce::dontSendNotification);
     else if (rodMode)
         hint.setText(tr("Bar・Rod では打点（S）・収音点（L・R）の位置は決まっていて、動かせません。収音点はふつう両端（Wire の L は長さの 0.175）です。",
@@ -216,7 +221,7 @@ void PositionView::timerCallback()
 {
     if (!isShowing()) return;
     refreshOutline();
-    setFixedMode(proc.surfaceIndex() == bz16::kGongSurface ? 2 : proc.surfaceIndex() == bz16::kCombSurface ? 3 : rodAxis() >= 0 ? 1 : 0);
+    setFixedMode(proc.surfaceIndex() == bz16::kGongSurface ? 2 : proc.surfaceIndex() == bz16::kCombSurface ? 3 : proc.surfaceIndex() == bz16::kRebarSurface ? 4 : rodAxis() >= 0 ? 1 : 0);
     juce::String w;
     // 縁を固定した板: 縁の近くはほとんど動かないので、打点・収音点が縁に近いと音が小さくなる (音源が比を計算する。
     // 低い 6 モードの大きさの既定の位置に対する比。0.25 で約 −9dB、0.08 で約 −18dB、edgecheck near)
@@ -283,6 +288,10 @@ void PositionView::paint(juce::Graphics& g)
     }
     if (proc.surfaceIndex() == bz16::kCombSurface) {
         paintComb(g);
+        return;
+    }
+    if (proc.surfaceIndex() == bz16::kRebarSurface) {
+        paintRebar(g);
         return;
     }
     juce::Path pa;
@@ -404,6 +413,14 @@ void PositionView::paintComb(juce::Graphics& g)
     g.setColour(juce::Colours::white.withAlpha(0.7f));
     g.setFont(juce::FontOptions(12.f));
     g.drawText(juce::String("Comb") + Lang::tr("   （位置は固定）", "   (fixed point)"), plateArea.toNearestInt().removeFromBottom(14).translated(0, 16), juce::Justification::centred);
+}
+
+void PositionView::paintRebar(juce::Graphics& g)
+{
+    rebardraw::bundle(g, plateArea, int(param("rebarshape")), proc.lastRebarNote() >= 0 ? proc.lastRebarNote() : 48, param("shape"));
+    g.setColour(juce::Colours::white.withAlpha(0.7f));
+    g.setFont(juce::FontOptions(12.f));
+    g.drawText(juce::String("Rebar") + Lang::tr("   （位置は固定）", "   (fixed point)"), plateArea.toNearestInt().removeFromBottom(14).translated(0, 16), juce::Justification::centred);
 }
 
 // ゴング: 正面から見た板と、決まった打点・収音点 (音源と同じ点)

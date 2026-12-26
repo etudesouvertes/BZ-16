@@ -141,3 +141,8 @@ add_test(NAME regress COMMAND regress ${CMAKE_CURRENT_SOURCE_DIR}/../data)
 add_executable(gongcheck tools/gongcheck.cpp)
 # ゴングの音量と負荷 (Engine 経由)
 add_executable(gonglevel tools/gonglevel.cpp)
+# 鉄筋の束の 1 音の確認 (python/rebar/check_cpp.py と照合・負荷)
+add_executable(bundlecheck tools/bundlecheck.cpp)
+# 鉄筋の束の、落ち着いた形の表 (data/rebar/rest.bin) を作る
+add_executable(rebarrest tools/rebarrest.cpp)
+target_compile_definitions(rebarrest PRIVATE _CRT_SECURE_NO_WARNINGS)

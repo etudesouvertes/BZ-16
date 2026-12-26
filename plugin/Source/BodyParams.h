@@ -20,13 +20,13 @@ inline const HeightPattern kHeightPatterns[] = {
 
 namespace body {
 
-enum : int { Plate = 0, Drum = 1, Bar = 2, Rod = 3, Gong = 4, Comb = 5, kNumBodies = 6 };
-inline const char* const kBodyNames[] = {"Plate", "Drum", "Bar", "Rod", "Gong", "Comb"};
+enum : int { Plate = 0, Drum = 1, Bar = 2, Rod = 3, Gong = 4, Comb = 5, Rebar = 6, kNumBodies = 7 };
+inline const char* const kBodyNames[] = {"Plate", "Drum", "Bar", "Rod", "Gong", "Comb", "Rebar"};
 inline const char* const kPlateShapeNames[] = {"Dome", "Saddle", "Gutter", "Free", "Custom"};
 inline const char* const kDrumShapeNames[] = {"Standard", "Custom"};
 constexpr int kPlateCustom = 4;  // Plate shape の Custom
 
-// 音源の Surface の番号 (Dome 0〜Free 3、Custom 4、Drumhead 5、Bar 6、Rod 7、Gong 8、Comb 9)
+// 音源の Surface の番号 (Dome 0〜Free 3、Custom 4、Drumhead 5、Bar 6、Rod 7、Gong 8、Comb 9、Rebar 10)
 inline int surfaceOf(int body, int plateShape)
 {
     switch (body) {
@@ -35,6 +35,7 @@ inline int surfaceOf(int body, int plateShape)
         case Bar: return 6;
         case Gong: return 8;
         case Comb: return 9;
+        case Rebar: return 10;
         default: return 7;
     }
 }

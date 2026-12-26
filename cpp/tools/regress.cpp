@@ -441,6 +441,92 @@ void testComb(Engine& eng)
     }
 }
 
+// 鉄筋の束: 1 束だけ、同じ鍵は叩き直し、クリックなし、止める操作、締めると短くなる、動かし続けても発散しない、離すと終わる、レートによる音量
+void testRebar(Engine& eng)
+{
+    Engine::Params p;
+    p.surface = kRebarSurface;
+    p.material = 1;
+    auto rms = [](const std::vector<float>& x, double a, double b) {
+        double e = 0;
+        for (size_t i = size_t(a * SR); i < size_t(b * SR); ++i) e += double(x[i]) * x[i];
+        return 10 * std::log10(e / ((b - a) * SR) + 1e-20);
+    };
+    {   // 前の束は 5ms で消える。和音で押しても 1 束
+        int n = 0, most = 0;
+        const auto x = play(eng, p, 1, [&](double t) {
+            if (n < 6 && t >= 0.02 * n) eng.noteOn(48 + 5 * n++, 0.8f);
+            if (n == 6 && t >= 0.2) { for (int k : {40, 52, 60, 67}) eng.noteOn(k, 1e-5f); ++n; }
+            most = std::max(most, eng.activeVoices());
+        });
+        check(eng.activeVoices() <= 1 && most <= 3 && rms(x, 0.21, 0.25) < rms(x, 0.15, 0.2) - 20, "one bundle at a time: " + std::to_string(eng.activeVoices()) + " (" + std::to_string(most) + "), the one before is gone: "
+              + num(rms(x, 0.15, 0.2)) + " -> " + num(rms(x, 0.21, 0.25)) + " dB");
+    }
+    {   // 離鍵 (Release mute)、ペダル、CC120
+        auto q = p;
+        q.releaseMute = 1;
+        for (int mode = 0; mode < 3; ++mode) {
+            int n = 0;
+            const auto x = play(eng, q, 0.8, [&](double t) {
+                if (n == 0) { if (mode == 1) eng.setSustain(true); eng.noteOn(48, 1.f); ++n; }
+                if (n == 1 && t >= 0.1) { if (mode == 2) eng.allSoundOff(); else eng.noteOff(48); ++n; }
+                if (n == 2 && t >= 0.3) { eng.setSustain(false); ++n; }
+            });
+            const double a = rms(x, 0.05, 0.1), b = rms(x, 0.25, 0.3), c = rms(x, 0.6, 0.8);
+            check(c < a - 45 && (mode == 1 ? b > a - 30 : b < a - 35), std::string(mode == 0 ? "rebar release mute: " : mode == 1 ? "rebar under the pedal: " : "rebar all sound off: ") + num(a) + " / " + num(b) + " / " + num(c) + " dB");
+        }
+    }
+    {   // 締めると早く消える
+        double lv[2];
+        for (int k = 0; k < 2; ++k) { auto q = p; q.shape = float(k); const auto x = play(eng, q, 0.5, [&](double t) { if (t == 0) eng.noteOn(48, 0.8f); }); lv[k] = rms(x, 0.15, 0.3) - rms(x, 0, 0.05); }
+        check(lv[1] < lv[0] - 3, "a tighter bundle rings shorter: " + num(lv[0]) + " -> " + num(lv[1]) + " dB");
+    }
+    {   // 30 秒叩き続けながら Morph・ベンドを大きく動かす。離したら終わる
+        auto q = p;
+        q.shape = 0.5f; q.lfoDepth = 0.5f; q.lfoRate = 10;
+        int n = 0;
+        const auto x = play(eng, q, 36, [&](double t) {
+            if (t < 30 && t >= 0.12 * n) { eng.noteOn(48, 1.f); ++n; }
+            if (t >= 30 && n > 0) { eng.noteOff(48); n = -1; }
+            q.pitchBend = t < 30 ? float(24 * std::sin(6.283 * 3 * t)) : 0.f;
+            eng.setParams(q);
+        });
+        bool ok = true;
+        for (float v : x) ok = ok && std::isfinite(v);
+        check(ok && std::abs(rms(x, 25, 30) - rms(x, 0, 5)) < 3 && rms(x, 35, 36) < -90, "a 30 s roll with LFO and bend stays even and ends after release: " + num(rms(x, 0, 5)) + " / " + num(rms(x, 25, 30)) + " / " + num(rms(x, 35, 36)) + " dB");
+    }
+    {   // 本数・鍵盤の端・ハンマーの全部で鳴り、値が壊れない
+        bool ok = true;
+        double lo = 1e9, hi = -1e9;
+        for (int s = 0; s < kNumRebarShapes; ++s) for (int m = 0; m < kNumMallets; ++m) for (int note : {0, 36, 71, 127}) {
+            auto q = p;
+            q.rebarShape = s; q.mallet = m; q.hardness = 1; q.shape = 0.4f;
+            const auto x = play(eng, q, 0.3, [&](double t) { if (t == 0) eng.noteOn(note, 1.f); });
+            for (float v : x) ok = ok && std::isfinite(v) && std::abs(v) < 1;
+            lo = std::min(lo, rms(x, 0, 0.29)); hi = std::max(hi, rms(x, 0, 0.29));
+        }
+        check(ok && hi - lo < 20, "every bundle, hammer and key sounds: " + num(lo) + " to " + num(hi) + " dB");
+    }
+    {
+        auto level = [&](double rate) {
+            eng.prepare(rate);
+            eng.setParams(p);
+            double e = 0;
+            size_t n = 0;
+            for (int note = 40; note < 80; note += 4) {  // 1 音ごとのばらつきが大きいので平均で比べる
+                std::vector<float> x(size_t(rate * 0.3) / BLOCK * BLOCK);
+                eng.noteOn(note, 0.8f);
+                for (size_t i = 0; i < x.size(); i += BLOCK) eng.render(x.data() + i, BLOCK);
+                for (float v : x) e += double(v) * v;
+                n += x.size();
+            }
+            return 10 * std::log10(e / double(n));
+        };
+        const double a = level(48000), b = level(96000), c = level(44100);
+        check(std::abs(a - b) < 1 && std::abs(a - c) < 1, "rebar level at 44.1 / 48 / 96 kHz: " + num(c) + " / " + num(a) + " / " + num(b) + " dB");
+    }
+}
+
 void testEffects()
 {
     fx::Chain c;
@@ -518,6 +604,8 @@ int main(int argc, char** argv)
     eng.setRodTable(tabR);
     const auto gong = readAll(dir + "/gong/disc.bin");
     check(eng.setGongTable(gong.data(), gong.size()), "gong table loads");
+    const auto bundle = readAll(dir + "/rebar/bundle.bin"), rest = readAll(dir + "/rebar/rest.bin");
+    check(eng.setRebarTables(bundle.data(), bundle.size(), rest.data(), rest.size()), "rebar tables load");
 
     testVoices(eng);
     testStealClick(eng);
@@ -525,6 +613,7 @@ int main(int argc, char** argv)
     testLowBright(eng);
     testGong(eng);
     testComb(eng);
+    testRebar(eng);
     testEffects();
     eng.prepare(SR);
     testBarTune(eng, dir);
