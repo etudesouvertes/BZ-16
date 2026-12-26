@@ -3,6 +3,7 @@
 // 描いた裏の削り (BarProfile.h) から、棒の表 (data/tables_rod と同じ形式の 1 軸) を作る。倍音の比を指定して削りを求める (tune)。
 #pragma once
 #include "BarProfile.h"
+#include <atomic>
 #include <Eigen/Dense>
 #include <Eigen/Eigenvalues>
 #include <functional>
@@ -178,10 +179,13 @@ inline std::vector<double> nelderMead(const std::function<double(const std::vect
 // 2 番目・3 番目の倍音の比 (r2, r3) に近づく削りを求める。
 // 段階 1: 既存の Bar と同じ形の族 (深さ・幅) で合わせる。段階 2: 制御点 5 つを直接動かして詰める (なめらかさを少し保つ)。
 // 戻り値の achieved は細かい要素 (200) で求め直した比。
-inline BarCtrl tune(double r2, double r3, std::array<double, 2>* achieved = nullptr)
+// stop が立ったら途中でやめて Stopped を投げる (プラグインを閉じるとき)。
+struct Stopped {};
+inline BarCtrl tune(double r2, double r3, std::array<double, 2>* achieved = nullptr, const std::atomic<bool>* stop = nullptr)
 {
     constexpr int n = 80;
     auto err = [&](const std::vector<double>& h) {
+        if (stop && stop->load(std::memory_order_relaxed)) throw Stopped {};
         const auto r = ratios(h);
         const double a = std::log(r[0] / r2), b = std::log(r[1] / r3);
         return a * a + b * b;

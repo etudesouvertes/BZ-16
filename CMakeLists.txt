@@ -148,6 +148,7 @@ enable_testing()
 add_test(NAME proctest_midi COMMAND BZ16_ProcTest midi)
 add_test(NAME proctest_offline1 COMMAND BZ16_ProcTest offline1)
 add_test(NAME proctest_offline2 COMMAND BZ16_ProcTest offline2)
+add_test(NAME proctest_destroy COMMAND BZ16_ProcTest destroy)
 
 # 紹介動画の書き出し (台本どおりに本物の音源と画面を動かす)。tools/make_promo.py から使う
 juce_add_console_app(BZ16_PromoRender PRODUCT_NAME "BZ16_PromoRender")

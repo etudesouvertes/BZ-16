@@ -30,6 +30,7 @@ public:
         {
             std::lock_guard<std::mutex> lk(mx);
             quit = true;
+            stopping = true;
         }
         cv.notify_all();
         th.join();
@@ -100,6 +101,7 @@ private:
     mutable std::mutex mx;
     std::condition_variable cv;
     bool quit = false;
+    std::atomic<bool> stopping {false};  // 終了を頼まれた (計算の途中でも見る)
     BarCtrl want {};
     bool haveWant = false, tuneWant = false;
     double tuneR2 = 4, tuneR3 = 10;
@@ -146,7 +148,11 @@ private:
             const auto t0 = std::chrono::steady_clock::now();
             if (tune) {
                 std::array<double, 2> got {};
-                c = barfem::tune(r2, r3, &got);
+                try {
+                    c = barfem::tune(r2, r3, &got, &stopping);
+                } catch (const barfem::Stopped&) {
+                    return;
+                }
                 for (auto& x : c) x = std::round(x * 1e4) / 1e4;  // 保存するときと同じ 4 桁に (保存し直しで計算し直さない)
                 std::lock_guard<std::mutex> lk(mx);
                 st.tuning = false;

@@ -73,6 +73,8 @@ public:
         {
             std::lock_guard<std::mutex> lk(mx);
             quit = true;
+            newer = true;     // 次の段へ進まない
+            stopping = true;  // 解いている途中の段もやめる (以前は計算の終わりまで、DAW を最大 30 秒ほど止めていた)
         }
         cv.notify_all();
         worker.join();
@@ -149,6 +151,7 @@ private:
     Status st;
     std::atomic<int> initDone {0}, femDone {0};
     std::atomic<bool> newer {false};  // 計算中に新しい形が頼まれた
+    std::atomic<bool> stopping {false};  // 終了を頼まれた (ShellFem が計算の途中でも見る)
     std::atomic<bool> wantClamped {false}; // 縁を固定した板にする (音を作るスレッドが書く)
     std::atomic<bool> builtClamped {false};         // いま鳴っている (計算を始めた) 形の縁 (作る側だけが書く。最初の枠は自由端の平板)
     std::atomic<bool> wantDrum {false};    // ドラムヘッドにする (音を作るスレッドが書く)
@@ -248,6 +251,7 @@ private:
                 const auto poly = outline::polygon(anchorsOf(o));
                 base.mesh = outline::makeMesh(poly);
                 base.fem = std::make_unique<ShellFem>();
+                base.fem->stop = &stopping;
                 base.fem->init(base.mesh, clamped);
                 ++initDone;
                 const auto fr = drum ? base.fem->drumFlat(M + X) : base.fem->flatModes(M + X);  // 出発ブロックも同時にできる
@@ -282,6 +286,7 @@ private:
         }
         if (needFem && !base.fem) {
             base.fem = std::make_unique<ShellFem>();
+            base.fem->stop = &stopping;
             base.fem->init(base.mesh, clamped);
             ++initDone;
             base.fem->flatStart(M + X);
@@ -366,6 +371,7 @@ private:
     // work の "custom" 軸を空いた枠に書いて音源に渡し、状態を更新する (終了を頼まれたら false)
     bool publishShape(const Heights& h, const Outline& o, bool preview, std::chrono::steady_clock::time_point t0)
     {
+        if (stopping) return false;
         // 空いた枠を待つ (長く押さえたままの音が古い枠を使っている間)
         int slot;
         while ((slot = engine.freeSlot()) < 0) {

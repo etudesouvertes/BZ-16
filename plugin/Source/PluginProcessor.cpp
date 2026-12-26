@@ -125,7 +125,7 @@ juce::String BZ16Processor::loadFactoryPreset(int i)
 BZ16Processor::~BZ16Processor()
 {
     tuneSaver.reset();
-    builder.reset();  // 計算中なら終わるまで待つ (Engine より先に止める)
+    builder.reset();  // 計算中なら途中でやめさせて待つ (Engine より先に止める)
     barBuilder.reset();
     rodBuilder.reset();
 }

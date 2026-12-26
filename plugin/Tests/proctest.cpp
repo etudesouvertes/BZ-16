@@ -299,6 +299,40 @@ void testOffline(int part)
     }
 }
 
+// 形を計算している途中でプロセッサーを消しても、計算の終わりを待たずにすぐ終わるか (DAW でトラックを消したとき)
+void testDestroy()
+{
+    BZ16Processor::Heights h {};
+    h[0] = 1; h[5] = -0.4; h[10] = 0.6; h[15] = 0.8;
+    auto wide = bz16::standardOutline();
+    for (int i = 0; i < 16; i += 2) wide[size_t(i)] *= 1.4;
+    struct Case { const char* name; std::function<void(BZ16Processor&)> set; };
+    const std::vector<Case> cases {
+        {"plate", [&](BZ16Processor& p) { set(p, "plateshape", 4); set(p, "shape", 1); p.setCustomHeights(h); }},
+        {"plate outline", [&](BZ16Processor& p) { set(p, "plateshape", 4); set(p, "shape", 1); p.setCustomShape(h, wide); }},
+        {"drum outline", [&](BZ16Processor& p) { set(p, "body", 1); set(p, "drumshape", 1); set(p, "shape", 0.5f); p.setCustomShape(h, wide); }},
+        {"bar tune", [&](BZ16Processor& p) { set(p, "body", 2); set(p, "barprofile", 1); p.requestBarTune(3.5, 9); }},
+        {"rod", [&](BZ16Processor& p) { set(p, "body", 3); set(p, "rodshape", 5); auto c = p.getRodCtrl(); c.kappa[3] = 20; p.setRodCtrl(c); }},
+    };
+    for (const auto& c : cases) {
+        double worst = 0;
+        int worstAt = 0, busy = 0;
+        for (int wait : {20, 100, 300, 1000, 2500}) {  // 準備・試し鳴らし・仕上げの、いろいろな所で消す
+            auto p = make();
+            c.set(*p);
+            play(*p, 0.02, {});  // 縁・ドラムヘッドの切り替えを作る側に伝える
+            juce::Thread::sleep(wait);
+            if (p->customStatus().busy || p->barStatus().busy || p->rodStatus().busy) ++busy;
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            p.reset();
+            const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+            if (ms > worst) { worst = ms; worstAt = wait; }
+        }
+        check(busy > 0 && worst < 500, juce::String("destroy while calculating, ") + c.name + ": " + num(worst) + " ms at worst (after "
+                                           + juce::String(worstAt) + " ms), busy " + juce::String(busy) + "/5");
+    }
+}
+
 // ゴング・オルゴール: 保存して読み込んでも同じ音で鳴る
 // 画面の鍵盤: PC キーの 2 段、オクターブの移動、フォーカスを失ったとき、プロジェクトへの保存
 void testKeyboard()
@@ -620,7 +654,7 @@ int render(const juce::File& f, const juce::File& preset, const juce::String& no
     return w && w->writeFromAudioSampleBuffer(all, 0, all.getNumSamples()) ? 0 : 1;
 }
 
-// 引数: midi・offline1・offline2 (なければ全部)
+// 引数: midi・offline1・offline2・destroy (なければ全部)
 int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -633,8 +667,9 @@ int main(int argc, char** argv)
         return render(cwd.getChildFile(juce::String::fromUTF8(argv[2])), cwd.getChildFile(juce::String::fromUTF8(argv[3])), argv[4], juce::String(argv[5]).getDoubleValue(),
                       juce::String(argv[6]).getDoubleValue(), argc > 7 ? juce::String(argv[7]).getFloatValue() : 0.8f);
     }
-    if (!only.startsWith("offline")) { testKeyboard(); testArp(); testBend(); testAftertouch(); testPedal(); testOldFiles(); testNewBody(4, bz16::kGongSurface, "gong"); testNewBody(5, bz16::kCombSurface, "comb"); testNewBody(6, bz16::kRebarSurface, "rebar"); testNewBody(7, bz16::kSpringSurface, "spring"); }
-    if (only != "midi") testOffline(only.getTrailingIntValue());
+    if (only.isEmpty() || only == "destroy") testDestroy();
+    if (only != "destroy" && !only.startsWith("offline")) { testKeyboard(); testArp(); testBend(); testAftertouch(); testPedal(); testOldFiles(); testNewBody(4, bz16::kGongSurface, "gong"); testNewBody(5, bz16::kCombSurface, "comb"); testNewBody(6, bz16::kRebarSurface, "rebar"); testNewBody(7, bz16::kSpringSurface, "spring"); }
+    if (only != "midi" && only != "destroy") testOffline(only.getTrailingIntValue());
     std::printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;
 }

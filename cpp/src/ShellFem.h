@@ -74,6 +74,11 @@ public:
 
     int dofs() const { return nDof; }
 
+    // 立ったら、解いている途中でも Stopped を投げてやめる (プラグインを閉じるとき。DAW を待たせないため)。
+    // buildAxis の cancel は段と段の間だけを見るが、こちらは 1 段の中 (数秒かかる) でも見る。null なら見ない
+    struct Stopped : std::runtime_error { Stopped() : std::runtime_error("stopped") {} };
+    const std::atomic<bool>* stop = nullptr;
+
     // 固有値計算の設定 (ncvExtra=0 なら Lanczos の部分空間は 2·nev+1、ARPACK の既定と同じ)
     int ncvExtra = 0;
     double tol = 1e-10;
@@ -466,6 +471,8 @@ public:
     }
 
 private:
+    static void checkStop(const std::atomic<bool>* s) { if (s && s->load(std::memory_order_relaxed)) throw Stopped(); }
+
     struct Elem {
         int wd[6];             // Morley の全体自由度 (頂点3、辺3)
         int ud[12];            // P2 ベクトルの全体自由度 [節点a][成分c] = 2a+c
@@ -812,11 +819,13 @@ private:
         const SpMat& M;
         Eigen::SimplicialLDLT<SpMat, Eigen::Lower> ldlt;
         double factorSec = 0;
-        ShiftInvertOp(const SpMat& k, const SpMat& m) : K(k), M(m) {}
+        const std::atomic<bool>* stop;
+        ShiftInvertOp(const SpMat& k, const SpMat& m, const std::atomic<bool>* st) : K(k), M(m), stop(st) {}
         Eigen::Index rows() const { return K.rows(); }
         Eigen::Index cols() const { return K.cols(); }
         void set_shift(double sigma)
         {
+            checkStop(stop);
             const SpMat A = K - sigma * M;
             const auto t0 = std::chrono::steady_clock::now();
             ldlt.compute(A);
@@ -825,6 +834,7 @@ private:
         }
         void perform_op(const double* x, double* y) const
         {
+            checkStop(stop);
             Eigen::Map<const Eigen::VectorXd> xi(x, K.rows());
             Eigen::Map<Eigen::VectorXd> yo(y, K.rows());
             yo.noalias() = ldlt.solve(xi);
@@ -836,7 +846,7 @@ private:
         const int nev = nModes + 8;  // shell.py と同じく余分に求める (剛体6 + 予備2)
         const int ncv = std::min(nDof - 1, ncvExtra > 0 ? nev + ncvExtra : std::max(2 * nev + 1, 20));
         const auto t0 = std::chrono::steady_clock::now();
-        ShiftInvertOp op(K, Mm);
+        ShiftInvertOp op(K, Mm, stop);
         Spectra::SparseSymMatProd<double> bop(Mm);
         Spectra::SymGEigsShiftSolver<ShiftInvertOp, Spectra::SparseSymMatProd<double>, Spectra::GEigsMode::ShiftInvert>
             geigs(op, bop, nev, ncv, kShift);
@@ -963,6 +973,7 @@ private:
     void mOrthonormalize(const Eigen::MatrixXd& Q, Eigen::MatrixXd& W, int threads) const
     {
         for (int pass = 0; pass < 2; ++pass) {
+            checkStop(stop);
             if (Q.cols() > 0) {
                 const Eigen::MatrixXd MW = spmm(Mm, W, threads);
                 W -= Q * (Q.transpose() * MW);
@@ -988,6 +999,7 @@ private:
                       Eigen::MatrixXd* vecsOut = nullptr) const
     {
         const auto t0 = std::chrono::steady_clock::now();
+        checkStop(stop);
         const SpMat A = K - kShift * Mm;
         Eigen::SimplicialLDLT<SpMat, Eigen::Lower> ldlt(A);
         if (ldlt.info() != Eigen::Success) throw std::runtime_error("LDLT failed");
@@ -1004,6 +1016,7 @@ private:
         const bool cached = &X0 == &startBlock && startQ.cols() > 0;
         Eigen::MatrixXd Q(nDof, 0), W = cached ? startQ : X0;
         for (int d = 0; d <= depth; ++d) {
+            checkStop(stop);
             if (d > 0) W = blockSolve(ldlt, spmm(Mm, W, threads), threads);
             lap(0);
             if (d > 0 || !cached) mOrthonormalize(Q, W, threads);
@@ -1014,6 +1027,7 @@ private:
             r.operations += int(W.cols());
         }
         lap(1);
+        checkStop(stop);
         Eigen::MatrixXd Kr = Q.transpose() * spmm(K, Q, threads);
         Kr = 0.5 * (Kr + Kr.transpose()).eval();
         lap(2);
