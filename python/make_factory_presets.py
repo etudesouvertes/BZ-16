@@ -56,19 +56,19 @@ XYLO = [0.742, 0.788, 0.846, 0.913, 0.98]
 COIL = [round(10 * 5 ** (i / 12), 2) for i in range(13)] + [2.0] * 13
 
 
-# surface は以前の Surface の名前 (Dome〜Free・Custom・Drumhead・Bar・Rod・Gong・Comb)。書き出しでは Body と形に分ける (plugin/Source/BodyParams.h)
+# surface は以前の Surface の名前 (Dome〜Free・Custom・Drumhead・Bar・Rod・Gong・Comb・Rebar)。書き出しでは Body と形に分ける (plugin/Source/BodyParams.h)
 PLATE_SHAPES = ("Dome", "Saddle", "Gutter", "Free", "Custom")
 
 
 def body_of(surface):
-    return "Plate" if surface in PLATE_SHAPES else {"Drumhead": "Drum", "Bar": "Bar", "Rod": "Rod", "Gong": "Gong", "Comb": "Comb"}[surface]
+    return "Plate" if surface in PLATE_SHAPES else {"Drumhead": "Drum", "Bar": "Bar", "Rod": "Rod", "Gong": "Gong", "Comb": "Comb", "Rebar": "Rebar"}[surface]
 
 
 def preset(name, note, surface="Dome", shape=0.0, mallet="Classic", hardness=0.5,
            decay=1.0, volume=-6.0, custom=FLAT, outline="Rounded square",
            material="Aluminium", width=0.7, edge="Free", envamount=0.0, envattack=0.0, envdecay=1.0, lforate=1.0, lfodepth=0.0,
            tensionbend=0.0, releasemute=0.0, air=0.0, kettle=0.0, shell=0.0, shelltune=0.0, snare=0.0, rodshape="Straight",
-           lowbright=0.0, barcustom=None, rodcustom=None, combshape=None, pin=0.0, unison=1, unidetune=10.0, unispread=50.0):
+           lowbright=0.0, barcustom=None, rodcustom=None, combshape=None, rebarshape=None, pin=0.0, unison=1, unidetune=10.0, unispread=50.0):
     data = {
         "format": "BZ-16 preset",
         "version": 1,
@@ -90,6 +90,8 @@ def preset(name, note, surface="Dome", shape=0.0, mallet="Classic", hardness=0.5
     # 使うプリセットにだけ書く (ないファイルは、プラグインが既定にする)
     if lowbright:
         data["params"]["lowbright"] = lowbright
+    if rebarshape:
+        data["params"]["rebarshape"] = rebarshape
     if combshape:
         data["params"]["combshape"] = combshape
     if pin:
@@ -212,11 +214,23 @@ PRESETS = [
            surface="Comb", combshape="Grand", shape=0.5, material="Steel", volume=-1.5, unison=2, unidetune=2.5, unispread=60.0),
     preset("Comb - Felt Teeth", "Weighted teeth tapped with felt instead of plucked. Soft and round.",
            surface="Comb", combshape="Wooden", shape=0.6, mallet="Felt", decay=1.5, material="Steel", volume=2.5),
+    preset("Rebar - Loose Bundle", "Nineteen loosely tied steel rods on two timbers, hit with a hammer. Rattles and settles. Try C2 to C5.",
+           surface="Rebar", rebarshape="19 rods", material="Steel", volume=3.0),
+    preset("Rebar - Tied Tight", "The same bundle tied hard. A short, heavy clank.",
+           surface="Rebar", rebarshape="19 rods", shape=0.85, material="Steel", volume=8.5),
+    preset("Rebar - Seven Rods", "Seven rods hit with a small metal hammer. Lighter and more open.",
+           surface="Rebar", rebarshape="7 rods", mallet="Metal", decay=1.5, material="Steel", volume=5.5),
+    preset("Rebar - Rubber Thud", "Twelve rods hit with a rubber hammer. Low weight with a soft jangle on top.",
+           surface="Rebar", rebarshape="12 rods", shape=0.2, mallet="Rubber", hardness=0.4, material="Steel", volume=6.0),
+    preset("Rebar - Hold to Shake", "Hold the key to keep shaking the bundle (an LFO on Morph). Let go and it settles.",
+           surface="Rebar", rebarshape="19 rods", shape=0.5, material="Steel", volume=5.5, lforate=6.0, lfodepth=0.5),
+    preset("Rebar - Choked Hits", "Stops as soon as you let go of the key. For tight rhythms.",
+           surface="Rebar", rebarshape="12 rods", hardness=0.65, material="Steel", volume=2.0, releasemute=0.9),
 ]
 
 
 # カテゴリーの順 (番号はこの順、同じカテゴリーの中は PRESETS に書いた順)
-CATEGORIES = ["Mallet", "Morph", "Drum", "Bar", "Rod", "Gong", "Comb"]
+CATEGORIES = ["Mallet", "Morph", "Drum", "Bar", "Rod", "Gong", "Comb", "Rebar"]
 EXT = ".bz16"
 
 
