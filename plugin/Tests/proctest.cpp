@@ -3,6 +3,7 @@
 #include <windows.h>
 #include "../Source/PluginProcessor.h"
 #include "../Source/Lang.h"
+#include "../Source/PlayKeyboard.h"
 
 #include <cmath>
 #include <cstdio>
@@ -299,6 +300,31 @@ void testOffline(int part)
 }
 
 // ゴング・オルゴール: 保存して読み込んでも同じ音で鳴る
+// 画面の鍵盤: PC キーの 2 段、オクターブの移動、フォーカスを失ったとき、プロジェクトへの保存
+void testKeyboard()
+{
+    juce::MidiKeyboardState st;
+    PlayKeyboard k(st);
+    juce::String down;
+    k.isKeyDown = [&](juce::juce_wchar c) { return down.containsChar(c); };
+    auto sounding = [&] { juce::String s; for (int n = 0; n < 128; ++n) if (st.isNoteOn(1, n)) s << n << " "; return s.trim(); };
+    auto press = [&](const char* keys) { down = keys; k.keyStateChanged(true); return sounding(); };
+    const auto low = press("zs/"), high = press("q2p"), same = press(",q"), one = press("q");
+    check(low == "60 61 76" && high == "72 73 88" && same == "72" && one == "72", "PC keys: Z row " + low + ", Q row " + high + ", a note shared by both rows " + same + " / " + one);
+    k.setPcOctave(4);
+    const auto moved = sounding();
+    const auto lower = press("z");
+    k.focusLost(juce::Component::focusChangedDirectly);
+    check(moved.isEmpty() && lower == "48" && sounding().isEmpty(), "PC keys are released when the octave or the focus changes: " + lower);
+    k.setPcOctave(99);
+    check(k.getPcOctave() == 8 && press("p") == "124", "the highest PC key octave: " + sounding());
+    juce::MemoryBlock mb;
+    auto a = make(), b = make();
+    a->pcKeyOctave = 3;
+    a->getStateInformation(mb);
+    b->setStateInformation(mb.getData(), int(mb.getSize()));
+    check(b->pcKeyOctave == 3 && !b->apvts.state.hasProperty("pcKeyOctave"), "the PC key octave comes back with the project");
+}
 void testNewBody(int body, int surface, const char* name)
 {
     juce::MemoryBlock state;
@@ -386,7 +412,7 @@ int main(int argc, char** argv)
     if (only == "snap" && argc > 3)
         return snapshot(juce::File::getCurrentWorkingDirectory().getChildFile(juce::String(argv[2])), juce::String(argv[3]).getIntValue(),
                         argc > 4 ? juce::String(argv[4]).getIntValue() : -1, argc > 5 ? argv[5] : "", argc > 6 ? argv[6] : "");
-    if (!only.startsWith("offline")) { testBend(); testAftertouch(); testPedal(); testOldFiles(); testNewBody(4, bz16::kGongSurface, "gong"); testNewBody(5, bz16::kCombSurface, "comb"); testNewBody(6, bz16::kRebarSurface, "rebar"); testNewBody(7, bz16::kSpringSurface, "spring"); }
+    if (!only.startsWith("offline")) { testKeyboard(); testBend(); testAftertouch(); testPedal(); testOldFiles(); testNewBody(4, bz16::kGongSurface, "gong"); testNewBody(5, bz16::kCombSurface, "comb"); testNewBody(6, bz16::kRebarSurface, "rebar"); testNewBody(7, bz16::kSpringSurface, "spring"); }
     if (only != "midi") testOffline(only.getTrailingIntValue());
     std::printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;

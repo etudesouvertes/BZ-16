@@ -77,6 +77,7 @@ public:
     float edgeCoupling(int i) const { return engine.edgeCoupling(i); }
     // 画面下の鍵盤 (Mini Keyboard) を出すか。隠しても PC キーボードでは弾ける。プロジェクトに保存する
     std::atomic<bool> miniKeyboardShown {true};
+    std::atomic<int> pcKeyOctave {5};  // PC キーボードの Z で鳴る音のオクターブ (5 なら C4)。プロジェクトに保存する
     bool defaultMiniKeyboardShown() const { return wrapperType != wrapperType_VST3; }  // DAW では最初は隠す (AD-6 と同じ)
     // 画面下の小さいスコープ (Mini Scope) を出すか。プロジェクトに保存する。最初は出す (AD-6 と同じ)
     std::atomic<bool> miniScopeShown {true};

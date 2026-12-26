@@ -682,6 +682,7 @@ void BZ16Processor::getStateInformation(juce::MemoryBlock& destData)
 {
     auto st = apvts.copyState();
     st.setProperty("miniKeyboard", miniKeyboardShown.load(), nullptr);
+    st.setProperty("pcKeyOctave", pcKeyOctave.load(), nullptr);
     st.setProperty("miniScope", miniScopeShown.load(), nullptr);
     if (uiScale.load() > 0.0f) st.setProperty("uiScale", uiScale.load(), nullptr);
     if (auto xml = st.createXml()) copyXmlToBinary(*xml, destData);
@@ -693,6 +694,8 @@ void BZ16Processor::setStateInformation(const void* data, int sizeInBytes)
         if (xml->hasTagName(apvts.state.getType())) {
             miniKeyboardShown = xml->getBoolAttribute("miniKeyboard", defaultMiniKeyboardShown());
             miniScopeShown = xml->getBoolAttribute("miniScope", true);
+            pcKeyOctave = juce::jlimit(2, 8, xml->getIntAttribute("pcKeyOctave", 5));
+            xml->removeAttribute("pcKeyOctave");
             xml->removeAttribute("miniKeyboard");  // 画面の状態なので apvts.state には残さない
             if (xml->hasAttribute("uiScale")) uiScale = float(xml->getDoubleAttribute("uiScale"));
             xml->removeAttribute("miniScope");

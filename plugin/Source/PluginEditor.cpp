@@ -4,17 +4,16 @@
 
 namespace {
 constexpr int kStripH = 104;   // 共通の帯 (選択とつまみ)。つまみは以前の Main の約 8 割の大きさ
-constexpr int kWidth = 1280, kFullHeight = 470 + kStripH + 8;
+constexpr int kWidth = 1280, kFullHeight = 438 + kStripH + 8;
 constexpr int kKeyboardH = 64;  // 鍵盤の高さ (AD-6 と同じ)
-constexpr int kKeysH = 26 + 6 + kKeyboardH + 6;  // 鍵盤の行・鍵盤・その上の隙間 (Mini Keyboard を隠すと、この分だけ窓が低くなる)
+constexpr int kKeysH = kKeyboardH + 6;  // 鍵盤とその上の隙間 (Mini Keyboard を隠すと、この分だけ窓が低くなる)
 constexpr int kMiniScopeH = 120 + 6;     // Mini Scope の帯とその下の隙間 (出すと、この分だけ窓が高くなる)
-constexpr int kNumWhiteKeys = 75;         // MIDI の全域 (0〜127) の白鍵の数
 
 }  // namespace
 
 BZ16Editor::BZ16Editor(BZ16Processor& p)
     : AudioProcessorEditor(&p), proc(p),
-      keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), shapeView(p), rodView(p), gongView(p), springView(p), rebarView(p), combView(p), positionView(p), scopeView(p.scopeTap), miniScope(p.scopeTap, true),
+      keyboard(p.keyboardState), shapeView(p), rodView(p), gongView(p), springView(p), rebarView(p), combView(p), positionView(p), scopeView(p.scopeTap), miniScope(p.scopeTap, true),
       aboutDialog(p.wrapperType)
 {
     content.onPaint = [this](juce::Graphics& g) { paintContent(g); };
@@ -231,14 +230,15 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     }
     loadButton.onClick = [this] { loadPreset(); };
 
-    for (auto* b : {&octDown, &octUp}) {
-        b->setWantsKeyboardFocus(false);
-        addAndMakeVisible(*b);
-    }
-    octDown.onClick = [this] { setOctave(octave - 1); };
-    octUp.onClick = [this] { setOctave(octave + 1); };
-    keysHint.setJustificationType(juce::Justification::centredLeft);
-    addAndMakeVisible(keysHint);
+    pcKeyLabel.setText("PC Key", juce::dontSendNotification);
+    pcKeyLabel.setJustificationType(juce::Justification::centred);
+    pcKeyLabel.setFont(juce::FontOptions(12.f));
+    addAndMakeVisible(pcKeyLabel);
+    for (int oct = PlayKeyboard::kMinOctave; oct <= PlayKeyboard::kMaxOctave; ++oct)
+        pcKeyBox.addItem("Z = C" + juce::String(oct - 1), oct);  // ノート60 は C4
+    pcKeyBox.setWantsKeyboardFocus(false);
+    pcKeyBox.onChange = [this] { setPcKeyOctave(pcKeyBox.getSelectedId()); };
+    addAndMakeVisible(pcKeyBox);
 
     {
         auto setup = [this](juce::Slider& s, juce::Label& l, const char* name, std::atomic<float>& target) {
@@ -264,11 +264,14 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     }
 
     keyboard.setOctaveForMiddleC(4);     // ノート60 を C4 と表示
-    keyboard.setAvailableRange(0, 127);  // MIDI の全域
-    keyboard.setLowestVisibleKey(0);
+    keyboard.setAvailableRange(PlayKeyboard::kLowest, PlayKeyboard::kHighest);
+    keyboard.setLowestVisibleKey(PlayKeyboard::kLowest);
+    keyboard.setScrollButtonsVisible(false);
+    keyboard.setColour(juce::MidiKeyboardComponent::keyDownOverlayColourId, juce::Colour(0xff42a5d8).withAlpha(0.7f));
+    keyboard.setColour(juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, juce::Colour(0xff42a5d8).withAlpha(0.25f));
     keyboard.setVelocity(0.8f, true);    // クリックした高さで強さが変わる (下ほど強い)
     addAndMakeVisible(keyboard);
-    setOctave(octave);
+    setPcKeyOctave(proc.pcKeyOctave.load());
 
     aboutButton.setWantsKeyboardFocus(false);
     aboutButton.onClick = [this] {
@@ -443,7 +446,8 @@ void BZ16Editor::applyLanguage()
     miniKeyboardButton.setTooltip(tr("画面下の鍵盤を表示（隠しても PC キーボードで弾けます。← → でオクターブ）",
                                      "Show the keyboard at the bottom (the PC keyboard plays even when hidden; Left / Right: octave)"));
     miniScopeButton.setTooltip(tr("画面下に波形とスペクトルを常に表示", "Always show the waveform and spectrum at the bottom"));
-    updateKeysHint();
+    pcKeyBox.setTooltip(tr("PC キーボードの Z のキーで鳴る音（← → キーでも 1 オクターブずつ変わります）。Z の列と、1 オクターブ上の Q の列で弾けます。音が出ないときは、先に鍵盤をクリックしてください",
+                           "The note of the Z key on the PC keyboard (Left / Right also move it by an octave). Play with the Z row, and the Q row an octave higher. If the keys do not play, click the keyboard first"));
     shapeView.applyLanguage();
     gongView.applyLanguage();
     combView.applyLanguage();
@@ -462,7 +466,7 @@ bool BZ16Editor::keyPressed(const juce::KeyPress& key)
     }
     // ← → で PC キーボードのオクターブを上下 (鍵盤を隠していても)
     if (!aboutDialog.isVisible() && (key == juce::KeyPress::leftKey || key == juce::KeyPress::rightKey)) {
-        setOctave(octave + (key == juce::KeyPress::rightKey ? 1 : -1));
+        setPcKeyOctave(proc.pcKeyOctave.load() + (key == juce::KeyPress::rightKey ? 1 : -1));
         return true;
     }
     return false;
@@ -473,7 +477,7 @@ void BZ16Editor::setMiniKeyboardShown(bool shown)
 {
     proc.miniKeyboardShown = shown;
     miniKeyboardButton.setToggleState(shown, juce::dontSendNotification);
-    for (juce::Component* c : std::initializer_list<juce::Component*> {&octDown, &octUp, &keysHint, &bendSlider, &bendLabel, &wheelSlider, &wheelLabel, &pressSlider, &pressLabel})
+    for (juce::Component* c : std::initializer_list<juce::Component*> {&pcKeyLabel, &pcKeyBox, &bendSlider, &bendLabel, &wheelSlider, &wheelLabel, &pressSlider, &pressLabel})
         c->setVisible(shown);
     updateWindowSize();
 }
@@ -671,6 +675,7 @@ void BZ16Editor::timerCallback()
             setActive(autoGain[i], autoGain[i], on);
         }
     }
+    if (proc.pcKeyOctave.load() != keyboard.getPcOctave()) setPcKeyOctave(proc.pcKeyOctave.load());
     if (proc.miniKeyboardShown.load() != miniKeyboardButton.getToggleState())  // プロジェクトを読み込んだとき
         setMiniKeyboardShown(proc.miniKeyboardShown.load());
     if (proc.miniScopeShown.load() != miniScopeButton.getToggleState())
@@ -731,20 +736,12 @@ void BZ16Editor::loadPreset()
                          });
 }
 
-void BZ16Editor::setOctave(int baseOctave)
+void BZ16Editor::setPcKeyOctave(int octave)
 {
-    octave = juce::jlimit(0, 10, baseOctave);  // A の音 = octave×12 (MIDI の全域)
-    keyboard.setKeyPressBaseOctave(octave);
-    updateKeysHint();
-    keyboard.grabKeyboardFocus();
-}
-
-void BZ16Editor::updateKeysHint()
-{
-    const auto low = juce::MidiMessage::getMidiNoteName(octave * 12, true, true, 4);
-    keysHint.setText(Lang::tr("PC のキー: A W S E D F T G Y H U J K O L P ;   (A = ", "PC keys: A W S E D F T G Y H U J K O L P ;   (A = ") + low
-                         + Lang::tr(")   音が出ないときは、先に鍵盤をクリックしてください。", ")   Click the keyboard first if keys do not play."),
-                     juce::dontSendNotification);
+    keyboard.setPcOctave(octave);
+    proc.pcKeyOctave = keyboard.getPcOctave();
+    pcKeyBox.setSelectedId(keyboard.getPcOctave(), juce::dontSendNotification);
+    if (isShowing() && !aboutDialog.isVisible()) keyboard.grabKeyboardFocus();
 }
 
 void BZ16Editor::paint(juce::Graphics& g) { g.fillAll(juce::Colour(0xff1e2126)); }
@@ -869,19 +866,17 @@ void BZ16Editor::layoutContent()
         }
     }
 
-    // 下: 鍵盤の行と鍵盤 (どのページでも出す)。Mini Keyboard を隠したら、鍵盤は高さ 0 で残す (キー入力は受ける)
+    // 下: 鍵盤 (どのページでも出す)。Mini Keyboard を隠したら、鍵盤は高さ 0 で残す (キー入力は受ける)
     if (!proc.miniKeyboardShown.load()) {
         keyboard.setBounds(0, content.getHeight() + 10, r.getWidth(), 1);  // 窓の外 (見えないが、キー入力は受ける)
     } else {
-        auto bottom = r.removeFromBottom(26 + 6 + kKeyboardH);
+        // 左から PC Key・Bend / Wheel / Press・鍵盤
+        auto bottom = r.removeFromBottom(kKeyboardH);
         r.removeFromBottom(6);
-        auto row = bottom.removeFromTop(26);
-        octDown.setBounds(row.removeFromLeft(60));
-        row.removeFromLeft(6);
-        octUp.setBounds(row.removeFromLeft(60));
-        row.removeFromLeft(10);
-        keysHint.setBounds(row);
-        bottom.removeFromTop(6);
+        auto pc = bottom.removeFromLeft(80);
+        pcKeyLabel.setBounds(pc.withTrimmedTop(6).withHeight(18));
+        pcKeyBox.setBounds(pc.withTrimmedTop(26).withHeight(26));
+        bottom.removeFromLeft(8);
         for (auto [s, l] : {std::pair {&bendSlider, &bendLabel}, std::pair {&wheelSlider, &wheelLabel}, std::pair {&pressSlider, &pressLabel}}) {
             auto c = bottom.removeFromLeft(40);
             l->setBounds(c.removeFromBottom(16));
@@ -890,10 +885,7 @@ void BZ16Editor::layoutContent()
         }
         bottom.removeFromLeft(4);
         keyboard.setBounds(bottom);
-        // MIDI の全域 (0〜127、白鍵 75) が幅いっぱいに収まるように
-        keyboard.setScrollButtonsVisible(false);
-        keyboard.setLowestVisibleKey(0);
-        keyboard.setKeyWidth(float(bottom.getWidth()) / float(kNumWhiteKeys));
+        keyboard.setKeyWidth(float(bottom.getWidth()) / float(PlayKeyboard::kNumWhiteKeys));
     }
 
     // ページと鍵盤の行の間: Mini Scope (Scope ページでは隠し、その分 Scope を広げる)

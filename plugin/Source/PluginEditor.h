@@ -12,14 +12,8 @@
 #include "RebarView.h"
 #include "SpringView.h"
 #include "CombView.h"
+#include "PlayKeyboard.h"
 #include <juce_audio_utils/juce_audio_utils.h>
-
-// 画面の鍵盤。MIDI の全域を並べると白鍵が細く「C-1」が収まらないので、C-1 の名前は出さない
-class FullRangeKeyboard : public juce::MidiKeyboardComponent {
-public:
-    using juce::MidiKeyboardComponent::MidiKeyboardComponent;
-    juce::String getWhiteNoteText(int note) override { return note < 12 ? juce::String() : juce::MidiKeyboardComponent::getWhiteNoteText(note); }
-};
 
 class BZ16Editor : public juce::AudioProcessorEditor, private juce::Timer {
 public:
@@ -47,9 +41,8 @@ private:
 
     void timerCallback() override;
     bool keyPressed(const juce::KeyPress&) override;  // Esc で About を閉じる
-    void setOctave(int baseOctave);
+    void setPcKeyOctave(int octave);  // PC キーボードの Z で鳴る音
     void applyLanguage();
-    void updateKeysHint();
     void setMiniKeyboardShown(bool shown);  // 言語を切り替えたら文言を入れ直す
 
     BZ16Processor& proc;
@@ -83,14 +76,14 @@ private:
     // 確認用: モジュレーションホイールとアフタータッチの代わり (MIDI の値と同じ所に書く)
     juce::Slider bendSlider, wheelSlider, pressSlider;  // Bend は離すと真ん中に戻る
     juce::Label bendLabel, wheelLabel, pressLabel;
-    juce::TextButton octDown {"Oct -"}, octUp {"Oct +"};
+    juce::ComboBox pcKeyBox;
     juce::TextButton saveButton {"Save..."}, loadButton {"Load..."};
     juce::ComboBox factoryBox;  // 工場出荷のプリセット
     std::unique_ptr<juce::FileChooser> chooser;
     void savePreset();
     void loadPreset();
-    juce::Label keysHint;
-    FullRangeKeyboard keyboard;
+    juce::Label pcKeyLabel;
+    PlayKeyboard keyboard;
     ShapeView shapeView;
     RodView rodView;  // Shape ページで Surface が Bar・Rod のとき、板の編集の代わりに出す (見るだけ)
     GongView gongView;  // Shape ページで Body が Gong のとき (見るだけ)
@@ -134,7 +127,6 @@ private:
     juce::TooltipWindow tooltipWindow {&content, 600};
     int shownLang = -1;        // 文言を入れた時の Lang::version()
     bool focusPending = true;  // 開いた直後に鍵盤へキーボードの入力を向ける
-    int octave = 5;  // PC キーボードの A が C4 (ノート60)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BZ16Editor)
 };

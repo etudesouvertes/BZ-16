@@ -576,16 +576,23 @@ Adds the reverberation of a room or hall.
 
 ### On-screen keyboard (Mini Keyboard)
 
-- **Mini Keyboard** in the top row shows or hides the keyboard row at the bottom. Hiding it makes the window shorter.
+- **Mini Keyboard** in the top row shows or hides the keyboard at the bottom. Hiding it makes the window shorter.
 - It starts shown in the Standalone version and hidden in the VST3 version. The setting is saved with the project.
-- The keyboard covers the full MIDI range (C-1 to G9). Where you click sets the velocity (lower is stronger).
+- The keyboard covers C1 to C8 (every note from C-1 to G9 plays over MIDI). Where you click sets the velocity (lower is stronger).
 - **Bend / Wheel / Press:** vertical sliders on the screen that stand in for the pitch bend wheel (it springs back to the centre), the mod wheel and aftertouch.
 
 ### Computer keyboard
 
-- Play with the keys A W S E D F T G Y H U J K O L P ;. The note of A is shown in the keyboard row.
-- "Oct -" and "Oct +", or the Left and Right arrow keys, change the octave. This also works while the keyboard is hidden.
+While the BZ-16 window is selected, your computer keyboard plays too, even with the on-screen keyboard hidden. The velocity is always the same.
+
+| Key | C | C♯ | D | D♯ | E | F | F♯ | G | G♯ | A | A♯ | B | C | C♯ | D | D♯ | E |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Lower rows (from C4) | Z | S | X | D | C | V | G | B | H | N | J | M | , | L | . | ; | / |
+| Upper rows (from C5) | Q | 2 | W | 3 | E | R | 5 | T | 6 | Y | 7 | U | I | 9 | O | 0 | P |
+
+- **PC Key**, to the left of the on-screen keyboard, sets the note of the Z key from C1 to C7. The Left and Right arrow keys also move it by an octave, even while the keyboard is hidden. The setting is saved with the project.
 - If the keys do not play, click the on-screen keyboard first.
+- If a key clashes with a shortcut of your DAW, click the DAW window before pressing it.
 
 ### MIDI
 
