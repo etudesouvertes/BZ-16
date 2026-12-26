@@ -358,8 +358,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
         pos("pickuprx", "Pickup R X", P::pickupRX);
         pos("pickupry", "Pickup R Y", P::pickupRY);
     }
+    // 既定は最初の工場プリセット (Flat Plate) と同じ値。起動直後はその名前が出るため (proctest の testStartsAsFirstPreset)
     l.add(std::make_unique<AudioParameterFloat>(ParameterID {"volume", 1}, "Volume",
-                                                NormalisableRange<float>(-36.f, 12.f), -6.f, db));
+                                                NormalisableRange<float>(-36.f, 12.f), 5.f, db));
 
     // エフェクト (Effects ページ、AD-6 と同じ形に Flanger を加えた)。fxenable は全体のスイッチで、プリセットには保存しない
     {

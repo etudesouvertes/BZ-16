@@ -628,6 +628,20 @@ int snapshot(const juce::File& f, int page, int preset, const juce::String& lang
     return os.openedOk() && juce::PNGImageFormat().writeImageToStream(img, os) ? 0 : 1;
 }
 
+// 起動直後 (プログラム 0 の名前が出る) の値は、最初の工場プリセットを選んだときと同じ
+void testStartsAsFirstPreset()
+{
+    auto p = make(false);
+    std::vector<float> before;
+    for (auto* q : p->getParameters()) before.push_back(q->getValue());
+    const auto err = p->loadFactoryPreset(0);
+    juce::StringArray diff;
+    for (int i = 0; i < p->getParameters().size(); ++i)
+        if (auto* q = p->getParameters()[i]; std::abs(q->getValue() - before[size_t(i)]) > 1e-5f)
+            diff.add(q->getName(64) + " " + q->getText(before[size_t(i)], 64) + " -> " + q->getText(q->getValue(), 64));
+    check(err.isEmpty() && diff.isEmpty(), "a new instance has the same values as the first factory preset" + (diff.isEmpty() ? juce::String() : ": " + diff.joinIntoString(", ")));
+}
+
 // プリセットをアルペジエーターも含めて鳴らして書き出す: render <wav> <プリセットのファイル> <ノート,…> <押さえる秒数> <全体の秒数> [強さ]
 int render(const juce::File& f, const juce::File& preset, const juce::String& notes, double hold, double total, float vel)
 {
@@ -668,7 +682,7 @@ int main(int argc, char** argv)
                       juce::String(argv[6]).getDoubleValue(), argc > 7 ? juce::String(argv[7]).getFloatValue() : 0.8f);
     }
     if (only.isEmpty() || only == "destroy") testDestroy();
-    if (only != "destroy" && !only.startsWith("offline")) { testKeyboard(); testArp(); testBend(); testAftertouch(); testPedal(); testOldFiles(); testNewBody(4, bz16::kGongSurface, "gong"); testNewBody(5, bz16::kCombSurface, "comb"); testNewBody(6, bz16::kRebarSurface, "rebar"); testNewBody(7, bz16::kSpringSurface, "spring"); }
+    if (only != "destroy" && !only.startsWith("offline")) { testStartsAsFirstPreset(); testKeyboard(); testArp(); testBend(); testAftertouch(); testPedal(); testOldFiles(); testNewBody(4, bz16::kGongSurface, "gong"); testNewBody(5, bz16::kCombSurface, "comb"); testNewBody(6, bz16::kRebarSurface, "rebar"); testNewBody(7, bz16::kSpringSurface, "spring"); }
     if (only != "midi" && only != "destroy") testOffline(only.getTrailingIntValue());
     std::printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;
