@@ -66,6 +66,32 @@ def reverb(size, decay, damping, mix, predelay=10.0, lowcut=80.0):
             "reverblowcut": lowcut, "reverbwidth": 100.0, "reverbmix": mix}
 
 
+def delay(sync, feedback, tone, mix, pingpong=True):
+    return {"delay": "On", "delaysync": sync, "delayfeedback": feedback, "delaytone": tone, "delaypingpong": "On" if pingpong else "Off", "delaymix": mix}
+
+
+# アルペジエーター。1 文字が 1 ステップで、長さは vel の文字数。空白は読み飛ばす
+#   vel: 1〜9 = 強さ 10〜90%、X = 100%、. = 休み
+#   gate: 1〜9 = 長さ 10〜90%、T = Tie (なければ全部 50%)
+#   octs: + ^ = 1・2 オクターブ上、- _ = 1・2 オクターブ下、0 = そのまま
+def arp(mode, vel, rate="1/16", octaves=1, gate="", octs="", swing=0.0, bpm=120, latch=False):
+    vel, gate, octs = (s.replace(" ", "") for s in (vel, gate, octs))
+    assert 1 <= len(vel) <= 32 and len(gate) in (0, len(vel)) and len(octs) in (0, len(vel)), (vel, gate, octs)
+    d = {"arp": "On", "arpmode": mode, "arpoct": f"{octaves} Oct", "arprate": rate, "arplen": len(vel), "arpswing": swing,
+         "arplatch": "On" if latch else "Off", "arpbpm": bpm}
+    for k, c in enumerate(vel, 1):
+        if c == ".":
+            d[f"arps{k}"] = "Off"
+        elif c != "X":
+            d[f"arpv{k}"] = 10.0 * int(c)
+    for k, c in enumerate(gate, 1):
+        d[f"arpg{k}"] = 100.0 if c == "T" else 10.0 * int(c)
+    for k, c in enumerate(octs, 1):
+        if c != "0":
+            d[f"arpo{k}"] = {"+": 1, "^": 2, "-": -1, "_": -2}[c]
+    return d
+
+
 # surface は以前の Surface の名前 (Dome〜Free・Custom・Drumhead・Bar・Rod・Gong・Comb・Rebar・Spring)。書き出しでは Body と形に分ける (plugin/Source/BodyParams.h)
 PLATE_SHAPES = ("Dome", "Saddle", "Gutter", "Free", "Custom")
 
@@ -78,7 +104,7 @@ def preset(name, note, surface="Dome", shape=0.0, mallet="Classic", hardness=0.5
            decay=1.0, volume=-6.0, custom=FLAT, outline="Rounded square",
            material="Aluminium", width=0.7, edge="Free", envamount=0.0, envattack=0.0, envdecay=1.0, lforate=1.0, lfodepth=0.0,
            tensionbend=0.0, releasemute=0.0, air=0.0, kettle=0.0, shell=0.0, shelltune=0.0, snare=0.0, rodshape="Straight",
-           lowbright=0.0, barcustom=None, rodcustom=None, combshape=None, rebarshape=None, springshape=None, scrape=0.0, pin=0.0, unison=1, unidetune=10.0, unispread=50.0, fx=None):
+           lowbright=0.0, barcustom=None, rodcustom=None, combshape=None, rebarshape=None, springshape=None, scrape=0.0, pin=0.0, unison=1, unidetune=10.0, unispread=50.0, fx=None, pattern=None):
     data = {
         "format": "BZ-16 preset",
         "version": 1,
@@ -114,6 +140,8 @@ def preset(name, note, surface="Dome", shape=0.0, mallet="Classic", hardness=0.5
         data["params"].update(unison=unison, unidetune=unidetune, unispread=unispread)
     if fx:
         data["params"].update(fx)
+    if pattern:
+        data["params"].update(pattern)  # アルペジエーター
     if barcustom:
         data["barcustom"] = barcustom  # 中央から端への 5 点の厚さの割合
     if rodcustom:
@@ -283,11 +311,55 @@ PRESETS = [
            surface="Spring", springshape="Medium", shape=0.5, scrape=0.75, material="Steel", volume=0.5),
     preset("Spring - Felt Thump", "A large spring struck with felt, heard through the sheet. Low and soft.",
            surface="Spring", springshape="Large", shape=1.0, mallet="Felt", material="Steel", volume=-4.0),
+    # アルペジエーター (2026-12-26)。音量は、説明の和音を鳴らした音で合わせる
+    preset("Arp - Marimba Steps", "Hold a chord around C4. A wooden marimba climbs and falls over two octaves.",
+           surface="Bar", shape=1.0, mallet="Felt", hardness=0.55, material="Wood", volume=7.5,
+           fx=reverb(35.0, 1.2, 5000.0, 14.0),
+           pattern=arp("Up/Down", "X57X 57X5 X57X 5X57", octaves=2, bpm=112)),
+    preset("Arp - Xylophone Run", "Hold a chord around C4. Fast triplets on a hard xylophone, with an echo.",
+           surface="Bar", shape=1.0, mallet="Wood", decay=0.7, material="Wood", volume=10.5, barcustom=XYLO,
+           fx=delay("1/8 D", 35.0, 4000.0, 20.0),
+           pattern=arp("Up", "X56 X56 X.6 X5.", rate="1/16T", octaves=3, bpm=108)),
+    preset("Arp - Music Box Waltz", "Hold a chord around C4. A small music box turns in three.",
+           surface="Comb", combshape="Wooden", shape=0.3, material="Steel", volume=3.5, pin=0.25,
+           pattern=arp("Up", "X.6 565 8.6 5.4", rate="1/8", octaves=2, bpm=108)),
+    preset("Arp - Carousel", "Hold a chord around C3. Two combs in a large cabinet roll up and down three octaves.",
+           surface="Comb", combshape="Grand", shape=0.5, material="Steel", volume=-3.5, unison=2, unidetune=2.5, unispread=60.0,
+           pattern=arp("Up/Down", "X678 X687", rate="1/8T", octaves=3, bpm=96)),
+    preset("Arp - Glass Rain", "Hold a chord around C5. Steel bars fall at random into an echo and a long room.",
+           surface="Bar", shape=0.0, mallet="Metal", material="Steel", volume=9.5,
+           fx=delay("1/8 D", 45.0, 6000.0, 25.0) | reverb(80.0, 4.0, 7000.0, 25.0),
+           pattern=arp("Random", "X.5. 7..6 .8.5 .6.4", octaves=2, bpm=100)),
+    preset("Arp - Tom Cycle", "Hold three or four keys around C3. Damped toms roll round the kit in the order you press them.",
+           surface="Drumhead", shape=0.8, mallet="Rubber", hardness=0.6, volume=7.0, tensionbend=1.5, releasemute=0.55, air=0.8, shell=0.4,
+           pattern=arp("Played", "X.6X .6X. X6.X 6X67", gate="8558 5585 8558 5555", swing=20.0, bpm=110)),
+    preset("Arp - Snare March", "Hold one key around C4. A snare drum plays a two-bar figure with ghost notes and a roll.",
+           surface="Drumhead", shape=0.7, mallet="Wood", hardness=0.7, decay=0.8, volume=1.5, releasemute=0.45, air=0.4, shell=0.4, shelltune=5.0, snare=1.0,
+           fx=reverb(25.0, 0.8, 5000.0, 12.0),
+           pattern=arp("Chord", "X..3 7.33 X.37 .373 X..3 7.33 X345 6789", swing=10.0, bpm=104)),
+    preset("Arp - Triangle Groove", "Hold one key around C5. A triangle switches between closed and open strokes.",
+           surface="Rod", rodshape="Triangle", mallet="Metal", hardness=0.6, material="Steel", volume=7.5, releasemute=0.95,
+           pattern=arp("Chord", "85X. 85X5 85X. 8X58", gate="22T5 22T5 22T5 2822", swing=25.0, bpm=116)),
+    preset("Arp - Factory Line", "Hold one key around C3. A tied bundle of rods stamps out a distorted machine rhythm.",
+           surface="Rebar", rebarshape="12 rods", shape=0.6, hardness=0.65, material="Steel", volume=4.0, releasemute=0.85,
+           fx=drive(30.0, 4500.0, -2.5) | reverb(40.0, 1.2, 3000.0, 18.0),
+           pattern=arp("Played", "X..6 X.5. X.6X .57.", gate="8553 8535 8538 5355", bpm=118)),
+    preset("Arp - Slow Gongs", "Hold two or three keys around C3. Gongs sound one after another; play hard for more bloom.",
+           surface="Gong", shape=0.8, mallet="Felt", hardness=0.55, material="Brass", volume=5.0,
+           pattern=arp("Up", "X.6.", rate="1/4", bpm=76)),
+    preset("Arp - Spring Signals", "Hold a chord around C4. Pinging springs jump between octaves with an echo.",
+           surface="Spring", springshape="Small", shape=0.3, material="Steel", volume=4.5, releasemute=0.4,
+           fx=delay("1/8", 45.0, 5000.0, 28.0),
+           pattern=arp("Random", "X..7 ..8. X.6. .7..", octs="000+ 0000 -000 0+00", bpm=122)),
+    preset("Arp - Bending Plates", "Hold a chord around C4. Every note bends from a flat plate into a dome as the pattern climbs.",
+           surface="Dome", shape=0.0, hardness=0.65, decay=1.2, volume=4.5, envamount=0.8, envattack=0.5, envdecay=5.0, releasemute=0.25,
+           fx=delay("1/8 D", 35.0, 5000.0, 18.0) | reverb(50.0, 2.0, 6000.0, 15.0),
+           pattern=arp("Up/Down", "X6.8 6X.6", rate="1/8", octaves=2, gate="8888 8888", bpm=104)),
 ]
 
 
 # カテゴリーの順 (番号はこの順、同じカテゴリーの中は PRESETS に書いた順)
-CATEGORIES = ["Mallet", "Morph", "Drum", "Bar", "Rod", "Gong", "Comb", "Rebar", "Scrap", "Spring"]
+CATEGORIES = ["Mallet", "Morph", "Drum", "Bar", "Rod", "Gong", "Comb", "Rebar", "Scrap", "Spring", "Arp"]
 EXT = ".bz16"
 
 

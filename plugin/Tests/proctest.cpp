@@ -594,6 +594,32 @@ int snapshot(const juce::File& f, int page, int preset, const juce::String& lang
     return os.openedOk() && juce::PNGImageFormat().writeImageToStream(img, os) ? 0 : 1;
 }
 
+// プリセットをアルペジエーターも含めて鳴らして書き出す: render <wav> <プリセットのファイル> <ノート,…> <押さえる秒数> <全体の秒数> [強さ]
+int render(const juce::File& f, const juce::File& preset, const juce::String& notes, double hold, double total, float vel)
+{
+    auto p = make(true);
+    if (const auto err = p->loadPreset(preset); err.isNotEmpty()) { std::printf("%s\n", err.toRawUTF8()); return 1; }
+    juce::AudioBuffer<float> buf(2, BLOCK), all(2, int(total * SR) / BLOCK * BLOCK);
+    const auto keys = juce::StringArray::fromTokens(notes, ",", "");
+    for (int i = 0; i < all.getNumSamples(); i += BLOCK) {
+        juce::MidiBuffer midi;
+        const int up = int(hold * SR) / BLOCK * BLOCK;
+        for (const auto& k : keys) {
+            if (i == 0) midi.addEvent(on(k.getIntValue(), vel), 0);
+            if (i == up) midi.addEvent(off(k.getIntValue()), 0);
+        }
+        buf.clear();
+        p->processBlock(buf, midi);
+        for (int ch = 0; ch < 2; ++ch) all.copyFrom(ch, i, buf, ch, 0, BLOCK);
+    }
+    f.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::OutputStream> os = f.createOutputStream();
+    if (!os) return 1;
+    auto w = wav.createWriterFor(os, juce::AudioFormatWriterOptions {}.withSampleRate(SR).withNumChannels(2).withBitsPerSample(24));
+    return w && w->writeFromAudioSampleBuffer(all, 0, all.getNumSamples()) ? 0 : 1;
+}
+
 // 引数: midi・offline1・offline2 (なければ全部)
 int main(int argc, char** argv)
 {
@@ -602,6 +628,11 @@ int main(int argc, char** argv)
     if (only == "snap" && argc > 3)
         return snapshot(juce::File::getCurrentWorkingDirectory().getChildFile(juce::String(argv[2])), juce::String(argv[3]).getIntValue(),
                         argc > 4 ? juce::String(argv[4]).getIntValue() : -1, argc > 5 ? argv[5] : "", argc > 6 ? argv[6] : "");
+    if (only == "render" && argc > 6) {
+        const auto cwd = juce::File::getCurrentWorkingDirectory();
+        return render(cwd.getChildFile(juce::String::fromUTF8(argv[2])), cwd.getChildFile(juce::String::fromUTF8(argv[3])), argv[4], juce::String(argv[5]).getDoubleValue(),
+                      juce::String(argv[6]).getDoubleValue(), argc > 7 ? juce::String(argv[7]).getFloatValue() : 0.8f);
+    }
     if (!only.startsWith("offline")) { testKeyboard(); testArp(); testBend(); testAftertouch(); testPedal(); testOldFiles(); testNewBody(4, bz16::kGongSurface, "gong"); testNewBody(5, bz16::kCombSurface, "comb"); testNewBody(6, bz16::kRebarSurface, "rebar"); testNewBody(7, bz16::kSpringSurface, "spring"); }
     if (only != "midi") testOffline(only.getTrailingIntValue());
     std::printf("%d failure(s)\n", failures);

@@ -529,6 +529,7 @@ Draw in the four lanes with the mouse.
 - **Tempo** also drives Delay Sync in the Standalone version.
 - Fast patterns with Gong can make the sound drop out (chapter 13). Use a slower Rate or hold fewer keys.
 - The settings and the pattern are saved in presets and projects.
+- Twelve factory presets use the arpeggiator. Their names start with "Arp". Just hold some keys to hear a phrase (chapter 12).
 
 ## 9. Scope page
 
@@ -666,12 +667,16 @@ Select them with "Factory..." in the top row. They also appear in your DAW's pro
 - **Rebar:** bundles of steel rods, best from about C2 to C5. Loose Bundle is 19 loosely tied rods, Tied Tight the same bundle tied hard, Seven Rods has 7 rods, and Rubber Thud uses a rubber hammer. Hold to Shake keeps shaking the bundle while you hold the key. Choked Hits stops when you release the key.
 - **Scrap:** the sound of hitting scrap metal, distorted with Drive. The sources are Rebar, Rod, Gong, Plate and Spring. Hold the key for Grinder and Dragged Coil.
 - **Spring:** coil springs. Pshew is a small spring through a contact microphone, Reverb Tank a spring fixed to a steel sheet, Heavy Coil a thick, heavy spring, and Felt Thump a low, soft sound struck with felt. Long Scrape drags a rod along the spring while you hold the key.
+- **Arp:** sounds that use the arpeggiator (chapter 8). The pattern runs while you hold the keys.
+  - Hold a chord: Marimba Steps, Xylophone Run, Music Box Waltz, Spring Signals and Bending Plates (around C4), Carousel (around C3) and Glass Rain (around C5).
+  - Hold a few keys: Tom Cycle (three or four around C3, played in the order you press them) and Slow Gongs (two or three around C3; the harder you play, the more they break up).
+  - Hold one key: Snare March (around C4), Triangle Groove (around C5) and Factory Line (around C3).
 
 ### Saving and loading
 
 - "Save..." saves all parameters and the drawn shape (height and outline) in one file (.bz16; the contents are JSON text). Load... also reads the older .json files.
 - The effect settings (chapter 10) are saved too. The FX switch is not.
-- "Load..." loads one. Files saved by older versions can be loaded too. Settings missing from the file keep their current values, except the strike and pickup positions and the mallet type, which return to their defaults, Edge, which becomes Free, and the effects and the arpeggiator, which are turned off. Among the factory presets, only those whose names start with "Scrap" (scrap metal distorted with Drive) use the effects. The single Surface choice of earlier versions is converted to Body and Shape (Drumhead becomes Drum, with Drum Shape set to Custom if an outline was drawn). Projects are converted the same way.
+- "Load..." loads one. Files saved by older versions can be loaded too. Settings missing from the file keep their current values, except the strike and pickup positions and the mallet type, which return to their defaults, Edge, which becomes Free, and the effects and the arpeggiator, which are turned off. Among the factory presets, only those whose names start with "Scrap" (scrap metal distorted with Drive) and some of the "Arp" ones use the effects. The single Surface choice of earlier versions is converted to Body and Shape (Drumhead becomes Drum, with Drum Shape set to Custom if an outline was drawn). Projects are converted the same way.
 - The Bow and Feedback exciters of earlier versions have been removed. Files and projects that used them still load, but play with the mallet.
 - The default folder is "Documents\\Etudes ouvertes\\BZ-16\\Presets". BZ-16 remembers the last folder you used. "Open" in the About window opens this folder.
 
