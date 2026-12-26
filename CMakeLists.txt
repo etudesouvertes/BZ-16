@@ -149,5 +149,17 @@ add_test(NAME proctest_midi COMMAND BZ16_ProcTest midi)
 add_test(NAME proctest_offline1 COMMAND BZ16_ProcTest offline1)
 add_test(NAME proctest_offline2 COMMAND BZ16_ProcTest offline2)
 
+# 紹介動画の書き出し (台本どおりに本物の音源と画面を動かす)。tools/make_promo.py から使う
+juce_add_console_app(BZ16_PromoRender PRODUCT_NAME "BZ16_PromoRender")
+set_target_properties(BZ16_PromoRender PROPERTIES EXCLUDE_FROM_ALL TRUE)
+target_sources(BZ16_PromoRender PRIVATE tools/PromoRender.cpp)
+target_include_directories(BZ16_PromoRender PRIVATE $<TARGET_PROPERTY:BZ16,INCLUDE_DIRECTORIES>)
+target_compile_definitions(BZ16_PromoRender PRIVATE $<TARGET_PROPERTY:BZ16,COMPILE_DEFINITIONS>)
+target_link_libraries(BZ16_PromoRender PRIVATE BZ16)
+if(MSVC)
+    target_compile_options(BZ16_PromoRender PRIVATE /utf-8 /arch:AVX2 /bigobj)
+    target_link_options(BZ16_PromoRender PRIVATE /DEBUG)  # 落ちたときに場所を出す
+endif()
+
 # エンジン単体の照合・速度測定ツール（cpp/）
 add_subdirectory(cpp)
