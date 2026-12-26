@@ -1,8 +1,9 @@
-// 画面: 上段の下に共通の帯 (板・励振・出力の選択とつまみ)、その下を上段のタブでページ (Shape・Modulation・Position・Scope・Effects) に切り替える。
+// 画面: 上段の下に共通の帯 (板・励振・出力の選択とつまみ)、その下を上段のタブでページ (Shape・Modulation・Position・Arp・Scope・Effects) に切り替える。
 // 下の鍵盤 (クリックや PC のキーボードで弾ける) はどのページでも出す
 #pragma once
 #include "PluginProcessor.h"
 #include "AboutDialog.h"
+#include "ArpView.h"
 #include "LanguageSwitch.h"
 #include "PositionView.h"
 #include "ScopeView.h"
@@ -92,6 +93,7 @@ private:
     CombView combView;  // Body が Comb のとき (見るだけ)
     void showShapePage();  // Shape ページの中身を Body に合わせる
     PositionView positionView;
+    ArpView arpView;      // Arp ページ: アルペジエーター
     ScopeView scopeView;  // Scope ページ: 出力の波形とスペクトル (AD-6 と同じ)
     ScopeView miniScope;  // 画面下に常に出す小さいスコープ (Scope ページでは隠す)
     // Effects ページ (AD-6 の形): 全体のスイッチ FX と、区画ごとの On とつまみ (Drive・Chorus・Flanger・Delay・Reverb)
@@ -115,8 +117,8 @@ private:
     std::array<juce::ToggleButton, 2> autoGain;  // Chorus・Flanger の Auto Gain (かけて下がった音量を自動で補う)
     std::array<std::unique_ptr<ButtonAttachment>, 2> autoGainAttachment;
     void layoutEffects(juce::Rectangle<int> r);
-    // ページ (AD-6 と同じく、操作する対象ごとのタブ)。1 = Shape (今の形を見る・Custom を描く。ShapeView・shapeTab)、2 = Modulation、3 = Position、4 = Scope、5 = Effects (0 は廃止した Main。Position として開く)
-    juce::TextButton shapeTab {"Shape"}, modTab {"Modulation"}, positionTab {"Position"}, scopeTab {"Scope"}, fxTab {"Effects"};
+    // ページ (AD-6 と同じく、操作する対象ごとのタブ)。1 = Shape (今の形を見る・Custom を描く。ShapeView・shapeTab)、2 = Modulation、3 = Position、4 = Scope、5 = Effects、6 = Arp (0 は廃止した Main。Position として開く)
+    juce::TextButton shapeTab {"Shape"}, modTab {"Modulation"}, positionTab {"Position"}, arpTab {"Arp"}, scopeTab {"Scope"}, fxTab {"Effects"};
     int page = 3;
     void setPage(int p);
     juce::TextButton aboutButton {"About"}, miniKeyboardButton {"Mini Keyboard"}, miniScopeButton {"Mini Scope"};

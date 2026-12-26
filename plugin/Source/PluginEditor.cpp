@@ -13,7 +13,7 @@ constexpr int kMiniScopeH = 120 + 6;     // Mini Scope の帯とその下の隙�
 
 BZ16Editor::BZ16Editor(BZ16Processor& p)
     : AudioProcessorEditor(&p), proc(p),
-      keyboard(p.keyboardState), shapeView(p), rodView(p), gongView(p), springView(p), rebarView(p), combView(p), positionView(p), scopeView(p.scopeTap), miniScope(p.scopeTap, true),
+      keyboard(p.keyboardState), shapeView(p), rodView(p), gongView(p), springView(p), rebarView(p), combView(p), positionView(p), arpView(p), scopeView(p.scopeTap), miniScope(p.scopeTap, true),
       aboutDialog(p.wrapperType)
 {
     content.onPaint = [this](juce::Graphics& g) { paintContent(g); };
@@ -31,9 +31,12 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     addChildComponent(rebarView);
     addChildComponent(springView);
     addChildComponent(positionView);
+    addChildComponent(arpView);
     addChildComponent(scopeView);
+    scopeView.setView3D(proc.scope3D.load());
+    scopeView.onViewChanged = [this](bool on) { proc.scope3D = on; };
     addChildComponent(miniScope);
-    for (auto* b : {&shapeTab, &modTab, &positionTab, &scopeTab, &fxTab}) {
+    for (auto* b : {&shapeTab, &modTab, &positionTab, &arpTab, &scopeTab, &fxTab}) {
         b->setClickingTogglesState(false);
         b->setWantsKeyboardFocus(false);
         b->setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff4f6f9a));
@@ -42,6 +45,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     shapeTab.onClick = [this] { setPage(1); };
     modTab.onClick = [this] { setPage(2); };
     positionTab.onClick = [this] { setPage(3); };
+    arpTab.onClick = [this] { setPage(6); };
     scopeTab.onClick = [this] { setPage(4); };
     fxTab.onClick = [this] { setPage(5); };
     {
@@ -324,6 +328,8 @@ void BZ16Editor::applyLanguage()
     shapeTab.setTooltip(tr("Shape で選んだ形を見る。Custom ならここで描く", "View the shape selected in Shape; draw it here when Shape is Custom"));
     modTab.setTooltip(tr("音ごとの Morph の変化（エンベロープと LFO）", "Morph modulation per note (envelope and LFO)"));
     positionTab.setTooltip(tr("打点・収音点の位置", "Strike and pickup positions"));
+    arpTab.setTooltip(tr("アルペジエーター（押さえた和音を並びにして鳴らす）。On の間は橙色", "Arpeggiator (plays the held chord as a pattern). Orange while it is on"));
+    scopeTab.setTooltip(tr("波形とスペクトルを大きく表示（2D、または過去 3 秒の 3D）", "Show the waveform and spectrum large, in 2D or 3D (the last 3 seconds)"));
     fxTab.setTooltip(tr("出口のエフェクト（Drive・Chorus・Flanger・Delay・Reverb）", "Output effects (drive, chorus, flanger, delay and reverb)"));
     fxTitle.setText(tr("エフェクトは Volume の後に、左から順にかかります。FX を外すと全部を素通しにします（FX はプリセットに保存しません）",
                        "The effects follow Volume, left to right. Turn FX off to bypass them all (FX is not saved in presets)"),
@@ -454,6 +460,8 @@ void BZ16Editor::applyLanguage()
     rebarView.applyLanguage();
     springView.applyLanguage();
     positionView.applyLanguage();
+    arpView.applyLanguage();
+    scopeView.applyLanguage();
     aboutDialog.applyLanguage();
     languageSwitch.repaint();
 }
@@ -552,7 +560,7 @@ BZ16Editor::~BZ16Editor()
 
 void BZ16Editor::setPage(int p)
 {
-    page = p == 0 ? 3 : juce::jlimit(1, 5, p);  // 0 は廃止した Main
+    page = p == 0 ? 3 : juce::jlimit(1, 6, p);  // 0 は廃止した Main
     proc.editorPage = page;
     const bool mod = page == 2;
     for (auto& k : modKnobs) { k.slider.setVisible(mod); k.label.setVisible(mod); }
@@ -572,6 +580,7 @@ void BZ16Editor::setPage(int p)
     }
     showShapePage();
     positionView.setVisible(page == 3);
+    arpView.setVisible(page == 6);
     scopeView.setVisible(page == 4);
     miniScope.setVisible(proc.miniScopeShown.load() && page != 4);
     miniScopeButton.setEnabled(page != 4);
@@ -580,6 +589,7 @@ void BZ16Editor::setPage(int p)
     modTab.setToggleState(mod, juce::dontSendNotification);
     positionTab.setToggleState(page == 3, juce::dontSendNotification);
     scopeTab.setToggleState(page == 4, juce::dontSendNotification);
+    arpTab.setToggleState(page == 6, juce::dontSendNotification);
     fxTab.setToggleState(page == 5, juce::dontSendNotification);
     keyboard.grabKeyboardFocus();
 }
@@ -675,6 +685,12 @@ void BZ16Editor::timerCallback()
             setActive(autoGain[i], autoGain[i], on);
         }
     }
+    {  // アルペジエーターが On の間は、タブの名前を橙に
+        const auto c = proc.apvts.getRawParameterValue("arp")->load() > 0.5f ? ScopeColours::carrier : juce::Colours::white;
+        for (int id : {juce::TextButton::textColourOffId, juce::TextButton::textColourOnId})
+            if (arpTab.findColour(id) != c) arpTab.setColour(id, c);
+    }
+    if (proc.scope3D.load() != scopeView.isView3D()) scopeView.setView3D(proc.scope3D.load());  // プロジェクトを読み込んだとき
     if (proc.pcKeyOctave.load() != keyboard.getPcOctave()) setPcKeyOctave(proc.pcKeyOctave.load());
     if (proc.miniKeyboardShown.load() != miniKeyboardButton.getToggleState())  // プロジェクトを読み込んだとき
         setMiniKeyboardShown(proc.miniKeyboardShown.load());
@@ -801,7 +817,7 @@ void BZ16Editor::layoutContent()
         top.removeFromRight(6);
         miniScopeButton.setBounds(top.removeFromRight(90));
         top.removeFromLeft(100);  // タイトル (BZ-16 と小さい Etudes ouvertes)
-        for (auto [b, w] : {std::pair {&shapeTab, 70}, std::pair {&modTab, 94}, std::pair {&positionTab, 74}, std::pair {&scopeTab, 60}, std::pair {&fxTab, 68}}) {
+        for (auto [b, w] : {std::pair {&shapeTab, 70}, std::pair {&modTab, 94}, std::pair {&positionTab, 74}, std::pair {&arpTab, 48}, std::pair {&scopeTab, 60}, std::pair {&fxTab, 68}}) {
             b->setBounds(top.removeFromLeft(w));
             top.removeFromLeft(3);
         }
@@ -899,6 +915,7 @@ void BZ16Editor::layoutContent()
 
     // ページの中身 (r)
     positionView.setBounds(r);
+    arpView.setBounds(r);
     scopeView.setBounds(r);
     layoutEffects(r);
     shapeView.setBounds(r);

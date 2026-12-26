@@ -22,6 +22,12 @@ BZ16Processor::BZ16Processor()
       apvts(*this, nullptr, "BZ16", createLayout())
 {
     miniKeyboardShown = defaultMiniKeyboardShown();
+    {
+        const char* ids[] = {"arp", "arpmode", "arpoct", "arprate", "arplen", "arpswing", "arplatch"};
+        for (size_t i = 0; i < std::size(ids); ++i) arpRaw[i] = apvts.getRawParameterValue(ids[i]);
+        for (int lane = 0; lane < bz16::arpid::kLanes; ++lane)
+            for (int k = 0; k < bz16::arpid::kSteps; ++k) arpStepRaw[lane][k] = apvts.getRawParameterValue(bz16::arpid::step(lane, k));
+    }
     // 埋め込んだ形状テーブルを読む
     int size = 0;
     const char* json = TablesData::getNamedResource("tables_json", size);
@@ -445,6 +451,25 @@ juce::AudioProcessorValueTreeState::ParameterLayout BZ16Processor::createLayout(
                                                                                .withValueFromStringFunction([](const String& t) {
                                                         const float s = t.getFloatValue();
                                                         return s <= 0.f ? 0.f : jlimit(0.01f, 1.f, std::log(s / 0.12f) / std::log(25.f)); })));
+        // アルペジエーター (Arp ページ、AD-6・DF-8 と同じ形)
+        namespace ai = bz16::arpid;
+        sw("arp", "Arp", false);
+        l.add(std::make_unique<AudioParameterChoice>(ParameterID {"arpmode", 1}, "Arp mode", ai::modeNames(), 0));
+        l.add(std::make_unique<AudioParameterChoice>(ParameterID {"arpoct", 1}, "Arp range", StringArray {"1 Oct", "2 Oct", "3 Oct", "4 Oct"}, 0));
+        l.add(std::make_unique<AudioParameterChoice>(ParameterID {"arprate", 1}, "Arp rate", ai::rateNames(), 3));
+        l.add(std::make_unique<AudioParameterInt>(ParameterID {"arplen", 1}, "Arp length", 1, ai::kSteps, 16));
+        fl("arpswing", "Arp swing", {0.f, 100.f, 1.f}, 0.f, unit("%", 0));
+        sw("arplatch", "Arp latch", false);
+        l.add(std::make_unique<AudioParameterInt>(ParameterID {"arpbpm", 1}, "Tempo", 40, 240, 120));  // DAW のテンポが分からないとき (Standalone など)
+        for (int k = 0; k < ai::kSteps; ++k) {
+            const String name = "Arp step " + String(k + 1);
+            fl(ai::step(ai::velocity, k).toRawUTF8(), (name + " velocity").toRawUTF8(), {0.f, 100.f, 1.f}, 100.f, unit("%", 0));
+            fl(ai::step(ai::gate, k).toRawUTF8(), (name + " gate").toRawUTF8(), {1.f, 100.f, 1.f}, 50.f,
+               AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) { return bz16::arpid::gateText(v); })
+                                              .withValueFromStringFunction([](const String& t) { return bz16::arpid::gateFromText(t); }));
+            l.add(std::make_unique<AudioParameterInt>(ParameterID {ai::step(ai::octave, k), 1}, name + " octave", -2, 2, 0));
+            sw(ai::step(ai::play, k).toRawUTF8(), name.toRawUTF8(), true);
+        }
     }
     return l;
 }
@@ -457,6 +482,10 @@ void BZ16Processor::prepareToPlay(double sampleRate, int samplesPerBlock)
     right.assign(size_t(samplesPerBlock), 0.f);
     volume.reset(sampleRate, 0.02);
     volume.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(apvts.getRawParameterValue("volume")->load()));
+    arp.prepare(sampleRate);
+    arpWasOn = false;
+    arpStepShown = -1;
+    polyTouch.fill(0.f);
     fxChain.prepare(sampleRate);
     fxChain.set(fxParams());
 }
@@ -486,7 +515,7 @@ bz16::fx::Params BZ16Processor::fxParams() const
     p.flangerAutoGain = on("flangerautogain");
     p.delayOn = on("delay");
     const int sync = int(std::lround(v("delaysync")));
-    p.delaySeconds = sync > 0 ? bz16::fx::delaySyncBeats(sync) * 60.0 / hostBpm : v("delaytime") * 0.001;
+    p.delaySeconds = sync > 0 ? bz16::fx::delaySyncBeats(sync) * 60.0 / tempo() : v("delaytime") * 0.001;
     p.delayFeedback = v("delayfeedback") * 0.01f;
     p.delayTone = v("delaytone");
     p.delayPingPong = on("delaypingpong");
@@ -526,6 +555,65 @@ void BZ16Processor::waitForShapes(const bz16::Engine::Params& p)
         if (juce::Time::getMillisecondCounterHiRes() - t0 > kShapeWaitSec * 1000) { shapeWaitGaveUp = true; return; }
         juce::Thread::sleep(5);
     }
+}
+
+void BZ16Processor::readArpSettings()
+{
+    namespace ai = bz16::arpid;
+    auto geti = [&](size_t i) { return juce::roundToInt(arpRaw[i]->load()); };
+    auto& s = arpSettings;
+    s.mode = geti(1);
+    s.octaves = 1 + geti(2);
+    s.stepBeats = ai::rateBeats(geti(3));
+    s.length = geti(4);
+    s.swing = arpRaw[5]->load() * 0.01f;
+    s.latch = arpRaw[6]->load() > 0.5f;
+    s.bpm = tempo();
+    for (int k = 0; k < ai::kSteps; ++k) {
+        auto& st = s.steps[k];
+        st.vel = arpStepRaw[ai::velocity][k]->load() * 0.01f;
+        st.gate = arpStepRaw[ai::gate][k]->load() * 0.01f;
+        st.oct = juce::roundToInt(arpStepRaw[ai::octave][k]->load());
+        st.play = arpStepRaw[ai::play][k]->load() > 0.5f;
+    }
+}
+
+void BZ16Processor::resetArpSteps()
+{
+    for (int lane = 0; lane < bz16::arpid::kLanes; ++lane)
+        for (int k = 0; k < bz16::arpid::kSteps; ++k)
+            if (auto* p = apvts.getParameter(bz16::arpid::step(lane, k)); p->getValue() != p->getDefaultValue()) {
+                p->beginChangeGesture();
+                p->setValueNotifyingHost(p->getDefaultValue());
+                p->endChangeGesture();
+            }
+}
+
+// DAW のバイパス: 音は出さないが、鍵とペダルは受け続ける (その間に離した鍵を取りこぼすと、戻したときにアルペジオが鳴り続ける)
+void BZ16Processor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    keyboardState.processNextMidiBuffer(midi, 0, buffer.getNumSamples(), true);
+    arp.releaseAll([&](int, bool, int note, float) { engine.noteOff(note); });
+    arpStepShown.store(-1);
+    for (const auto meta : midi) {
+        const auto msg = meta.getMessage();
+        if (msg.isNoteOn()) arp.keyDown(msg.getNoteNumber(), msg.getFloatVelocity());
+        else if (msg.isNoteOff()) {
+            arp.keyUp(msg.getNoteNumber());
+            polyTouch[size_t(msg.getNoteNumber())] = 0.f;
+            engine.noteOff(msg.getNoteNumber());
+        } else if (msg.isController() && msg.getControllerNumber() == 64) {
+            arp.setPedal(msg.getControllerValue() >= 64);
+            if (!arpWasOn) engine.setSustain(msg.getControllerValue() >= 64);
+        } else if (msg.isAllNotesOff() || msg.isAllSoundOff()) {
+            const bool pedal = arp.isPedalDown();
+            arp.reset();
+            arp.setPedal(pedal);
+            if (msg.isAllSoundOff()) engine.allSoundOff();
+            else engine.allNotesOff();
+        }
+    }
+    buffer.clear();
 }
 
 void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -587,7 +675,10 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     builder->setDrum(drumOutlineCustom());                      // Plate の Custom と Drum の Custom を切り替えても計算し直す
     if (isNonRealtime()) waitForShapes(p);
     engine.adoptShapes();  // 渡されたばかりの形を、このブロックの打鍵から鳴らす
-    engine.setChannelPressure(channelPressure.load());
+    const bool arpOn = arpRaw[0]->load() > 0.5f;
+    // アルペジオの音は押した鍵そのものではないので、ポリのアフタータッチは、いちばん強いものを全部の音にかける
+    auto applyPressure = [&] { engine.setChannelPressure(arpOn ? juce::jmax(channelPressure.load(), polyTouchMax()) : channelPressure.load()); };
+    applyPressure();
     volume.setTargetValue(juce::Decibels::decibelsToGain(apvts.getRawParameterValue("volume")->load()));
 
     int fxClearAt = -1;  // このサンプルの前でエフェクトの残響も消す (CC120・reset)
@@ -600,26 +691,81 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
         engine.allSoundOff();
         engine.clearPressure();
         channelPressure.store(0.f);
+        polyTouch.fill(0.f);
+        arp.reset();
         engine.setSustain(false);  // 止めた後に、踏んだまま・曲げたままにならないように
         setBend(0.f);
         fxClearAt = 0;
     }
     keyboardState.processNextMidiBuffer(midi, 0, n, true);  // 画面の鍵盤の操作を MIDI に混ぜる
-    // DAW のテンポ (ディレイの Sync)
-    if (auto* ph = getPlayHead())
-        if (const auto pos = ph->getPosition())
-            if (const auto bpm = pos->getBpm(); bpm.hasValue() && *bpm > 0.0) hostBpm = *bpm;
+    // DAW のテンポ (ディレイの Sync とアルペジエーター)。再生中なら、アルペジエーターは拍の位置も合わせる
+    double hostPpq = std::numeric_limits<double>::quiet_NaN();
+    {
+        double bpmNow = 0;
+        if (auto* ph = getPlayHead())
+            if (const auto info = ph->getPosition()) {
+                if (const auto bpm = info->getBpm(); bpm.hasValue() && *bpm > 0.0) bpmNow = *bpm;
+                if (const auto ppq = info->getPpqPosition(); ppq.hasValue() && info->getIsPlaying() && bpmNow > 0) hostPpq = *ppq;
+            }
+        hostBpm.store(bpmNow);
+    }
 
     int pos = 0;
+    auto renderTo = [&](int t) {
+        if (t > pos) { engine.render(mono.data() + pos, right.data() + pos, t - pos); pos = t; }
+    };
+    auto playNote = [&](int t, bool on, int note, float vel) {
+        renderTo(t);
+        if (on) engine.noteOn(note, vel);
+        else engine.noteOff(note);
+    };
+    if (arpOn != arpWasOn) {
+        arpWasOn = arpOn;
+        if (arpOn) {
+            // 入れた: じかに鳴らしていた鍵を離して、押さえている鍵からアルペジオを始める
+            engine.setSustain(false);
+            for (int k = 0; k < 128; ++k)
+                if (arp.isDown(k)) { engine.setPolyPressure(k, 0.f); engine.noteOff(k); }
+            arp.holdPhysicalOnly();
+        } else {
+            // 切った: アルペジオの音を離して、押さえている鍵をじかに鳴らす
+            arp.releaseAll([&](int, bool on, int note, float vel) { playNote(0, on, note, vel); });
+            for (int k = 0; k < 128; ++k)
+                if (arp.isDown(k)) { engine.noteOn(k, arp.downVelocity(k)); engine.setPolyPressure(k, polyTouch[size_t(k)]); }
+            engine.setSustain(arp.isPedalDown());
+        }
+    }
+    readArpSettings();
+    arp.beginBlock(arpSettings, hostPpq);
+    int arpPos = 0;
+    auto runArp = [&](int t) {
+        if (arpOn && t > arpPos) {
+            const int base = arpPos;
+            arp.advance(t - arpPos, [&](int off, bool on, int note, float vel) { playNote(base + off, on, note, vel); });
+        }
+        arpPos = t;
+    };
     for (const auto meta : midi) {
         const auto msg = meta.getMessage();
         const int at = juce::jlimit(0, n, meta.samplePosition);
-        if (at > pos) { engine.render(mono.data() + pos, right.data() + pos, at - pos); pos = at; }
-        if (msg.isNoteOn()) engine.noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
-        else if (msg.isNoteOff()) engine.noteOff(msg.getNoteNumber());
-        else if (msg.isAllSoundOff()) { engine.allSoundOff(); fxClearAt = juce::jlimit(0, juce::jmax(0, n - 1), at); }  // CC120: 残響も含めてすぐ止める
-        else if (msg.isAllNotesOff()) engine.allNotesOff();  // CC123 (DAW の停止など): 全部離鍵
-        else if (msg.isController() && msg.getControllerNumber() == 1) {
+        runArp(at);
+        renderTo(at);
+        if (msg.isNoteOn()) {
+            arp.keyDown(msg.getNoteNumber(), msg.getFloatVelocity());
+            if (!arpOn) engine.noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
+        } else if (msg.isNoteOff()) {
+            arp.keyUp(msg.getNoteNumber());
+            polyTouch[size_t(msg.getNoteNumber())] = 0.f;
+            if (!arpOn) engine.noteOff(msg.getNoteNumber());
+            else applyPressure();
+        } else if (msg.isAllSoundOff() || msg.isAllNotesOff()) {
+            const bool pedal = arp.isPedalDown();  // Latch の和音も忘れる。踏んでいるペダルはそのまま
+            arp.reset();
+            arp.setPedal(pedal);
+            polyTouch.fill(0.f);
+            if (msg.isAllSoundOff()) { engine.allSoundOff(); fxClearAt = juce::jlimit(0, juce::jmax(0, n - 1), at); }  // CC120: 残響も含めてすぐ止める
+            else engine.allNotesOff();  // CC123 (DAW の停止など): 全部離鍵
+        } else if (msg.isController() && msg.getControllerNumber() == 1) {
             // モジュレーションホイール → 変形量 (次のブロックから)
             wheel.store(float(msg.getControllerValue()) / 127.f);
             p.wheel = wheel.load();
@@ -628,20 +774,29 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
             const int w = msg.getPitchWheelValue() - 8192;
             setBend(float(w) / (w > 0 ? 8191.f : 8192.f));
         } else if (msg.isController() && msg.getControllerNumber() == 64) {
-            engine.setSustain(msg.getControllerValue() >= 64);
+            // アルペジエーターを入れているときは、音を伸ばす代わりに、離した鍵を並びに残す
+            arp.setPedal(msg.getControllerValue() >= 64);
+            if (!arpOn) engine.setSustain(msg.getControllerValue() >= 64);
         } else if (msg.isResetAllControllers()) {  // CC121: ペダル・ピッチベンド・アフタータッチを戻す
+            arp.setPedal(false);
+            polyTouch.fill(0.f);
             engine.setSustain(false);
             engine.clearPressure();
             channelPressure.store(0.f);
             setBend(0.f);
         } else if (msg.isChannelPressure()) {
             channelPressure.store(float(msg.getChannelPressureValue()) / 127.f);
-            engine.setChannelPressure(channelPressure.load());
+            applyPressure();
         } else if (msg.isAftertouch()) {
-            engine.setPolyPressure(msg.getNoteNumber(), float(msg.getAfterTouchValue()) / 127.f);
+            const float v = float(msg.getAfterTouchValue()) / 127.f;
+            polyTouch[size_t(msg.getNoteNumber())] = v;
+            if (arpOn) applyPressure();
+            else engine.setPolyPressure(msg.getNoteNumber(), v);
         }
     }
-    if (pos < n) engine.render(mono.data() + pos, right.data() + pos, n - pos);
+    runArp(n);
+    renderTo(n);
+    arpStepShown.store(arpOn ? arp.getCurrentStep() : -1);
 
     // 左 = 左の収音点、右 = 左と右の収音点を Width で混ぜたもの (エンジンの中で声ごとに混ぜてある)
     const bool stereo = buffer.getNumChannels() > 1;
@@ -684,6 +839,7 @@ void BZ16Processor::getStateInformation(juce::MemoryBlock& destData)
     st.setProperty("miniKeyboard", miniKeyboardShown.load(), nullptr);
     st.setProperty("pcKeyOctave", pcKeyOctave.load(), nullptr);
     st.setProperty("miniScope", miniScopeShown.load(), nullptr);
+    st.setProperty("scope3D", scope3D.load(), nullptr);
     if (uiScale.load() > 0.0f) st.setProperty("uiScale", uiScale.load(), nullptr);
     if (auto xml = st.createXml()) copyXmlToBinary(*xml, destData);
 }
@@ -696,6 +852,8 @@ void BZ16Processor::setStateInformation(const void* data, int sizeInBytes)
             miniScopeShown = xml->getBoolAttribute("miniScope", true);
             pcKeyOctave = juce::jlimit(2, 8, xml->getIntAttribute("pcKeyOctave", 5));
             xml->removeAttribute("pcKeyOctave");
+            scope3D = xml->getBoolAttribute("scope3D", false);
+            xml->removeAttribute("scope3D");
             xml->removeAttribute("miniKeyboard");  // 画面の状態なので apvts.state には残さない
             if (xml->hasAttribute("uiScale")) uiScale = float(xml->getDoubleAttribute("uiScale"));
             xml->removeAttribute("miniScope");
@@ -800,9 +958,9 @@ juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce:
             static const juce::StringArray resetIfMissing {"mallet", "edge", "rodshape", "barprofile", "drumshape", "strikex", "strikey", "pickup",
                                                            "pickuplx", "pickuply", "pickuprx", "pickupry", "tensionbend", "releasemute", "air", "kettle", "shell", "shelltune", "snare",
                                                            "unison", "unidetune", "unispread", "bendrange", "lowbright", "combshape", "pin", "rebarshape", "springshape", "scrape"};
-            // エフェクトがない古いファイルは、エフェクトを全部既定 (Off) にする
+            // エフェクト・アルペジエーターがない古いファイルは、全部既定 (Off) にする
             const bool fx = rp->getParameterID().startsWith("drive") || rp->getParameterID().startsWith("chorus") || rp->getParameterID().startsWith("flanger")
-                            || rp->getParameterID().startsWith("delay") || rp->getParameterID().startsWith("reverb");
+                            || rp->getParameterID().startsWith("delay") || rp->getParameterID().startsWith("reverb") || rp->getParameterID().startsWith("arp");
             if (fx || resetIfMissing.contains(rp->getParameterID())) {
                 rp->beginChangeGesture();
                 rp->setValueNotifyingHost(rp->getDefaultValue());

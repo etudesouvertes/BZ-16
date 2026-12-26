@@ -1,4 +1,5 @@
 #pragma once
+#include "ArpParams.h"
 #include "AudioTap.h"
 #include "BarStatus.h"
 #include "RodStatus.h"
@@ -19,6 +20,7 @@ public:
     void reset() override { pendingSoundOff = true; }  // 音を作るスレッドで止める (reset はほかのスレッドから呼ばれうる)
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void processBlockBypassed(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
@@ -81,8 +83,13 @@ public:
     bool defaultMiniKeyboardShown() const { return wrapperType != wrapperType_VST3; }  // DAW では最初は隠す (AD-6 と同じ)
     // 画面下の小さいスコープ (Mini Scope) を出すか。プロジェクトに保存する。最初は出す (AD-6 と同じ)
     std::atomic<bool> miniScopeShown {true};
+    std::atomic<bool> scope3D {false};  // Scope ページを 3D で見るか。プロジェクトに保存する
+    // アルペジエーター (Arp ページ)
+    std::atomic<int> arpStepShown {-1};  // 今鳴らしているステップ (0〜31)。止まっていれば -1
+    bool hasHostTempo() const { return hostBpm.load() > 0; }
+    void resetArpSteps();                // 全部のステップを初期値に
     std::atomic<float> uiScale {0.0f};  // 画面の拡大率 (0 = まだ決めていない)。状態に保存する
-    int editorPage = 1;  // 画面で開いていたページ (1 = Shape, 2 = Modulation, 3 = Position, 4 = Scope, 5 = Effects。最初は Shape)。開き直したときに同じページから始める
+    int editorPage = 1;  // 画面で開いていたページ (1 = Shape, 2 = Modulation, 3 = Position, 4 = Scope, 5 = Effects, 6 = Arp。最初は Shape)。開き直したときに同じページから始める
 
     int lastCombNote() const { return engine.lastCombNote(); }  // 最後に弾いたオルゴールの鍵
     int lastRebarNote() const { return engine.lastRebarNote(); }  // 最後に叩いた鉄筋の束の鍵
@@ -123,10 +130,20 @@ private:
     std::shared_ptr<bool> aliveToken = std::make_shared<bool>(true);  // 後で呼ばれる処理が、消えた後の this を使わないため
     juce::String loadPresetText(const juce::String& text, const juce::String& source);
     juce::SmoothedValue<float> volume;
-    // 出口のエフェクト (Effects ページ)。テンポは DAW から (なければ 120)
+    // 出口のエフェクト (Effects ページ)。テンポは DAW から (なければ Arp ページの Tempo)
     bz16::fx::Chain fxChain;
     bz16::fx::Params fxParams() const;
-    double hostBpm = 120;
+    std::atomic<double> hostBpm {0};  // DAW のテンポ (分からなければ 0)
+    double tempo() const { const double b = hostBpm.load(); return b > 0 ? b : double(apvts.getRawParameterValue("arpbpm")->load()); }
+    // 鍵とペダルはアルペジエーターを通して音源へ渡す (切っていても、押さえている鍵を覚えておく)
+    bz16::Arpeggiator arp;
+    bz16::Arpeggiator::Settings arpSettings;
+    bool arpWasOn = false;
+    std::atomic<float>* arpRaw[7] {};  // On・Mode・Range・Rate・Length・Swing・Latch
+    std::atomic<float>* arpStepRaw[bz16::arpid::kLanes][bz16::arpid::kSteps] {};
+    void readArpSettings();
+    std::array<float, 128> polyTouch {};  // 押している鍵のポリフォニックアフタータッチ
+    float polyTouchMax() const { return *std::max_element(polyTouch.begin(), polyTouch.end()); }
     // オフラインの書き出しで、これから鳴らす形の計算が終わるまで待つ (kShapeWaitSec 秒まで)
     static constexpr double kShapeWaitSec = 120;
     bool shapeWaitGaveUp = false;  // 待ちきれなかった (終わるまでは、ブロックごとに待ち直さない)

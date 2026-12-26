@@ -22,18 +22,18 @@ BZ-16 is a percussion synthesizer that computes the sound of plates, drumheads, 
 
 From left to right, the top row has:
 
-1. **Page tabs:** Shape / Modulation / Position / Scope / Effects. Each page covers one part of the sound. The Shape page opens first.
-2. **Mini Scope:** shows or hides the small scope at the bottom (chapter 8).
-3. **Mini Keyboard:** shows or hides the keyboard at the bottom (chapter 10).
-4. **Factory...:** selects a factory preset (chapter 11).
-5. **Save... / Load...:** saves the settings to a file and loads them (chapter 11).
+1. **Page tabs:** Shape / Modulation / Position / Arp / Scope / Effects. Each page covers one part of the sound. The Shape page opens first.
+2. **Mini Scope:** shows or hides the small scope at the bottom (chapter 9).
+3. **Mini Keyboard:** shows or hides the keyboard at the bottom (chapter 11).
+4. **Factory...:** selects a factory preset (chapter 12).
+5. **Save... / Load...:** saves the settings to a file and loads them (chapter 12).
 6. **About:** shows the version, the licence (GNU AGPLv3), links to the source code and the full licence text, the components used and the preset folder. Please include the version when you report a problem. Close it with "×", the Esc key or a click outside the box.
 7. **Window size (100% etc.):** choose from 75% to 200%. You can also drag the bottom-right corner (or the window edge, if your DAW allows it). The size is remembered for next time. Sizes that do not fit on your screen are disabled.
 8. **JA / EN:** display language.
 
 The strip just below the top row holds the body, mallet and output settings (chapter 4). It can be used on every page.
 
-At the bottom are the output waveform and spectrum (Mini Scope, chapter 8) and the keyboard (chapter 10).
+At the bottom are the output waveform and spectrum (Mini Scope, chapter 9) and the keyboard (chapter 11).
 
 ![Figure 2 About](images/en/about.png)
 
@@ -489,17 +489,61 @@ When Body is Rebar, the page shows the bundle and the point where the hammer lan
 
 When Body is Spring, the page shows the spring, the point where it is struck (S, near one end) and the two ends where the sound is picked up (L, R). They cannot be moved.
 
-## 8. Scope page
+## 8. Arp page (arpeggiator)
 
-![Figure 10 Scope page](images/en/scope.png)
+![Figure 10 Arp page](images/en/arp.png)
+
+Plays the chord you hold as a pattern of single notes. Turn it on with **Arp** at the top left. The **Arp** page tab is orange while it is on. It works with every Body.
+
+| Control | What it does |
+|---|---|
+| **Mode** | Order of the notes: Up, Down, Up/Down, Played (the order you pressed them), Random, or Chord (all of them on every step) |
+| **Range** | How many octaves the pattern climbs |
+| **Rate** | Length of one step (T = triplet) |
+| **Latch** | Keeps playing after you let go. The next chord replaces it |
+| **Length** | Number of steps before the pattern repeats (1–32) |
+| **Swing** | Delays every second step |
+| **Tempo** | Tempo. In a DAW, BZ-16 follows the DAW's tempo and this knob is not used |
+
+### Drawing the steps
+
+Draw in the four lanes with the mouse.
+
+| Lane | What it sets |
+|---|---|
+| **VEL** | How hard the note is played, multiplied by the velocity of the held key |
+| **GATE** | How long the note is. At the very top it becomes a Tie, joined to the next step (a repeated note is not struck again) |
+| **OCT** | Octave up or down (-2 to +2) |
+| **STEP** | Play or rest |
+
+- Click a step number to end the pattern there.
+- Double-click in VEL, GATE or OCT to reset one step.
+- **Reset Steps** resets every step.
+
+### Good to know
+
+- **You hear GATE on sounds that stop when the key is released.** Most BZ-16 sounds keep ringing after release. Turn up **Release mute** on the Modulation page to make the notes stop at the gate length.
+- While your DAW plays, the pattern keeps to the beat of the song. When it is stopped, and in the Standalone version, the pattern starts the moment you play.
+- While the arpeggiator is on, the sustain pedal does not hold notes; it keeps the keys you let go in the pattern.
+- While it is on, polyphonic aftertouch from the hardest-pressed key acts on all notes.
+- **Tempo** also drives Delay Sync in the Standalone version.
+- Fast patterns with Gong can make the sound drop out (chapter 13). Use a slower Rate or hold fewer keys.
+- The settings and the pattern are saved in presets and projects.
+
+## 9. Scope page
+
+![Figure 11 Scope page](images/en/scope.png)
 
 Shows the output waveform (top) and spectrum (bottom), averaged over the left and right channels.
 
+- **2D / 3D:** 3D shows the last three seconds of the waveform (left) and the spectrum (right) in depth, with the newest in front. You can see the order in which the overtones fade, and how they move with Morph. The choice is saved with the project.
 - **Span:** the length of waveform shown. Auto (2 cycles) estimates the period of the sound and shows two cycles. The partials of a metal plate are not whole-number multiples, so the period sometimes cannot be found; then 10 ms is shown. You can also choose 2 to 50 ms.
 - **Normalize:** scales the waveform to the full height (the factor is shown at the top right).
 - **Freeze:** stops the display.
-- Hover over the spectrum to see the frequency, note name, deviation in cents and level (dB) of the nearest peak. Use it to see the order of the modes.
+- In 2D, hover over the spectrum to see the frequency, note name, deviation in cents and level (dB) of the nearest peak. Use it to see the order of the modes.
 - The display is computed only while the Scope page is open.
+
+![Figure 12 Scope page (3D)](images/en/scope3d.png)
 
 ### Mini Scope
 
@@ -507,9 +551,9 @@ Shows the output waveform (top) and spectrum (bottom), averaged over the left an
 - Showing it makes the window taller. It is shown at first, and the setting is saved with the project.
 - It is hidden while the Scope page is open, and the Scope page uses the space.
 
-## 9. Effects page
+## 10. Effects page
 
-![Figure 11 Effects page (Drive and Reverb on)](images/en/effects.png)
+![Figure 13 Effects page (Drive and Reverb on)](images/en/effects.png)
 
 Effects on the output. They follow Volume and run from left to right (Drive → Chorus → Flanger → Delay → Reverb). The check box next to each name turns that effect on or off. An effect that is off is not computed, so it adds no CPU load. Switching an effect on or off crossfades briefly, so there is no click.
 
@@ -557,7 +601,7 @@ Repeats the sound after a delay.
 - **Feedback:** how much is repeated.
 - **Tone:** cuts the highs of the repeats. Lower values make each repeat duller.
 - **Mix:** how much delayed sound to mix in.
-- **Sync:** delay length in beats of the DAW tempo. D is dotted and T is triplet. If the tempo is unknown, 120 is used.
+- **Sync:** delay length in beats of the DAW tempo. D is dotted and T is triplet. If the tempo is unknown (as in the Standalone version), Tempo on the Arp page is used (120 at first).
 - **Ping-Pong:** bounces the repeats between left and right.
 
 ### Reverb
@@ -572,7 +616,7 @@ Adds the reverberation of a room or hall.
 - **Width:** stereo width of the reverberation.
 - **Mix:** how much reverberation to mix in.
 
-## 10. Playing
+## 11. Playing
 
 ### On-screen keyboard (Mini Keyboard)
 
@@ -606,7 +650,7 @@ While the BZ-16 window is selected, your computer keyboard plays too, even with 
 
 Up to 16 notes can sound at once (4 with Gong, 64 teeth with Comb, 1 bundle with Rebar, 8 with Spring). Beyond that, the oldest note is stopped.
 
-## 11. Presets
+## 12. Presets
 
 ### Factory presets
 
@@ -626,12 +670,12 @@ Select them with "Factory..." in the top row. They also appear in your DAW's pro
 ### Saving and loading
 
 - "Save..." saves all parameters and the drawn shape (height and outline) in one file (.bz16; the contents are JSON text). Load... also reads the older .json files.
-- The effect settings (chapter 9) are saved too. The FX switch is not.
-- "Load..." loads one. Files saved by older versions can be loaded too. Settings missing from the file keep their current values, except the strike and pickup positions and the mallet type, which return to their defaults, Edge, which becomes Free, and the effects, which are all turned off. Among the factory presets, only those whose names start with "Scrap" (scrap metal distorted with Drive) use the effects. The single Surface choice of earlier versions is converted to Body and Shape (Drumhead becomes Drum, with Drum Shape set to Custom if an outline was drawn). Projects are converted the same way.
+- The effect settings (chapter 10) are saved too. The FX switch is not.
+- "Load..." loads one. Files saved by older versions can be loaded too. Settings missing from the file keep their current values, except the strike and pickup positions and the mallet type, which return to their defaults, Edge, which becomes Free, and the effects and the arpeggiator, which are turned off. Among the factory presets, only those whose names start with "Scrap" (scrap metal distorted with Drive) use the effects. The single Surface choice of earlier versions is converted to Body and Shape (Drumhead becomes Drum, with Drum Shape set to Custom if an outline was drawn). Projects are converted the same way.
 - The Bow and Feedback exciters of earlier versions have been removed. Files and projects that used them still load, but play with the mallet.
 - The default folder is "Documents\\Etudes ouvertes\\BZ-16\\Presets". BZ-16 remembers the last folder you used. "Open" in the About window opens this folder.
 
-## 12. Performance
+## 13. Performance
 
 - With 16 notes sounding at once, the CPU load is about 6–13% of one core (measured on a Ryzen 9 8940HX). Drum with Air, Kettle, Shell and Snare all in use reaches about 30%. All five effects together add about 2% (Drive about 1%).
 - Gong is heavier than the other bodies: 4 gongs at once take about 20–30% of one core (this depends on the state of the computer). With Morph at 0 it drops to about 5%.

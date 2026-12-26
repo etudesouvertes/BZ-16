@@ -325,6 +325,186 @@ void testKeyboard()
     b->setStateInformation(mb.getData(), int(mb.getSize()));
     check(b->pcKeyOctave == 3 && !b->apvts.state.hasProperty("pcKeyOctave"), "the PC key octave comes back with the project");
 }
+// アルペジエーター: 鳴る音の順と時刻、入り切り、ペダルと Latch、DAW の拍、バイパス、保存
+struct FakeHost : juce::AudioPlayHead {
+    double bpm = 120, ppq = 0;
+    bool playing = false;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo i;
+        i.setBpm(bpm);
+        i.setPpqPosition(ppq);
+        i.setIsPlaying(playing);
+        return i;
+    }
+};
+// 音の立ち上がり (秒)。0.1 秒で消える板を使い、直前 10 ms の何倍にもなった所を拾う
+std::vector<double> onsets(const std::vector<float>& x)
+{
+    std::vector<double> t;
+    const int w = SR / 1000;
+    std::vector<double> e;
+    for (size_t i = 0; i + size_t(w) <= x.size(); i += size_t(w)) {
+        double m = 0;
+        for (int k = 0; k < w; ++k) m = std::max(m, double(std::abs(x[i + size_t(k)])));
+        e.push_back(m);
+    }
+    for (size_t i = 0; i < e.size(); ++i) {
+        double before = 1e-5;
+        for (size_t k = i > 12 ? i - 12 : 0; k < i; ++k) before = std::max(before, e[k]);
+        if (e[i] > 1e-3 && e[i] > 2.0 * before && (t.empty() || double(i) * 0.001 - t.back() > 0.03)) t.push_back(double(i) * 0.001);
+    }
+    return t;
+}
+juce::String list(const std::vector<double>& t) { juce::String s; for (double x : t) s << juce::String(x, 3) << " "; return s.trim(); }
+bool evenly(const std::vector<double>& t, size_t count, double first, double gap)
+{
+    if (t.size() != count) return false;
+    for (size_t i = 0; i < count; ++i) if (std::abs(t[i] - first - gap * double(i)) > 0.004) return false;
+    return true;
+}
+std::unique_ptr<BZ16Processor> makeArp()
+{
+    auto p = make();
+    set(*p, "arp", 1);
+    set(*p, "releasemute", 1);
+    set(*p, "decay", 0.25f);
+    set(*p, "arprate", 1);  // 1/8 = 0.25 秒 (120 BPM)
+    return p;
+}
+void testArp()
+{
+    {  // Up: C3・E3・G3 を押すと、0.25 秒ごとに下から
+        auto p = makeArp();
+        const auto x = play(*p, 1.6, {{0, on(55)}, {0, on(48)}, {0, on(52)}, {1.4, off(48)}, {1.4, off(52)}, {1.4, off(55)}});
+        const auto t = onsets(x);
+        check(evenly(t, 6, 0, 0.25), "arp: a step every 1/8 at the Tempo knob: " + list(t));
+        juce::String order;
+        bool ok = t.size() == 6;
+        const int want[] = {48, 52, 55, 48, 52, 55};
+        for (size_t i = 0; ok && i < 6; ++i) {
+            // 立ち上がりから 0.12 秒の窓で、3 つの音のどれがいちばん強いか
+            int best = 0;
+            double bd = -1e9;
+            for (int n : {48, 52, 55}) {
+                double re = 0, im = 0;
+                const int o = int((t[i] + 0.01) * SR), len = SR * 12 / 100;
+                for (int k = 0; k < len && o + k < int(x.size()); ++k) {
+                    const double w = 0.5 - 0.5 * std::cos(2 * juce::MathConstants<double>::pi * k / len), ph = 2 * juce::MathConstants<double>::pi * keyHz(n) * k / SR;
+                    re += x[size_t(o + k)] * w * std::cos(ph);
+                    im += x[size_t(o + k)] * w * std::sin(ph);
+                }
+                if (re * re + im * im > bd) { bd = re * re + im * im; best = n; }
+            }
+            order << best << " ";
+            ok = best == want[i];
+        }
+        check(ok, "arp: Up plays the notes from the lowest: " + order);
+    }
+    {  // 休みのステップ、長さ、強さ
+        auto p = makeArp();
+        set(*p, "arplen", 4);
+        set(*p, "arps2", 0);
+        set(*p, "arpv3", 30);
+        const auto x = play(*p, 1.4, {{0, on(48)}});
+        const auto t = onsets(x);
+        const double loud = peak(x, 0, 0.1), soft = peak(x, 0.5, 0.6), again = peak(x, 1.0, 1.1);
+        check(t.size() == 4 && std::abs(t[1] - 0.5) < 0.004 && std::abs(t[2] - 0.75) < 0.004 && std::abs(t[3] - 1.0) < 0.004 && soft < 0.6 * loud && again > 0.7 * loud,
+              "arp: rest, velocity and length: " + list(t) + ", peaks " + juce::String(loud, 3) + " / " + juce::String(soft, 3) + " / " + juce::String(again, 3));
+    }
+    {  // 離すと止まる。ペダルと Latch では続く
+        const std::vector<Event> tap {{0, on(48)}, {0.4, off(48)}};
+        auto a = makeArp(), b = makeArp(), c = makeArp();
+        set(*b, "arplatch", 1);
+        const auto ta = onsets(play(*a, 1.4, tap)), tb = onsets(play(*b, 1.4, tap));
+        const auto tc = onsets(play(*c, 1.6, {{0, cc(64, 127)}, {0, on(48)}, {0.4, off(48)}, {1.1, cc(64, 0)}}));
+        check(evenly(ta, 2, 0, 0.25) && evenly(tb, 6, 0, 0.25) && evenly(tc, 5, 0, 0.25),
+              "arp: release " + juce::String(int(ta.size())) + ", latch " + juce::String(int(tb.size())) + ", pedal " + juce::String(int(tc.size())) + " notes");
+        // DAW の停止 (CC123) で Latch も止まる
+        auto d = makeArp();
+        set(*d, "arplatch", 1);
+        const auto td = onsets(play(*d, 1.6, {{0, on(48)}, {0.1, off(48)}, {0.6, cc(123, 0)}}));
+        check(evenly(td, 3, 0, 0.25), "arp: All Notes Off stops a latched chord: " + list(td));
+    }
+    {  // 弾いている途中の入り切り: 入れるとアルペジオ、切ると押さえている鍵がじかに鳴り、離せば止まる
+        auto p = makeArp();
+        set(*p, "arp", 0);
+        auto x = play(*p, 0.5, {{0, on(48)}});
+        const auto t0 = onsets(x);
+        set(*p, "arp", 1);
+        const auto t1 = onsets(play(*p, 1, {}));
+        set(*p, "arp", 0);
+        const auto y = play(*p, 1.5, {{0.5, off(48)}});
+        check(t0.size() == 1 && t1.size() >= 3 && peak(y, 0, 0.1) > 0.01 && peak(y, 1, 1.5) < 1e-3 * std::max(1e-9, peak(y, 0, 0.1)) + 1e-4,
+              "arp: switched on and off while a key is held: " + juce::String(int(t1.size())) + " notes, then " + juce::String(peak(y, 0, 0.1), 3) + " -> " + juce::String(peak(y, 1, 1.5), 5));
+    }
+    {  // DAW の再生中は曲の拍に合わせる (100 BPM の 1/8 = 0.3 秒。0.1 秒で押しても、次の拍 0.3 秒から)
+        auto p = makeArp();
+        FakeHost host;
+        host.bpm = 100;
+        host.playing = true;
+        p->setPlayHead(&host);
+        juce::AudioBuffer<float> buf(2, BLOCK);
+        std::vector<float> x;
+        for (int i = 0; i < int(1.1 * SR); i += BLOCK) {
+            juce::MidiBuffer midi;
+            if (i <= SR / 10 && SR / 10 < i + BLOCK) midi.addEvent(on(48), SR / 10 - i);
+            host.ppq = double(i) / SR * host.bpm / 60;
+            p->processBlock(buf, midi);
+            x.insert(x.end(), buf.getReadPointer(0), buf.getReadPointer(0) + BLOCK);
+        }
+        p->setPlayHead(nullptr);
+        const auto t = onsets(x);
+        check(evenly(t, 3, 0.3, 0.3), "arp: locked to the beat of the DAW: " + list(t));
+    }
+    {  // バイパス中に離した鍵を取りこぼさない
+        auto p = makeArp();
+        play(*p, 0.3, {{0, on(48)}});
+        juce::AudioBuffer<float> buf(2, BLOCK);
+        juce::MidiBuffer midi;
+        midi.addEvent(off(48), 0);
+        p->processBlockBypassed(buf, midi);
+        auto t = onsets(play(*p, 1, {}));
+        t.erase(std::remove_if(t.begin(), t.end(), [](double x) { return x < 0.01; }), t.end());  // 初めは、止める前に鳴った音の余韻
+        check(t.empty(), "arp: a key released during bypass does not keep playing: " + list(t));
+    }
+    {  // ポリのアフタータッチ: 並びの音 (1 オクターブ上) にも効く
+        auto run = [](bool press) {
+            auto p = make();
+            set(*p, "arp", 1);
+            set(*p, "arpoct", 1);
+            set(*p, "arprate", 0);
+            std::vector<Event> ev {{0, on(48)}};
+            if (press) ev.push_back({0.1, MM::aftertouchChange(1, 48, 127)});
+            return play(*p, 1.5, ev);
+        };
+        const double d = rmsDiffDb(run(true), run(false));
+        check(d > -30, "arp: polyphonic aftertouch reaches the pattern: " + num(d) + " dB");
+    }
+    {  // 保存。古いプリセットでは Off に戻る
+        auto a = make(), b = make(), c = make();
+        const auto f = juce::File::createTempFile("bz16");
+        set(*a, "arp", 1); set(*a, "arpmode", 3); set(*a, "arpg32", 100); set(*a, "arpo5", -2); set(*a, "arps7", 0); set(*a, "arpbpm", 90);
+        a->scope3D = true;
+        juce::MemoryBlock mb;
+        a->getStateInformation(mb);
+        b->setStateInformation(mb.getData(), int(mb.getSize()));
+        const auto e1 = a->savePreset(f), e2 = c->loadPreset(f);
+        f.deleteFile();
+        auto same = [&](BZ16Processor& q) {
+            for (const char* id : {"arp", "arpmode", "arpg32", "arpo5", "arps7", "arpbpm"})
+                if (std::abs(q.apvts.getRawParameterValue(id)->load() - a->apvts.getRawParameterValue(id)->load()) > 1e-4f) return false;
+            return true;
+        };
+        check(same(*b) && same(*c) && e1.isEmpty() && e2.isEmpty(), "arp: the pattern comes back with projects and presets");
+        check(b->scope3D && !c->scope3D && !b->apvts.state.hasProperty("scope3D"), "Scope 2D / 3D comes back with the project");
+        c->loadFactoryPreset(0);
+        check(c->apvts.getRawParameterValue("arp")->load() < 0.5f && c->apvts.getRawParameterValue("arpo5")->load() == 0.f, "arp: a preset without an arpeggiator turns it off");
+        b->resetArpSteps();
+        check(b->apvts.getRawParameterValue("arpg32")->load() == 50.f && b->apvts.getRawParameterValue("arps7")->load() > 0.5f && b->apvts.getRawParameterValue("arpmode")->load() == 3.f,
+              "arp: Reset Steps");
+    }
+}
 void testNewBody(int body, int surface, const char* name)
 {
     juce::MemoryBlock state;
@@ -373,7 +553,8 @@ int snapshot(const juce::File& f, int page, int preset, const juce::String& lang
     if (lang.isNotEmpty()) Lang::set(lang == "en" ? Lang::Id::en : Lang::Id::ja, false);  // 設定には保存しない
     auto p = make();
     if (preset >= 0) p->loadFactoryPreset(preset);
-    for (const auto& kv : juce::StringArray::fromTokens(params, ",", "")) set(*p, kv.upToFirstOccurrenceOf("=", false, false).toRawUTF8(), kv.fromFirstOccurrenceOf("=", false, false).getFloatValue());
+    p->scope3D = params.contains("scope3D");  // Scope を 3D で (id の欄に scope3D と書く)
+    for (const auto& kv : juce::StringArray::fromTokens(params, ",", "")) if (kv.contains("=")) set(*p, kv.upToFirstOccurrenceOf("=", false, false).toRawUTF8(), kv.fromFirstOccurrenceOf("=", false, false).getFloatValue());
     p->uiScale = 1.f;
     p->editorPage = page;
     p->miniKeyboardShown = true;
@@ -395,8 +576,17 @@ int snapshot(const juce::File& f, int page, int preset, const juce::String& lang
     run(8, false);
     pump(700);
     for (int i = 0; i < 400 && p->customStatus().busy; ++i) { run(1, false); pump(100); }
-    run(40, true);
-    pump(300);
+    if (p->scope3D) {  // 過去 3 秒の図なので、和音を分けて弾いてから写す
+        for (int n : {48, 55, 60, 64}) {
+            juce::MidiBuffer midi;
+            midi.addEvent(on(n, 0.9f), 0);
+            p->processBlock(buf, midi);
+            for (int i = 0; i < 24; ++i) { run(6, false); pump(32); }
+        }
+    } else {
+        run(40, true);
+        pump(300);
+    }
     const auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 1.5f);
     ed->removeFromDesktop();
     f.deleteFile();
@@ -412,7 +602,7 @@ int main(int argc, char** argv)
     if (only == "snap" && argc > 3)
         return snapshot(juce::File::getCurrentWorkingDirectory().getChildFile(juce::String(argv[2])), juce::String(argv[3]).getIntValue(),
                         argc > 4 ? juce::String(argv[4]).getIntValue() : -1, argc > 5 ? argv[5] : "", argc > 6 ? argv[6] : "");
-    if (!only.startsWith("offline")) { testKeyboard(); testBend(); testAftertouch(); testPedal(); testOldFiles(); testNewBody(4, bz16::kGongSurface, "gong"); testNewBody(5, bz16::kCombSurface, "comb"); testNewBody(6, bz16::kRebarSurface, "rebar"); testNewBody(7, bz16::kSpringSurface, "spring"); }
+    if (!only.startsWith("offline")) { testKeyboard(); testArp(); testBend(); testAftertouch(); testPedal(); testOldFiles(); testNewBody(4, bz16::kGongSurface, "gong"); testNewBody(5, bz16::kCombSurface, "comb"); testNewBody(6, bz16::kRebarSurface, "rebar"); testNewBody(7, bz16::kSpringSurface, "spring"); }
     if (only != "midi") testOffline(only.getTrailingIntValue());
     std::printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;
