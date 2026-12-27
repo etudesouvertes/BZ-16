@@ -880,6 +880,7 @@ void BZ16Processor::getStateInformation(juce::MemoryBlock& destData)
     st.setProperty("pcKeyOctave", pcKeyOctave.load(), nullptr);
     st.setProperty("miniScope", miniScopeShown.load(), nullptr);
     st.setProperty("scope3D", scope3D.load(), nullptr);
+    st.setProperty("program", currentProgram.load(), nullptr);
     if (uiScale.load() > 0.0f) st.setProperty("uiScale", uiScale.load(), nullptr);
     if (auto xml = st.createXml()) copyXmlToBinary(*xml, destData);
 }
@@ -903,6 +904,9 @@ void BZ16Processor::setStateInformation(const void* data, int sizeInBytes)
             // 外したパラメーター (弓・フィードバック) は残さない
             for (const char* id : {"exciter", "bowmode", "pressure", "speed", "bowx", "bowy"})
                 if (const auto old = st.getChildWithProperty("id", id); old.isValid()) st.removeChild(old, nullptr);
+            // DAW が保存したときの番号を送り直しても、編集した内容を工場プリセットで上書きしない (ない古いプロジェクトでは今のまま)
+            if (const int i = xml->getIntAttribute("program", -1); juce::isPositiveAndBelow(i, factory.size())) currentProgram = i;
+            st.removeProperty("program", nullptr);
             pendingProgram = -1;  // まだ読んでいないプログラムの選択で、この状態を上書きしない
             presetShown = -1;
             if (barBuilder) barBuilder->cancelTune();  // 前の状態での Tune の結果で上書きしない

@@ -826,6 +826,20 @@ void testProgramFromAudioThread()
     p->setStateInformation(mb.getData(), int(mb.getSize()));
     pump(500);
     check(p->shownPreset() == -1, "a pending program change does not overwrite a project loaded after it");
+
+    // プロジェクトを開いた新しいプラグイン: 保存したときの番号を DAW が送り直しても編集した値のまま。別の番号 (最初の 0 も) は読み込む
+    set(*p, "hardness", 0.123f);
+    p->getStateInformation(mb);
+    auto q = make();
+    q->setStateInformation(mb.getData(), int(mb.getSize()));
+    const auto* h = q->apvts.getParameter("hardness");
+    const float edited = h->getValue();
+    q->setCurrentProgram(4);
+    pump(200);
+    check(q->getCurrentProgram() == 4 && std::abs(edited - 0.123f) < 0.01f && h->getValue() == edited, "a project keeps its program number and its edits");
+    q->setCurrentProgram(0);
+    pump(200);
+    check(q->shownPreset() == 0 && h->getValue() != edited, "program 1 can be chosen after opening a project");
 }
 
 // 起動直後 (プログラム 0 の名前が出る) の値は、最初の工場プリセットを選んだときと同じ
