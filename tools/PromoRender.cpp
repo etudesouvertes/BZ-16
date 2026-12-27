@@ -3,7 +3,7 @@
 //         BZ16_PromoRender <台本> <出力フォルダー> <始めのコマ> <終わりのコマ> [何コマごとに描くか]
 //   コマは分けて同時に描ける (受け持ちの直前のプリセットの読み込みから鳴らす。場面はプリセットの読み込みで始まり、ページもそこで決める)
 //   出力: frames/00000.jpg … (1920×1080、30 コマ/秒) と audio.wav (48 kHz、24 bit)
-// 台本は 1 行 1 命令 (時刻は秒、座標は拡大前の画面 1280×550):
+// 台本は 1 行 1 命令 (時刻は秒、座標は拡大前の画面 1320×590):
 //   preset <時刻> <工場プリセットの番号 1〜>  前の音を 0.3 秒で消してから読み込む
 //   on <時刻> <ノート> <強さ>  / off <時刻> <ノート>
 //   cap <時刻> <大きい行>|<小さい行>        下の帯の字幕
@@ -23,10 +23,11 @@
 
 namespace {
 constexpr double SR = 48000;
-constexpr int kFps = 30, kBlock = 64, W = 1280, H = 720, kUiH = 550;
-constexpr float kScale = 1.5f;
+constexpr int kFps = 30, kBlock = 64, W = 1320, H = 743, kUiH = 590;  // 横幅いっぱいに画面、下に字幕の帯
+constexpr int kOutW = 1920, kOutH = 1080;
+constexpr float kScale = float(kOutW) / W;
 constexpr double kCut = 0.3;  // プリセットを替える前に音を消す長さ (秒)
-const juce::Colour kBand(0xff14161a), kBlue(0xff6cc4ff), kInk(0xffe8e8ec), kLogoBg(0xff1b1d23);
+const juce::Colour kBand(0xff14161a), kBlue(0xff6cc4ff), kAccent(Theme::accent), kInk(0xffe8e8ec), kLogoBg(0xff1b1d23);
 
 struct Event { double t; juce::String cmd; juce::StringArray a; juce::String tail; };
 struct Overlay { double t0, t1; juce::String kind; juce::StringArray lines; };
@@ -190,7 +191,7 @@ void drawList(juce::Graphics& g, const Overlay& o, float a)
     g.setFont(juce::FontOptions(30.f));
     for (int i = 1; i < o.lines.size(); ++i) {
         auto row = r.removeFromTop(58);
-        g.setColour(kBlue.withAlpha(a));
+        g.setColour(kAccent.withAlpha(a));
         g.fillEllipse(row.removeFromLeft(32).withSizeKeepingCentre(10, 10).toFloat());
         g.setColour(juce::Colours::white.withAlpha(a));
         g.drawText(o.lines[i], row, juce::Justification::centredLeft);
@@ -201,7 +202,7 @@ void drawCaption(juce::Graphics& g, const juce::StringArray& cap, float a)
     juce::Rectangle<int> band(0, kUiH, W, H - kUiH);
     g.setColour(kBand);
     g.fillRect(band);
-    g.setColour(kBlue);
+    g.setColour(kAccent);
     g.fillRect(band.removeFromTop(3));
     auto r = band.reduced(36, 26);
     g.setColour(juce::Colours::white.withAlpha(0.45f));
@@ -218,7 +219,7 @@ void drawCaption(juce::Graphics& g, const juce::StringArray& cap, float a)
 void drawCursor(juce::Graphics& g, juce::Point<float> p, bool pressed, float a)
 {
     if (pressed) {
-        g.setColour(kBlue.withAlpha(0.3f * a));
+        g.setColour(kAccent.withAlpha(0.3f * a));
         g.fillEllipse(juce::Rectangle<float>(42, 42).withCentre(p));
     }
     juce::Path q;
@@ -234,7 +235,7 @@ void drawCursor(juce::Graphics& g, juce::Point<float> p, bool pressed, float a)
 void drawTag(juce::Graphics& g, juce::Rectangle<int> t, const juce::String& name, const juce::String& value, float a)
 {
     const auto r = t.toFloat().expanded(4);
-    g.setColour(kBlue.withAlpha(a));
+    g.setColour(kAccent.withAlpha(a));
     g.drawRoundedRectangle(r, 8, 2.5f);
     const juce::Font small(juce::FontOptions(18.f)), big(juce::FontOptions(27.f, juce::Font::bold));
     const float wn = juce::GlyphArrangement::getStringWidth(small, name), wv = juce::GlyphArrangement::getStringWidth(big, value), w = wn + wv + 38, h = 40;
@@ -465,7 +466,7 @@ int main(int argc, char** argv)
         }
 
         if (f < first || f >= last || f % every != 0) continue;
-        juce::Image img(juce::Image::RGB, int(W * kScale), int(H * kScale), true);
+        juce::Image img(juce::Image::RGB, kOutW, kOutH, true);
         {
             juce::Graphics g(img);
             g.drawImageAt(ed.createComponentSnapshot(ed.getLocalBounds(), true, kScale), 0, 0);

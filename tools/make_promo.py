@@ -66,10 +66,10 @@ def script():
     s.note(0.2, 60, 1.0, 0.85)
     s.note(1.3, 60, 1.0, 0.85)
     s.cap(2.4, "Where you strike changes the tone", "Drag the point across the plate")
-    s.span(2.6, 3.3, "drag", 207, 276, 150, 311)
+    s.span(2.6, 3.3, "drag", 227, 296, 170, 331)
     s.note(3.4, 60, 0.9, 0.85)
     s.note(4.2, 60, 0.9, 0.85)
-    s.span(5.0, 5.8, "drag", 150, 311, 250, 214)
+    s.span(5.0, 5.8, "drag", 170, 331, 270, 234)
     s.note(5.9, 60, 1.0, 0.85)
     s.note(6.7, 60, 1.4, 0.85)
     s.done()
@@ -92,9 +92,9 @@ def script():
     s.cap(0, "Draw your own plate", "Pull 4 x 4 points up and down")
     s.note(0.2, 60, 1.0, 0.8)
     s.at(1.3, "click", "Edit as Custom")
-    s.span(2.3, 3.2, "drag", 541, 288, 541, 410)
-    s.span(4.0, 4.9, "drag", 594, 342, 594, 460)
-    s.span(5.6, 6.4, "drag", 649, 233, 649, 160)
+    s.span(2.3, 3.2, "drag", 561, 308, 561, 430)
+    s.span(4.0, 4.9, "drag", 614, 362, 614, 480)
+    s.span(5.6, 6.4, "drag", 669, 253, 669, 180)
     for t in (1.9, 3.8, 4.4, 5.5, 11.5, 12.1):  # 点を動かして計算し直すたびに叩く (離して約 0.5 秒後から新しい形で鳴る)
         s.note(t, 60, 0.5, 0.8)
     s.cap(6.9, "Its overtones are solved in seconds", "Finite element analysis runs inside the plugin")
@@ -106,7 +106,7 @@ def script():
     s.span(11.6, 12.5, "drag", OUTLINE[1])
     for i, n in enumerate([60, 67, 72, 63, 60, 55, 58, 63]):
         s.note(13.2 + i * 0.4, n, 0.8, 0.8)
-    s.span(13.4, 17.3, "drag", 90, 330, 330, 300)
+    s.span(13.4, 17.3, "drag", 110, 350, 350, 320)
     s.done()
 
     # 4. 板だけではない
@@ -187,7 +187,7 @@ def script():
     s.cap(0, "Turn it into a factory", "Drive, chorus, flanger, delay and reverb")
     s.note(0.1, 48, 8.4, 0.9)
     s.at(2.1, "pick", "drive Drive On")
-    s.span(3.3, 4.9, "turn", "drivetone Tone@117 7000")
+    s.span(3.3, 4.9, "turn", "drivetone Tone@137 7000")
     s.at(6.1, "pick", "reverb Reverb On")
     s.done()
 
@@ -220,8 +220,8 @@ def script():
 
 
 OUTLINE = ["", ""]  # 輪郭の点のドラッグ (x0 y0 x1 y1)
-OUTLINE[0] = "568 235 568 300"
-OUTLINE[1] = "568 397 568 350"
+OUTLINE[0] = "588 255 588 320"
+OUTLINE[1] = "588 417 588 370"
 ARP_NAMES = {72: "Arp - Triangle Groove", 69: "Arp - Glass Rain"}
 
 
