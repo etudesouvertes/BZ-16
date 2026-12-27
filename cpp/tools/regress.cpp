@@ -245,6 +245,40 @@ void testLowBright(Engine& eng)
         }
 }
 
+// 同じ鍵の音が残っているうちに Snare・Kettle・Air (縁を固定した板では Morph も) を変えても、次の打鍵は今の値・鍵盤の音程で鳴る。
+// 2 打目だけの音 (1 打目だけの音との差) を、残っている音のない所で叩いた音と比べる。変えていなければ、同じボイスを叩き直す
+void testRestrike(Engine& eng)
+{
+    struct Case { const char* name; int surf; float Engine::Params::*x; float a, b; };
+    const Case cases[] = {{"Drum, Snare 0 -> 1", kDrumSurface, &Engine::Params::snare, 0, 1}, {"Drum, Snare 1 -> 0", kDrumSurface, &Engine::Params::snare, 1, 0},
+                          {"Drum, Kettle 0 -> 1", kDrumSurface, &Engine::Params::kettle, 0, 1}, {"Drum, Air 1 -> 0", kDrumSurface, &Engine::Params::air, 1, 0},
+                          {"clamped Dome, Morph 0 -> 1", 0, &Engine::Params::shape, 0, 1}};
+    for (const auto& c : cases) {
+        std::vector<float> x[3];
+        int voices[2] {};
+        for (int w = 0; w < 3; ++w) {  // 0 = 2 回叩く、1 = 1 打目だけ、2 = 2 打目だけ
+            Engine::Params p;
+            p.surface = c.surf;
+            p.edge = 1;
+            if (c.surf == kDrumSurface) p.shape = 0.5f;
+            p.*c.x = c.a;
+            eng.allSoundOff();
+            int n = 0;
+            x[w] = play(eng, p, 2, [&](double t) {
+                if (n == 0 && t >= 0) { if (w != 2) eng.noteOn(60, 0.7f); ++n; }
+                if (n == 1 && t >= 0.2) { if (w == 0) { eng.noteOn(60, 0.7f); voices[0] = eng.activeVoices(); } else if (w == 1) eng.noteOn(60, 0.7f); ++n; }
+                if (n == 2 && t >= 0.4) { p.*c.x = c.b; eng.setParams(p); ++n; }
+                if (n == 3 && t >= 1.2) { if (w != 1) eng.noteOn(60, 0.7f); if (w == 0) voices[1] = eng.activeVoices(); ++n; }
+            });
+        }
+        double e = 0, r = 0;
+        for (size_t i = size_t(1.2 * SR); i < x[0].size(); ++i) { e += std::pow(double(x[0][i]) - x[1][i] - x[2][i], 2); r += std::pow(double(x[2][i]), 2); }
+        const double err = 10 * std::log10(e / r + 1e-20);
+        check(err < -40 && voices[0] == 1 && voices[1] == 2, std::string("restrike after a change, ") + c.name + ": " + num(err) + " dB from a fresh hit, voices "
+              + std::to_string(voices[0]) + " -> " + std::to_string(voices[1]));
+    }
+}
+
 // ゴング: 同時に 4 枚、同じ鍵は同じ板に重ねる、クリックなし、止める操作、Bloom、サンプルレートによる音量
 void testGong(Engine& eng)
 {
@@ -917,6 +951,8 @@ int main(int argc, char** argv)
     Engine eng;
     eng.init(tab, &tabC);
     eng.setRodTable(tabR);
+    const auto air = readAll(dir + "/tables_clamped/drum_air.bin");
+    eng.setDrumAir(reinterpret_cast<const float*>(air.data()), air.size() / sizeof(float));
     const auto gong = readAll(dir + "/gong/disc.bin");
     check(eng.setGongTable(gong.data(), gong.size()), "gong table loads");
     const auto bundle = readAll(dir + "/rebar/bundle.bin"), rest = readAll(dir + "/rebar/rest.bin");
@@ -928,6 +964,7 @@ int main(int argc, char** argv)
     testStealClick(eng);
     testDrumModes(eng);
     testLowBright(eng);
+    testRestrike(eng);
     testGong(eng);
     testComb(eng);
     testRebar(eng);

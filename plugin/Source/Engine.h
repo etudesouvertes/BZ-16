@@ -589,9 +589,14 @@ public:
         // 縁: 描いた形は計算したときの縁 (Edge を切り替えると計算し直すので、終わるまでは前の縁)。ドラムヘッドは固定。棒は棒の表の組
         const int edge = edgeOf(surf);
         const int axis = axisFor(surf);
+        // Snare と音程合わせは、新しいボイスで鳴らすときに決まる。前の打鍵から変わっていたら、今の値・鍵盤の音程で鳴るよう新しいボイスにする
+        // (音程合わせが変わるのは、縁を固定した板で Morph、ドラムヘッドで Kettle・Air を動かしたとき。1 セント未満なら同じとみなす)
+        auto sameSetup = [this](const Voice& x) {
+            return x.snareAmt == wantedSnare(x) && (x.edge != int(Edge::Clamped) || std::abs(lowestFreq(axisOf(x), restK(), &x) / x.tunedFreq - 1.f) < 5.8e-4f);
+        };
         for (auto& x : voices)
             if (x.active && x.note == note && x.surface == surf && x.edge == edge && x.axis == axis && x.mallet == std::clamp(params.mallet, 0, kNumMallets - 1)
-                && (surf != kCustomSurface || x.slot == curSlot) && x.uniIndex == u && x.uniCount == n) { v = &x; break; }
+                && (surf != kCustomSurface || x.slot == curSlot) && x.uniIndex == u && x.uniCount == n && sameSetup(x)) { v = &x; break; }
         if (!v)
             for (auto& x : voices)
                 if (!x.active) { v = &x; break; }
@@ -638,8 +643,10 @@ public:
             // 縁を固定した板: 曲げると最低モードが大きく上がる (Dome で約 +21 半音) ので、落ち着いた後の形の
             // 最低モードを鍵盤の音程に合わせる (2026-12-11 ユーザー決定。自由端は以前どおり平板の最低モード)。
             // ドラムヘッドは表の最低モードが全段で平板と同じなので、どの Shape でも同じ音程
-            if (v->edge == int(Edge::Clamped))
-                v->ratio = kC4 * std::pow(2.0, (note - 60) / 12.0) / lowestFreq(axisOf(*v), restK(), v);
+            if (v->edge == int(Edge::Clamped)) {
+                v->tunedFreq = lowestFreq(axisOf(*v), restK(), v);
+                v->ratio = kC4 * std::pow(2.0, (note - 60) / 12.0) / v->tunedFreq;
+            }
             // ユニゾンの音程のずれ (Detune を動かしたら startBlock で追う)
             v->uniDetApplied = params.uniDetune;
             if (v->uniPos != 0.f) v->ratio *= std::exp2(double(v->uniPos) * double(params.uniDetune) / 1200.0);
@@ -648,7 +655,7 @@ public:
             if (v->bendSt != 0.f) v->ratio *= std::exp2(double(v->bendSt) / 12.0);
             v->note = note;  // 胴の共鳴の高さに使う
             v->shellBp = {};
-            v->snareAmt = params.snare > 0.f && drumVoice(*v) && !axisOf(*v).snare[0].empty() ? params.snare : 0.f;
+            v->snareAmt = wantedSnare(*v);
             updateShape(*v);
             if (v->snareAmt > 0.f) v->mv.snareRest();  // 線を押し付けたつり合いから始める (打鍵の前に線が鳴らないように)
         }
@@ -952,6 +959,7 @@ private:
         // 胴の鳴り (ドラムヘッド): 膜の押しのける体積の速さ Σ shellQ_m v_m を共鳴体 3 つに通す
         bool shellOn = false;
         float snareAmt = 0;                    // 響き線 (打鍵で決まる。0 なら使わない)
+        float tunedFreq = 1;                   // 縁を固定した板で、鍵盤の音程に合わせたいちばん低いモードの周波数 (C4 に合わせた板での値)
         alignas(32) float shellQ[kMaxModes] {};  // nm より先は使わない (v が 0 なので AVX2 の和で読んでも 0)
         ShellRes shellBp;
     };
@@ -1474,6 +1482,11 @@ private:
     bool drumVoice(const Voice& v) const
     {
         return v.surface == kDrumSurface || (v.surface == kCustomSurface && slots[size_t(v.slot)].drum);
+    }
+    // 今のつまみで、このボイスに張る響き線の量
+    float wantedSnare(const Voice& v) const
+    {
+        return params.snare > 0.f && drumVoice(v) && !axisOf(v).snare[0].empty() ? params.snare : 0.f;
     }
     // 胴の中の空気を入れるか (Drumhead のボイスで、Kettle > 0、その形の値がある)
     bool kettleOn(const Voice& v) const
