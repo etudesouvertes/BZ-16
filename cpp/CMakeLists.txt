@@ -137,6 +137,15 @@ endif()
 enable_testing()
 add_test(NAME regress COMMAND regress ${CMAKE_CURRENT_SOURCE_DIR}/../data)
 
+# 工場プリセットの形を先に計算して data/shapes に書く (プラグインに埋め込む)。check で計算し直して比べる
+add_executable(shapetables tools/shapetables.cpp)
+target_include_directories(shapetables PRIVATE ${BZ16_EXTERNAL}/eigen ${BZ16_EXTERNAL}/spectra/include ${BZ16_EXTERNAL}/CDT/CDT/include)
+target_compile_definitions(shapetables PRIVATE EIGEN_MPL2_ONLY)
+if (MSVC)
+    target_compile_options(shapetables PRIVATE /bigobj)
+endif()
+add_test(NAME shapes COMMAND shapetables ${CMAKE_CURRENT_SOURCE_DIR}/../data ${CMAKE_CURRENT_SOURCE_DIR}/../presets/factory check)
+
 # ゴングの 1 音の確認 (python/gong/check_cpp.py と照合・負荷)
 add_executable(gongcheck tools/gongcheck.cpp)
 # ゴングの音量と負荷 (Engine 経由)

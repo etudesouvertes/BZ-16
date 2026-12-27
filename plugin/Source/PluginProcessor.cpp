@@ -11,7 +11,11 @@
 #include "GongData.h"
 #include "RebarData.h"
 #include "SpringData.h"
+#include "ShapesData.h"
 #include "PluginEditor.h"
+
+#include <filesystem>
+#include <optional>
 
 namespace {
 const char* kAxisResources[] = {"dome_bin", "saddle_bin", "gutter_bin", "free_bin"};
@@ -91,6 +95,12 @@ BZ16Processor::BZ16Processor()
     builder = std::make_unique<bz16::CustomBuilder>(engine, tablesJson, flat, size_t(flatSize), mesh, size_t(meshSize));
     const char* flatC = TablesClampedData::getNamedResource("dome_bin", flatSize);
     builder->setClampedData(tablesJsonC, flatC, size_t(flatSize));
+    // 計算済みの形: 工場プリセットの分は埋め込み、描いた形は PC に保存する
+    for (int i = 0; i < ShapesData::namedResourceListSize; ++i) {
+        const char* bin = ShapesData::getNamedResource(ShapesData::namedResourceList[i], size);
+        builder->addShape(bin, size_t(size));
+    }
+    if (const auto dir = shapeCacheFolder(); dir != juce::File()) builder->setCacheFolder(std::filesystem::path(dir.getFullPathName().toWideCharPointer()));
 
     // 工場出荷のプリセット: ファイル名 "NN Category - Name.bz16" の順に並べ、名前は "Category - Name"
     for (int i = 0; i < FactoryPresets::namedResourceListSize; ++i) {
@@ -866,7 +876,7 @@ void BZ16Processor::setStateInformation(const void* data, int sizeInBytes)
                 if (const auto old = st.getChildWithProperty("id", id); old.isValid()) st.removeChild(old, nullptr);
             if (barBuilder) barBuilder->cancelTune();  // 前の状態での Tune の結果で上書きしない
             apvts.replaceState(st);
-            // 描いた形は保存していないので計算し直す (約10秒。その間 Custom は前の形)
+            // 描いた形の表は状態に入れていないので、PC に保存した結果を読む。なければ計算する (約10秒。その間 Custom は前の形)
             updateCustomFlags();
             builder->setClamped(apvts.getRawParameterValue("edge")->load() > 0.5f);
             builder->setDrum(drumOutlineCustom());
@@ -909,6 +919,22 @@ void BZ16Processor::convertOldSurface(juce::ValueTree& st)
 juce::File BZ16Processor::presetFolder()
 {
     return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Etudes ouvertes/BZ-16/Presets");
+}
+
+static std::optional<juce::File> shapeCacheOverride;
+void BZ16Processor::setShapeCacheFolder(const juce::File& f) { shapeCacheOverride = f; }
+
+juce::File BZ16Processor::shapeCacheFolder()
+{
+    if (shapeCacheOverride) return *shapeCacheOverride;
+#if JUCE_WINDOWS
+    // ローミングしない側 (作り直せるデータで、大きいため)
+    const auto root = juce::File::getSpecialLocation(juce::File::windowsLocalAppData);
+#else
+    const auto root = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory);
+#endif
+    if (root == juce::File()) return {};
+    return root.getChildFile("Etudes ouvertes/BZ-16/ShapeCache");
 }
 
 juce::String BZ16Processor::savePreset(const juce::File& f) const

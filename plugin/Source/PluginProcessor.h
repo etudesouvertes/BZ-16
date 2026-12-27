@@ -74,6 +74,10 @@ public:
     struct FactoryPreset { juce::String name, json; };
     const juce::Array<FactoryPreset>& factoryPresets() const { return factory; }
     static juce::File presetFolder();  // 書類/Etudes ouvertes/BZ-16/Presets
+    // 描いた形の計算結果を保存するフォルダー (%LOCALAPPDATA%/Etudes ouvertes/BZ-16/ShapeCache。消してもよい。次に使うときに計算し直す)。
+    // 試験では setShapeCacheFolder で替える (空のファイルなら保存しない)。その後に作ったプロセッサーから効く
+    static juce::File shapeCacheFolder();
+    static void setShapeCacheFolder(const juce::File& f);
 
     // 縁を固定した板で、打点・収音点の動きやすさが既定の位置の何倍か (Position ページの警告用)
     float edgeCoupling(int i) const { return engine.edgeCoupling(i); }

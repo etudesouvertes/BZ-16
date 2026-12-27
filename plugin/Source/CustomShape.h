@@ -6,11 +6,13 @@
 // 縁 (Edge) を切り替えたら、最後に頼まれた形をその縁で計算し直す (縁を固定した板は表と収音点の位置が別)。
 // ドラムヘッド (Surface: Drumhead) で輪郭を変えているときは、高さの代わりにその輪郭の張力の軸を計算する (縁は固定)。
 // 輪郭が今のもののドラムヘッドは埋め込んだ表で鳴るので計算しない。Custom と Drumhead を切り替えたら計算し直す。
+// 計算の前に、埋め込んだ工場プリセットの形と PC に保存した形 (ShapeCache.h) を探し、あれば計算せずにそれを渡す。
 #pragma once
 #include "../../cpp/src/OutlineMesh.h"
 #include "../../cpp/src/ShellFem.h"
 #include "CustomStatus.h"
 #include "Engine.h"
+#include "ShapeCache.h"
 
 #include <array>
 #include <atomic>
@@ -51,6 +53,20 @@ public:
         std::lock_guard<std::mutex> lk(mx);
         jsonC = tablesJson;
         flatRawC = static_cast<const float*>(flatAxis);
+    }
+
+    // 計算済みの形 (data/shapes、呼び出し側が持ち続けること)。request より前に呼ぶ
+    void addShape(const void* data, size_t bytes)
+    {
+        std::lock_guard<std::mutex> lk(mx);
+        builtins.push_back({data, bytes});
+    }
+
+    // 計算した形を保存する場所 (空なら保存しない)。request より前に1回呼ぶ
+    void setCacheFolder(std::filesystem::path dir, uintmax_t limitBytes = shapecache::kDefaultLimit)
+    {
+        std::lock_guard<std::mutex> lk(mx);
+        folder.set(std::move(dir), limitBytes);
     }
 
     // 縁を固定した板にするか。音を作るスレッドから毎ブロック呼んでよい (ロックなし)。変わったら、作る側が今の形を計算し直す
@@ -143,6 +159,12 @@ private:
         std::vector<double> cands;         // 位置を内側へ寄せる候補 (outline::mapCandidates)
     } base;
 
+    // 計算済みの形 (request より前に決まり、その後は作る側だけが読む)
+    struct Builtin { const void* data; size_t bytes; };
+    std::vector<Builtin> builtins;
+    shapecache::Folder folder;
+    uint64_t sourceHash[2] {};  // 元のデータのハッシュ (自由端・縁を固定した板。0 ならまだ)
+
     mutable std::mutex mx;
     std::condition_variable cv;
     Heights want {};
@@ -213,19 +235,50 @@ private:
         return a;
     }
 
-    void setTableHeader()
+    void setTableHeader(const Base& b)
     {
-        work.parseHeader(base.clamped ? jsonC : json);
-        if (!base.standard) {
-            work.nx = base.nx; work.ny = base.ny;
-            work.x0 = base.x0; work.y0 = base.y0;
+        work.parseHeader(b.clamped ? jsonC : json);
+        if (!b.standard) {
+            work.nx = b.nx; work.ny = b.ny;
+            work.x0 = b.x0; work.y0 = b.y0;
             work.dx = outline::kSpacing;
-            work.flatF0 = base.flatF0;
-            work.scale = kC4 / base.flatF0;
+            work.flatF0 = b.flatF0;
+            work.scale = kC4 / b.flatF0;
         }
     }
 
     const float* flatOf(bool clamped) const { return clamped ? flatRawC : flatRaw; }
+
+    // 輪郭だけから決まるもの (メッシュ・格子・位置)。計算済みの形を読むときもここまでは作る (約 0.02 秒)
+    void prepareGeometry(Base& b, const Outline& o, bool clamped, int modes) const
+    {
+        b.modes = modes;
+        b.outline = o;
+        b.clamped = clamped;
+        b.standard = isStandardOutline(o);
+        const auto def = Engine::Spots::defaults(clamped);
+        b.spots = def;
+        if (b.standard) {
+            b.mesh.load(meshData, meshSize);
+            return;
+        }
+        const auto stdPoly = outline::polygon(outline::standard());
+        b.poly = outline::polygon(anchorsOf(o));
+        b.mesh = outline::makeMesh(b.poly);
+        outline::gridDims(b.mesh.bbox, b.nx, b.ny);
+        b.x0 = b.mesh.bbox[0] - outline::kSpacing;
+        b.y0 = b.mesh.bbox[1] - outline::kSpacing;
+        // 収音点・打点を輪郭に合わせて動かす
+        auto mp = [&](double x, double y, double& ox, double& oy) {
+            const auto q = outline::mapPoint(stdPoly, b.poly, {x, y}, b.mesh.norm);
+            ox = q.x; oy = q.y;
+        };
+        auto& sp = b.spots;
+        mp(def.pickupX, def.pickupY, sp.pickupX, sp.pickupY);
+        mp(def.strikeX, def.strikeY, sp.strikeX, sp.strikeY);
+        mp(def.pickupRX, def.pickupRY, sp.pickupRX, sp.pickupRY);
+        b.cands = outline::mapCandidates(b.poly, b.mesh.norm);
+    }
 
     // 輪郭の準備 (輪郭と縁が前と同じなら何もしない)
     // drum: ドラムヘッド用 (モード数が違うので、同じ輪郭の板の準備とは別に作り直す)
@@ -234,31 +287,19 @@ private:
         const int M = drum ? ShellFem::kDrumModes : work.nModes, S = work.nSteps, X = drum ? ShellFem::kDrumExtra : kExtra;
         if (!(base.valid && base.outline == o && base.clamped == clamped && base.modes == M)) {
             base = Base {};
-            base.modes = M;
-            base.outline = o;
-            base.clamped = clamped;
-            base.standard = isStandardOutline(o);
-            const auto def = Engine::Spots::defaults(clamped);
+            prepareGeometry(base, o, clamped, M);
             if (base.standard) {
-                base.mesh.load(meshData, meshSize);
-                base.spots = def;
-                setTableHeader();
+                setTableHeader(base);
                 base.flatAxis.assign(flatOf(clamped), flatOf(clamped) + work.axisFloats());
                 // 全段に平板を写す (段 0 以外は使わないが、高さが平らな形の軸としても使う)
                 replicateStep0(base.flatAxis, M, S);
             } else {
-                const auto stdPoly = outline::polygon(outline::standard());
-                const auto poly = outline::polygon(anchorsOf(o));
-                base.mesh = outline::makeMesh(poly);
                 base.fem = std::make_unique<ShellFem>();
                 base.fem->stop = &stopping;
                 base.fem->init(base.mesh, clamped);
                 ++initDone;
                 const auto fr = drum ? base.fem->drumFlat(M + X) : base.fem->flatModes(M + X);  // 出発ブロックも同時にできる
                 ++initDone;
-                outline::gridDims(base.mesh.bbox, base.nx, base.ny);
-                base.x0 = base.mesh.bbox[0] - outline::kSpacing;
-                base.y0 = base.mesh.bbox[1] - outline::kSpacing;
                 base.flatF0 = fr.freqs[0];
                 const int G = base.mesh.ng, ME = M + X;
                 base.flatAxis.assign((size_t(2) + size_t(G)) * S * M, 0.f);
@@ -269,18 +310,6 @@ private:
                     for (int g = 0; g < G; ++g) base.flatAxis[size_t(2) * S * M + size_t(g) * M + m] = float(fr.values[size_t(g) * ME + m]);
                 }
                 replicateStep0(base.flatAxis, M, S);
-                // 収音点・打点を輪郭に合わせて動かす
-                auto mp = [&](double x, double y, double& ox, double& oy) {
-                    const auto q = outline::mapPoint(stdPoly, poly, {x, y}, base.mesh.norm);
-                    ox = q.x; oy = q.y;
-                };
-                auto& sp = base.spots;
-                mp(def.pickupX, def.pickupY, sp.pickupX, sp.pickupY);
-                mp(def.strikeX, def.strikeY, sp.strikeX, sp.strikeY);
-                mp(def.pickupRX, def.pickupRY, sp.pickupRX, sp.pickupRY);
-                base.poly = poly;
-                base.cands = outline::mapCandidates(poly, base.mesh.norm);
-                setTableHeader();
             }
             base.valid = true;
         }
@@ -292,7 +321,7 @@ private:
             base.fem->flatStart(M + X);
             ++initDone;
         }
-        setTableHeader();
+        setTableHeader(base);
     }
 
     static void replicateStep0(std::vector<float>& ax, int M, int S)
@@ -306,6 +335,39 @@ private:
             std::copy(ax.begin() + std::ptrdiff_t(2 * SM), ax.begin() + std::ptrdiff_t(2 * SM + G * M),
                       ax.begin() + std::ptrdiff_t(2 * SM + size_t(s) * G * M));
         }
+    }
+
+    uint64_t sourceOf(bool clamped)
+    {
+        auto& v = sourceHash[clamped ? 1 : 0];
+        if (v == 0) {
+            ShapeTable t;
+            t.parseHeader(clamped ? jsonC : json);
+            // 見出しは値で比べる (文字列だと、改行の違いだけで変わる)
+            const double hd[] {double(t.nx), double(t.ny), double(t.nSteps), double(t.nModes), t.x0, t.y0, t.dx, t.flatF0};
+            v = shapecache::hashBytes(hd, sizeof hd);
+            v = shapecache::hashBytes(flatOf(clamped), t.axisFloats() * sizeof(float), v);
+            v = shapecache::hashBytes(meshData, meshSize, v);
+        }
+        return v;
+    }
+
+    // 計算済みの形があれば渡す (埋め込み、PC の順)
+    bool publishStored(const shapecache::Key& key, const Heights& h, const Outline& o, bool clamped, int modes, std::chrono::steady_clock::time_point t0)
+    {
+        shapecache::Entry e;
+        bool found = false;
+        for (const auto& b : builtins)
+            if ((found = shapecache::parse(b.data, b.bytes, key, e))) break;
+        if (!found && !folder.load(key, e)) return false;
+        Base g;  // 計算用の base は残す (その輪郭の続きの計算に使えるように)
+        prepareGeometry(g, o, clamped, modes);
+        g.flatF0 = e.flatF0;
+        setTableHeader(g);
+        if (e.nx != work.nx || e.ny != work.ny || e.steps != work.nSteps || e.modes != modes) return false;
+        work.addAxis("custom", e.blob.data(), e.blob.size() * sizeof(float));
+        publishShape(g, h, o, false, t0);
+        return true;
     }
 
     void build(const Heights& h, const Outline& o)
@@ -330,12 +392,19 @@ private:
             std::lock_guard<std::mutex> lk(mx);
             baseRun = !sameBase ? !standard || !flat : (!flat && !base.fem);
         }
+        // 計算済みの形があれば、それを渡して終わる (標準の輪郭の平板は計算が要らない)
+        shapecache::Key key;
+        const bool storable = !(flat && standard) && shapecache::makeKey(h, o, drum, clamped, sourceOf(clamped), key);
+        if (storable && publishStored(key, h, o, clamped, M, t0)) return;
+        auto store = [&](const std::vector<float>& blob) {
+            if (storable && !stopping) folder.save(key, {work.nx, work.ny, M, S, work.flatF0, blob});
+        };
         prepareBase(o, clamped, !flat, drum);
 
         const char* axis = "custom";
         if (flat) {
             work.addAxis(axis, base.flatAxis.data(), base.flatAxis.size() * sizeof(float));
-            publishShape(h, o, false, t0);
+            if (publishShape(base, h, o, false, t0)) store(base.flatAxis);
             return;
         }
         const float* flatF = base.flatAxis.data();
@@ -356,7 +425,7 @@ private:
             const auto blob = solve({S / 2, S - 1});
             if (blob.empty()) return;
             work.addAxis(axis, blob.data(), blob.size() * sizeof(float));
-            if (!publishShape(h, o, true, t0)) return;
+            if (!publishShape(base, h, o, true, t0)) return;
         }
         if (newer) return;  // 新しい形が来ていたら、仕上げはしない
         // 2) 仕上げ: 残りの段を解き、全段で追跡し直す (k=0.5・1 は解き直さない)
@@ -364,12 +433,12 @@ private:
             const auto blob = solve({});
             if (blob.empty()) return;
             work.addAxis(axis, blob.data(), blob.size() * sizeof(float));
+            if (publishShape(base, h, o, false, t0)) store(blob);  // 音を先に渡し、その後で保存する
         }
-        publishShape(h, o, false, t0);
     }
 
     // work の "custom" 軸を空いた枠に書いて音源に渡し、状態を更新する (終了を頼まれたら false)
-    bool publishShape(const Heights& h, const Outline& o, bool preview, std::chrono::steady_clock::time_point t0)
+    bool publishShape(const Base& b, const Heights& h, const Outline& o, bool preview, std::chrono::steady_clock::time_point t0)
     {
         if (stopping) return false;
         // 空いた枠を待つ (長く押さえたままの音が古い枠を使っている間)
@@ -381,12 +450,12 @@ private:
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
-        engine.writeSlot(slot, work, "custom", base.spots, base.standard ? nullptr : &base.poly,
-                         base.standard ? nullptr : &base.cands, base.clamped, builtDrum);
+        engine.writeSlot(slot, work, "custom", b.spots, b.standard ? nullptr : &b.poly,
+                         b.standard ? nullptr : &b.cands, b.clamped, builtDrum);
         engine.publish(slot);
         // 全段を渡した形を覚える (試し鳴らしは途中なので覚えない)
         pubValid = !preview;
-        pubH = h; pubO = o; pubClamped = base.clamped; pubDrum = builtDrum;
+        pubH = h; pubO = o; pubClamped = b.clamped; pubDrum = builtDrum;
         const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         std::lock_guard<std::mutex> lk(mx);
         st.ready = true;
@@ -394,7 +463,7 @@ private:
         st.heights = h;
         st.outline = o;
         st.preview = preview;
-        st.clamped = base.clamped;
+        st.clamped = b.clamped;
         st.drum = builtDrum;
         if (preview) {
             st.previewSeconds = sec;

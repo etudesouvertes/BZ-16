@@ -766,6 +766,56 @@ void testShapeFailure(Engine& eng, const std::string& dir)
     b.request(h, standardOutline());
     check(idle() && !b.status().failed, "the failure notice goes away with a shape that needs no computation");
 }
+// 計算結果のファイル (ShapeCache.h): 条件の違い・壊れたファイル・上限
+void testShapeFiles()
+{
+    namespace sc = shapecache;
+    const auto dir = std::filesystem::temp_directory_path() / ("bz16-regress-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    sc::Entry e, r;
+    e.nx = e.ny = 10; e.modes = 4; e.steps = 3; e.flatF0 = 200;
+    e.blob.assign(size_t(102 * 12), 1.f);
+    CustomHeights h {}, h2 {};
+    h[0] = 0.1234; h2[0] = 0.1235;
+    auto o = standardOutline();
+    sc::Key k, x;
+    check(sc::makeKey(h, o, false, false, 7, k), "a shape rounded to the saved digits can be stored");
+    h2[1] = 0.12345;
+    check(!sc::makeKey(h2, o, false, false, 7, x), "a shape with more digits is not stored");
+    h2[1] = 0;
+    sc::Folder f;
+    check(!f.save(k, e) && !f.load(k, r), "nothing is stored without a folder");
+    f.set(dir);
+    check(f.save(k, e) && f.load(k, r) && r.blob == e.blob && r.flatF0 == e.flatF0 && r.nx == 10, "a stored shape is read back");
+    int hits = 0;
+    auto other = [&](const sc::Key& q) { if (f.load(q, r)) ++hits; };
+    sc::makeKey(h2, o, false, false, 7, x); other(x);  // 高さ
+    sc::makeKey(h, o, false, true, 7, x); other(x);    // 縁
+    sc::makeKey(h, o, true, true, 7, x); other(x);     // ドラムヘッド
+    sc::makeKey(h, o, false, false, 8, x); other(x);   // 元のデータ
+    x = k; ++x.version; other(x);                      // 計算方法の版
+    // 名前だけ合っていて中身が別の形のもの
+    std::filesystem::copy_file(dir / sc::Folder::fileName(k), dir / sc::Folder::fileName(x));
+    other(x);
+    check(hits == 0, "a shape stored for other conditions is not used");
+    sc::Entry bad = e;
+    bad.blob[500] = std::numeric_limits<float>::quiet_NaN();
+    f.save(k, bad);
+    check(!f.load(k, r), "a table with NaN is not used");
+    // 上限: 3 つ分。最後に使ったものは残る
+    std::filesystem::remove_all(dir);
+    const auto one = sizeof(sc::Header) + e.blob.size() * sizeof(float);
+    f.set(dir, 3 * one);
+    sc::Key ks[5];
+    for (int i = 0; i < 5; ++i) {
+        h[0] = 0.1 * (i + 1);
+        sc::makeKey(h, o, false, false, 7, ks[i]);
+        if (i == 3) f.load(ks[0], r);  // 0 を使う
+        f.save(ks[i], e);
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    }
+    check(f.load(ks[0], r) && !f.load(ks[1], r) && !f.load(ks[2], r) && f.load(ks[3], r) && f.load(ks[4], r), "the least recently used shapes are removed over the limit");
+    std::filesystem::remove_all(dir);
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -796,6 +846,7 @@ int main(int argc, char** argv)
     testEffects();
     testDrive();
     eng.prepare(SR);
+    testShapeFiles();
     testBarTune(eng, dir);
     testShapeFailure(eng, dir);
     std::printf("%d failure(s)\n", failures);

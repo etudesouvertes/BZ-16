@@ -68,7 +68,7 @@ A clamped plate rises a lot in pitch when it bends. At Morph 1 its lowest mode g
 
 - The pitch is matched to the key using the shape at the moment you play, so if you set Morph before playing, the note is in tune.
 - Moving Morph while a note sounds moves its pitch a lot (more than an octave and a half on Dome). This is how the plate behaves.
-- Edge is fixed when you play a note. With the Plate Custom shape, switching Edge recomputes the drawn shape (a few seconds to about 10 seconds; until then it plays with the previous edge).
+- Edge is fixed when you play a note. With the Plate Custom shape, switching Edge recomputes the drawn shape (a few seconds to about 10 seconds; until then it plays with the previous edge). A shape that has been computed before switches right away.
 
 ### Drum
 
@@ -78,7 +78,7 @@ The **Drum** body is a flat plate with a clamped edge under tension. Like a drum
 - Turning Morph does not change the pitch: the lowest mode stays at the pitch of the key and only the overtones change. A real drum goes up in pitch when tightened, but here that would move the note by several octaves as Morph changes.
 - The edge is always clamped (Edge is not shown).
 - **Shape** (Drum shape) selects the outline of the membrane. **Standard** is the rounded square; **Custom** is the outline drawn on the Shape page (you can make a round drum, for example). The heights are not used.
-  - With a Custom outline, the membrane for that outline is computed (about 25 to 30 seconds; until then it plays the rounded square membrane). The Shape page shows the progress.
+  - With a Custom outline, the membrane for that outline is computed (about 20 to 30 seconds for a new outline; until then it plays the rounded square membrane). The Shape page shows the progress.
   - The drawn outline is shared with the Plate Custom shape. Switching between the Plate Custom and the Drum Custom also recomputes.
 - The air around the head can be approximated with Air, and the air inside a closed shell with Kettle (both on the Modulation page). The ring of the shell itself (a wooden or metal tube) can be added with Shell. With Air Off it sounds more metallic than a real drum.
 
@@ -342,8 +342,12 @@ The calculation starts shortly after you release the mouse. It takes from a few 
 
 - You can keep playing during the calculation. A rough version becomes playable first ("Preview playing"), and the exact shape replaces it when it is finished.
 - When it is finished, "Ready (seconds)" appears.
-- The drawn shape is also computed again when a project is opened. Until it is ready, Custom plays a flat plate.
-- When your DAW renders offline, BZ-16 waits for the drawn shape before it renders (the render may seem to pause for a few seconds to about 30 seconds at the start). It does not wait in a real-time render, so start one after "Ready" appears.
+- The result is stored on this computer. When the same shape is used again, for example when you open a project or a preset, it plays without waiting for the calculation.
+  - The folder is `%LOCALAPPDATA%\Etudes ouvertes\BZ-16\ShapeCache` (paste it into the address bar of File Explorer to open it). When it grows beyond 200 MB, the least recently used shapes are removed.
+  - You can delete this folder. The shapes in your projects and presets are not lost; they are computed again the next time you use them.
+  - On another computer, a project's drawn shape is computed once. Until it is ready, Custom plays a flat plate.
+- The shapes of the factory presets are already computed, so there is no wait.
+- When your DAW renders offline, BZ-16 waits for the drawn shape before it renders (with a shape that has not been computed yet, the render may seem to pause for a few seconds to about 30 seconds at the start). It does not wait in a real-time render, so start one after "Ready" appears.
 - Switching Edge also recomputes the drawn shape for that edge. For a clamped shape, the "Ready" line says "clamped edge".
 
 ### 3D view
@@ -660,7 +664,7 @@ Select them with "Factory..." in the top row. They also appear in your DAW's pro
 - **Mallet:** struck sounds.
 - **Morph:** sounds whose shape changes as they play, through Morph or Modulation. With Pressure Gong, hold a key and press harder (aftertouch), or raise the modulation wheel, to bend the plate.
 - **Bar, Rod:** bars and rods (Marimba Bar, Xylophone, Glockenspiel, Tuning Fork, Triangle, Clock Coil and others). Deep Marimba suits the low keys and Glockenspiel the high keys. Muted Triangle stops when you release the key.
-- **Drum:** Drum sounds, using Tension bend, Air, Kettle, Shell, Snare and Release mute (Timpani, Wood Tom, Snare, Conga and others). The round ones take about 25 to 30 seconds of computing after you select them before they sound with their outline.
+- **Drum:** Drum sounds, using Tension bend, Air, Kettle, Shell, Snare and Release mute (Timpani, Wood Tom, Snare, Conga and others).
 
 - **Gong:** gongs. Hit Great Gong hard on the low keys (around C2). Slow Bloom breaks up over about two seconds after the hit. Dark Plate breaks up when you use the mod wheel or aftertouch. Choked Gong suits the high keys (C5 and up) and stops when you release the key.
 - **Comb:** music boxes, from a tiny hand crank (Hand Crank, Tabletop Crank) to a wooden case (Wooden Music Box), a large cabinet (Grand Music Box) and two combs (Twin Combs). Felt Teeth is a soft sound, with the teeth tapped with felt.

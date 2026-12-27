@@ -333,6 +333,119 @@ void testDestroy()
     }
 }
 
+// 計算済みの形: 工場プリセットは埋め込んだ表、描いた形は PC に保存した表で、計算を待たずに同じ音で鳴る
+void testShapeCache()
+{
+    using File = juce::File;
+    const auto dir = File::getSpecialLocation(File::tempDirectory).getChildFile("bz16-cache-" + juce::Uuid().toString());
+    auto files = [&](const char* pat) { return dir.findChildFiles(File::findFiles, false, pat); };
+    auto settle = [](BZ16Processor& p) {  // 計算が止まるまでの時間 (秒)
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        auto last = t0;
+        while (juce::Time::getMillisecondCounterHiRes() - last < 250) {  // 縁・ドラムヘッドの切り替えは 0.1 秒ごとに見る
+            play(p, 0.01, {});
+            if (p.customStatus().busy) last = juce::Time::getMillisecondCounterHiRes();
+            juce::Thread::sleep(2);
+        }
+        return (last - t0) / 1000;
+    };
+
+    {  // 工場プリセット: どれも計算しない
+        double worst = 0;
+        juce::String at;
+        int preview = 0, failed = 0;
+        auto p = make();
+        for (int i = 0; i < p->factoryPresets().size(); ++i) {
+            p->loadFactoryPreset(i);
+            const double s = settle(*p);
+            if (s > worst) { worst = s; at = p->factoryPresets()[i].name; }
+            const auto st = p->customStatus();
+            if (st.preview || st.previewSeconds > 0) ++preview;
+            if (st.failed) ++failed;
+        }
+        check(worst < 1.5 && !preview && !failed, "factory presets need no calculation: " + juce::String(worst, 2) + " s at worst (" + at + ")");
+    }
+
+    BZ16Processor::Heights h {};
+    h[0] = 1; h[5] = -0.4;
+    auto wide = bz16::standardOutline();
+    for (int i = 0; i < 16; i += 2) wide[size_t(i)] *= 1.3;
+    auto run = [&](const std::function<void(BZ16Processor&)>& setup, double& sec) {
+        auto p = make(true);
+        setup(*p);
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        play(*p, 0.01, {});  // オフラインなので、形ができるまで待つ
+        sec = (juce::Time::getMillisecondCounterHiRes() - t0) / 1000;
+        return play(*p, 1, {{0.1, on(60)}});
+    };
+    auto plate = [&](BZ16Processor& p) { set(p, "plateshape", 4); set(p, "shape", 1); p.setCustomShape(h, wide); };
+    auto flat = [&](BZ16Processor& p) { set(p, "plateshape", 4); p.setCustomShape({}, wide); };
+    auto clamped = [&](BZ16Processor& p) { set(p, "edge", 1); set(p, "plateshape", 4); set(p, "shape", 1); p.setCustomHeights(h); };
+    auto drum = [&](BZ16Processor& p) { set(p, "body", 1); set(p, "drumshape", 1); set(p, "shape", 0.5f); p.setCustomShape({}, wide); };
+    struct Case { const char* name; std::function<void(BZ16Processor&)> set; };
+    double a = 0, b = 0, c = 0;
+    int want = 0;
+    for (const auto& k : std::vector<Case> {{"plate", plate}, {"flat plate", flat}, {"clamped plate", clamped}, {"drum", drum}}) {
+        BZ16Processor::setShapeCacheFolder({});
+        const auto ref = run(k.set, a);
+        BZ16Processor::setShapeCacheFolder(dir);
+        const auto first = run(k.set, b);  // 計算して保存する
+        const auto again = run(k.set, c);  // 読むだけ
+        check(ref == first && first == again && b > 1 && c < 1 && files("*.bzshape").size() == ++want,
+              juce::String("stored shape sounds the same, ") + k.name + ": " + num(a) + " s, " + num(b) + " s, then " + juce::String(c, 2) + " s");
+    }
+
+    // 平らな板 (計算が短い) のファイルを壊しても、計算し直して同じ音で鳴り、ファイルも直る
+    BZ16Processor::setShapeCacheFolder({});
+    const auto ref = run(flat, a);
+    BZ16Processor::setShapeCacheFolder(dir);
+    dir.deleteRecursively();
+    run(flat, a);
+    const auto f = files("*.bzshape")[0];
+    juce::MemoryBlock good;
+    f.loadFileAsData(good);
+    for (const char* how : {"truncated", "damaged", "empty"}) {
+        auto bad = good;
+        if (how[0] == 't') bad.setSize(good.getSize() / 2);
+        else if (how[0] == 'e') bad.setSize(0);
+        else static_cast<char*>(bad.getData())[good.getSize() / 2] ^= 1;
+        f.replaceWithData(bad.getData(), bad.getSize());
+        const auto x = run(flat, b);
+        juce::MemoryBlock now;
+        f.loadFileAsData(now);
+        check(x == ref && b > 1 && now == good, juce::String(how) + " file is calculated again and repaired: " + num(b) + " s");
+    }
+
+    // 同じ形を 3 つが同時に計算して保存する
+    dir.deleteRecursively();
+    {
+        std::vector<std::unique_ptr<BZ16Processor>> ps;
+        for (int i = 0; i < 3; ++i) { ps.push_back(make()); flat(*ps.back()); }
+        for (auto& p : ps) settle(*p);
+        juce::MemoryBlock now;
+        if (files("*.bzshape").size() == 1) files("*.bzshape")[0].loadFileAsData(now);
+        check(now == good && files("*.tmp").isEmpty(), "three plug-ins can store the same shape at once");
+    }
+
+    // 計算の途中で消しても、途中の結果は残らない
+    dir.deleteRecursively();
+    {
+        auto p = make();
+        plate(*p);
+        for (int i = 0; i < 2000 && !p->customStatus().preview; ++i) { play(*p, 0.01, {}); juce::Thread::sleep(5); }
+        const bool previewing = p->customStatus().preview;
+        p.reset();
+        check(previewing && files("*").isEmpty(), "nothing is stored when the plug-in is removed half way");
+    }
+
+    // 書けない場所 (同じ名前のファイルがある) でも鳴る
+    dir.deleteRecursively();
+    dir.replaceWithText("x");
+    check(run(flat, b) == ref && dir.loadFileAsString() == "x", "an unwritable folder does not stop the sound");
+    dir.deleteFile();
+    BZ16Processor::setShapeCacheFolder({});
+}
+
 // ゴング・オルゴール: 保存して読み込んでも同じ音で鳴る
 // 画面の鍵盤: PC キーの 2 段、オクターブの移動、フォーカスを失ったとき、プロジェクトへの保存
 void testKeyboard()
@@ -673,6 +786,8 @@ int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
     const juce::String only = argc > 1 ? argv[1] : "";
+    const auto cacheDefault = BZ16Processor::shapeCacheFolder().getFullPathName().replaceCharacter('\\', '/');
+    BZ16Processor::setShapeCacheFolder({});  // PC に保存した形は使わない (いつも計算から試す。ユーザーの保存も汚さない)
     if (only == "snap" && argc > 3)
         return snapshot(juce::File::getCurrentWorkingDirectory().getChildFile(juce::String(argv[2])), juce::String(argv[3]).getIntValue(),
                         argc > 4 ? juce::String(argv[4]).getIntValue() : -1, argc > 5 ? argv[5] : "", argc > 6 ? argv[6] : "");
@@ -682,8 +797,12 @@ int main(int argc, char** argv)
                       juce::String(argv[6]).getDoubleValue(), argc > 7 ? juce::String(argv[7]).getFloatValue() : 0.8f);
     }
     if (only.isEmpty() || only == "destroy") testDestroy();
-    if (only != "destroy" && !only.startsWith("offline")) { testStartsAsFirstPreset(); testKeyboard(); testArp(); testBend(); testAftertouch(); testPedal(); testOldFiles(); testNewBody(4, bz16::kGongSurface, "gong"); testNewBody(5, bz16::kCombSurface, "comb"); testNewBody(6, bz16::kRebarSurface, "rebar"); testNewBody(7, bz16::kSpringSurface, "spring"); }
-    if (only != "midi" && only != "destroy") testOffline(only.getTrailingIntValue());
+    if (only.isEmpty() || only == "cache") {
+        check(cacheDefault.endsWith("AppData/Local/Etudes ouvertes/BZ-16/ShapeCache"), "shapes are stored in the local application data folder");
+        testShapeCache();
+    }
+    if (only != "destroy" && only != "cache" && !only.startsWith("offline")) { testStartsAsFirstPreset(); testKeyboard(); testArp(); testBend(); testAftertouch(); testPedal(); testOldFiles(); testNewBody(4, bz16::kGongSurface, "gong"); testNewBody(5, bz16::kCombSurface, "comb"); testNewBody(6, bz16::kRebarSurface, "rebar"); testNewBody(7, bz16::kSpringSurface, "spring"); }
+    if (only != "midi" && only != "destroy" && only != "cache") testOffline(only.getTrailingIntValue());
     std::printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;
 }

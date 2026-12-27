@@ -87,6 +87,14 @@ juce_add_binary_data(BZ16Spring
     SOURCES data/spring/coils.bin)
 target_link_libraries(BZ16 PUBLIC BZ16Spring)
 
+# 工場プリセットの形の計算結果 (cpp/tools/shapetables が作る)。プリセットを選んだときに計算を待たないため
+file(GLOB BZ16_SHAPES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/data/shapes/*.bzshape)
+juce_add_binary_data(BZ16Shapes
+    HEADER_NAME ShapesData.h
+    NAMESPACE ShapesData
+    SOURCES ${BZ16_SHAPES})
+target_link_libraries(BZ16 PUBLIC BZ16Shapes)
+
 # 工場出荷のプリセット (python/make_factory_presets.py が作る presets/factory/NN Category - Name.bz16、中身は JSON)
 file(GLOB BZ16_FACTORY_PRESETS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/presets/factory/*.bz16)
 # About の画面のロゴ (Études ouvertes のロゴ。ライセンスの対象外、Resources/Icons/README.md)
@@ -149,6 +157,7 @@ add_test(NAME proctest_midi COMMAND BZ16_ProcTest midi)
 add_test(NAME proctest_offline1 COMMAND BZ16_ProcTest offline1)
 add_test(NAME proctest_offline2 COMMAND BZ16_ProcTest offline2)
 add_test(NAME proctest_destroy COMMAND BZ16_ProcTest destroy)
+add_test(NAME proctest_cache COMMAND BZ16_ProcTest cache)
 
 # 紹介動画の書き出し (台本どおりに本物の音源と画面を動かす)。tools/make_promo.py から使う
 juce_add_console_app(BZ16_PromoRender PRODUCT_NAME "BZ16_PromoRender")
