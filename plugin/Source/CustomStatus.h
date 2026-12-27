@@ -9,16 +9,19 @@ namespace bz16 {
 using CustomHeights = std::array<double, 16>;  // Hc[i][j] (i が x 方向)、-1〜1
 using CustomOutline = std::array<double, 16>;  // 輪郭のアンカー点 8つ (x0, y0, x1, y1, ...)。大きさと位置は計算時に正規化する
 
-// 今の輪郭 (角の丸い正方形。curved.outline = ring([1, 1.25] * 4))
+// 今の輪郭 (角の丸い正方形、outline::standard)
 inline CustomOutline standardOutline()
 {
     CustomOutline o {};
-    for (int i = 0; i < 8; ++i) {
-        const double th = 2 * 3.14159265358979323846 * i / 8, r = (i % 2) ? 1.25 : 1.0;
-        o[size_t(2 * i)] = std::cos(th) * r;
-        o[size_t(2 * i + 1)] = std::sin(th) * r;
-    }
+    const auto a = outline::standard();
+    for (size_t i = 0; i < a.size(); ++i) { o[2 * i] = a[i].x; o[2 * i + 1] = a[i].y; }
     return o;
+}
+inline outline::Anchors toAnchors(const CustomOutline& o)
+{
+    outline::Anchors a;
+    for (size_t i = 0; i < a.size(); ++i) a[i] = {o[2 * i], o[2 * i + 1]};
+    return a;
 }
 
 inline bool isStandardOutline(const CustomOutline& o)
@@ -32,9 +35,7 @@ inline bool isStandardOutline(const CustomOutline& o)
 // 輪郭として受け付けるか (メッシュと同じ細かさで自己交差しない・細すぎない。outline::validAnchors)
 inline bool isValidOutline(const CustomOutline& o)
 {
-    outline::Anchors a;
-    for (int i = 0; i < outline::kAnchors; ++i) a[size_t(i)] = {o[size_t(2 * i)], o[size_t(2 * i + 1)]};
-    return outline::validAnchors(a);
+    return outline::validAnchors(toAnchors(o));
 }
 
 struct CustomStatus {

@@ -2,7 +2,7 @@
 // 左に板の図 (今の形の高さで色分け。印をドラッグ、ダブルクリックで初期位置)、右に点ごとの X・Y つまみ。つまみと印は同じパラメーターにつながる。
 // 位置のパラメーターは今の輪郭 (角の丸い正方形) の上の座標 (cm)。Custom で輪郭を変えているときは、
 // 音源と同じ写し方 (outline::mapPointFast) で輪郭に合わせて表示し、ドラッグは逆向きに写して書く。
-// Surface が Bar・Rod のときは棒を描き、位置は固定 (動かせない。2026-12-14 ユーザー決定)。Bar は横から見た裏の削り、Rod は斜めから見た形。
+// Body が Bar・Rod のときは棒を描き、位置は固定 (動かせない。2026-12-14 ユーザー決定)。Bar は横から見た裏の削り、Rod は斜めから見た形。
 #pragma once
 #include "PluginProcessor.h"
 #include "SurfacePreview.h"
@@ -72,7 +72,7 @@ private:
     juce::Label pickupLabel;
     std::unique_ptr<ComboAttachment> pickupAttachment;
     juce::Label warning, hint;
-    SurfacePreview surface;  // 板の塗り (今の Surface を変形量で曲げた形の高さ)
+    SurfacePreview surface;  // 板の塗り (今の形を変形量で曲げた形の高さ)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PositionView)
 };

@@ -4,6 +4,11 @@ project(BZ16 VERSION 0.1.0)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# 実行時ライブラリを静的に入れる (Visual C++ 再頒布可能パッケージなしで動くように)
+if (NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 add_subdirectory(external/JUCE)
 
 juce_add_plugin(BZ16
@@ -95,14 +100,14 @@ juce_add_binary_data(BZ16Shapes
     SOURCES ${BZ16_SHAPES})
 target_link_libraries(BZ16 PUBLIC BZ16Shapes)
 
-# 工場出荷のプリセット (python/make_factory_presets.py が作る presets/factory/NN Category - Name.bz16、中身は JSON)
-file(GLOB BZ16_FACTORY_PRESETS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/presets/factory/*.bz16)
 # About の画面のロゴ (Études ouvertes のロゴ。ライセンスの対象外、Resources/Icons/README.md)
 juce_add_binary_data(BZ16Brand
     HEADER_NAME BrandData.h
     NAMESPACE BrandData
     SOURCES Resources/Icons/etudesouvertes-mark-white.svg)
 
+# 工場出荷のプリセット (python/make_factory_presets.py が作る presets/factory/NN Category - Name.bz16、中身は JSON)
+file(GLOB BZ16_FACTORY_PRESETS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/presets/factory/*.bz16)
 juce_add_binary_data(BZ16Presets
     HEADER_NAME FactoryPresets.h
     NAMESPACE FactoryPresets
@@ -131,6 +136,14 @@ if(MSVC)
     target_compile_options(BZ16 PRIVATE /utf-8 /arch:AVX2 /bigobj)
 endif()
 
+# AVX2 のない CPU で落ちる前に止める。AVX2 なしで組むため、本体 (BZ16) ではなく VST3・Standalone の側に入れる
+target_sources(BZ16_VST3 PRIVATE plugin/Source/CpuCheck.cpp)
+target_sources(BZ16_Standalone PRIVATE plugin/Source/CpuCheck.cpp)
+target_compile_definitions(BZ16_Standalone PRIVATE BZ16_CPUCHECK_DIALOG)
+if(MSVC)
+    set_source_files_properties(plugin/Source/CpuCheck.cpp PROPERTIES COMPILE_OPTIONS "/utf-8")
+endif()
+
 target_link_libraries(BZ16
     PRIVATE
         juce::juce_audio_utils
@@ -157,6 +170,7 @@ add_test(NAME proctest_midi COMMAND BZ16_ProcTest midi)
 add_test(NAME proctest_offline1 COMMAND BZ16_ProcTest offline1)
 add_test(NAME proctest_offline2 COMMAND BZ16_ProcTest offline2)
 add_test(NAME proctest_destroy COMMAND BZ16_ProcTest destroy)
+set_tests_properties(proctest_destroy PROPERTIES RUN_SERIAL TRUE)  # 止まるまでの実時間を測るので、ほかの試験と同時に走らせない
 add_test(NAME proctest_cache COMMAND BZ16_ProcTest cache)
 
 # 紹介動画の書き出し (台本どおりに本物の音源と画面を動かす)。tools/make_promo.py から使う

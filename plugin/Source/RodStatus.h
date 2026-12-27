@@ -8,6 +8,7 @@ namespace bz16 {
 struct RodStatus {
     bool busy = false;                     // 計算中
     bool ready = false;                    // 1 つでも渡した形がある
+    bool failed = false;                   // 直近の計算に失敗した (前の形のまま鳴っている)
     RodCtrl ctrl {};                       // いま鳴っている (渡した) 形
     double seconds = 0;                    // 直近の計算時間
     std::vector<float> freqs;              // いま鳴っている形の周波数 (Hz、いちばん低いモードを C4 に。使うモードだけ)

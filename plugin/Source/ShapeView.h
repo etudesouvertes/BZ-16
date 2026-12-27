@@ -26,8 +26,7 @@ private:
 
     // 輪郭の正規化 (面積と位置をそろえる変換)。ドラッグ中は固定して、点が指に付いてくるようにする
     struct Norm { double scale = 1, sx = 0, sy = 0; };
-    // 画面への写し方 (m → 画素)。ドラッグ中は固定する
-    // m → 画素の倍率 (sx・sy)。Height では制御点が正方形に並ぶよう縦横を別々に伸ばす (見え方だけ)。Outline では同じ倍率
+    // 画面への写し方 (ドラッグ中は固定する)。sx・sy は m → 画素の倍率。Height では制御点が正方形に並ぶよう縦横を別々に伸ばす (見え方だけ)。Outline では同じ倍率
     struct View { double sx = 1, sy = 1, mx = 0, my = 0; float cx = 0, cy = 0; };
 
     void timerCallback() override;
@@ -41,7 +40,7 @@ private:
     juce::Point<float> anchorPos(int i) const;               // 輪郭のアンカー点
     int hitHeightPoint(juce::Point<float> p) const;
     int hitAnchor(juce::Point<float> p) const;
-    void selectCustomSurface(bool outlineOnly = false);
+    void selectCustomSurface();
     void setMode(Mode m);
     bool built() const;
 

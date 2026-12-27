@@ -8,6 +8,7 @@
 // 太鼓の膜 (厚さ 0.25mm の樹脂、約 0.35 kg/m²) にしたものとして、質量比 kMassRatio をかける。
 // 周波数は C4 に合わせた値 (表の scale 込み) で計算する (どの音域でも同じ比で効く)。
 #pragma once
+#include "Common.h"
 #include "OutlineGeom.h"
 #include "ShapeTable.h"
 
@@ -114,7 +115,7 @@ inline std::vector<float> axisAir(const ShapeTable& t, const std::string& axis, 
 // モード m への力は p·q_m (q_m = ∫φ_m dA)。全モードを結ぶ階数 1 の剛性 K_mn = (ρ0 c²/V)·q_m·q_n になる。
 // 面全体が同じ向きに動くモード (q ≠ 0) だけが上がり、節で打ち消し合うモード (q = 0) は変わらない。
 // 近似: 胴の中の空気の圧力は一様 (胴の中の空気の共鳴は無視)。胴の側の放射 (片面だけ外に出る) は Air のまま両面。
-constexpr double kArea = 0.06;         // 板・膜の面積 (m²、輪郭によらず正規化してある)
+constexpr double kArea = kPlateArea;         // 板・膜の面積 (m²、輪郭によらず正規化してある)
 constexpr double kKettleDepth = 0.1;   // Kettle = 1 の胴の深さ (m)。Kettle は 1/V に比例 (0.25 で深さ 0.4m)
 
 // 表 t の軸 axis の全段の結合ベクトル p_m = √(ρ0c²/V1 · kMassRatio)·q_m [段][モード] (V1 = 面積 × kKettleDepth)。

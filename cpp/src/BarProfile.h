@@ -37,11 +37,14 @@ inline double barStandardAt(double depth, double width, double a)
     return std::abs(u) < 1 ? 1 - depth * (1 - u * u) * (1 - u * u) : 1.0;
 }
 
-// 既存の Bar の Morph 1 (depth 0.65、width 0.8) を制御点にしたもの (描いた削りの初期値)
+// 既存の Bar の Morph 1 の厚さ (a は中央 0 〜 端 1)
+inline double barStandard(double a) { return barStandardAt(0.65, 0.8, a); }
+
+// 既存の Bar の Morph 1 を制御点にしたもの (描いた削りの初期値)
 inline BarCtrl barDefaultCtrl()
 {
     BarCtrl c {};
-    for (int i = 0; i < kBarCtrl; ++i) c[size_t(i)] = barStandardAt(0.65, 0.8, double(i) / (kBarCtrl - 1));
+    for (int i = 0; i < kBarCtrl; ++i) c[size_t(i)] = barStandard(double(i) / (kBarCtrl - 1));
     return c;
 }
 

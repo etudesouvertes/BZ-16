@@ -816,6 +816,95 @@ void testShapeFiles()
     check(f.load(ks[0], r) && !f.load(ks[1], r) && !f.load(ks[2], r) && f.load(ks[3], r) && f.load(ks[4], r), "the least recently used shapes are removed over the limit");
     std::filesystem::remove_all(dir);
 }
+
+// 縁を固定した低い板をフェルトで弱く叩くと、接触が 0.1 秒を超える。50ms で打ち切ると力が急に切れて、本当のピークより 30 dB 以上大きいクリックが出ていた
+void testLongContact(Engine& eng)
+{
+    for (int note : {24, 30, 36}) {
+        Engine::Params p;
+        p.edge = 1;
+        p.shape = 1;
+        p.mallet = 1;
+        p.hardness = 0;
+        bool hit = false;
+        const auto x = play(eng, p, 0.4, [&](double) { if (!hit) eng.noteOn(note, 0.1f); hit = true; });
+        float m = 0;
+        for (float v : x) m = std::max(m, std::abs(v));
+        const double db = 20 * std::log10(m + 1e-12);
+        check(db < -75, "a soft mallet stays in contact until it leaves the plate, note " + std::to_string(note) + ": peak " + num(db) + " dBFS");
+    }
+}
+
+// 高いサンプルレート (768k まで): Rebar・Spring は 1/div のレートで動かして補間する (以前は 397k から配列の外に書いた)
+void testHighRates(Engine& eng)
+{
+    for (int surface : {kRebarSurface, kSpringSurface})
+        for (double rate : {48000.0, 192000.0, 384000.0, 705600.0, 768000.0}) {
+            Engine::Params p;
+            p.surface = surface;
+            p.springShape = 1;
+            eng.prepare(rate);
+            eng.setParams(p);
+            eng.noteOn(60, 0.7f);
+            std::vector<float> l(size_t(rate * 0.2)), r(l.size());
+            for (size_t i = 0; i < l.size(); i += 256) eng.render(l.data() + i, r.data() + i, int(std::min<size_t>(256, l.size() - i)));
+            double e = 0;
+            for (float v : l) e += double(v) * v;
+            const double db = 10 * std::log10(e / double(l.size()) + 1e-20);
+            check(std::isfinite(db) && db > -60 && db < -5, std::string(surface == kRebarSurface ? "rebar" : "spring") + " at " + num(rate / 1000) + " kHz: RMS " + num(db) + " dB");
+        }
+}
+
+// エフェクトの長さのつまみを動かしてもプツッと鳴らない。ディレイは 2 秒より長い Sync (60 BPM 未満の 1/2) もそのままの長さ
+void testEffectTimes()
+{
+    auto jump = [](int what, bool move) {  // 200Hz を通したときの 2 階差分の最大 (dB)
+        fx::Chain c;
+        fx::Params p;
+        if (what < 2) { p.reverbOn = true; p.reverbMix = 1; }
+        else { p.flangerOn = true; p.flangerMix = 1; p.flangerDepth = p.flangerFeedback = 0; p.flangerAutoGain = false; }
+        c.prepare(SR);
+        c.set(p);
+        double m = 0;
+        float a = 0, b = 0;
+        for (int i = 0; i < SR * 4; ++i) {
+            if (i % 256 == 0) {
+                const float u = move ? std::clamp(float(i - 2 * SR) / SR, 0.f, 1.f) : 0.f;
+                if (what == 0) p.reverbPreDelay = 0.02f + 0.1f * u;
+                else if (what == 1) p.reverbSize = 0.3f + 0.5f * u;
+                else p.flangerManual = 2 + 6 * u;
+                c.set(p);
+            }
+            float l = 0.1f * std::sin(6.2831853f * float(i % (SR / 200)) / float(SR / 200)), r = l;
+            c.process(l, r);
+            if (i > SR * 3 / 2) m = std::max(m, std::abs(double(l) - 2 * a + b));
+            b = a;
+            a = l;
+        }
+        return 20 * std::log10(m + 1e-12);
+    };
+    const char* names[] = {"reverb pre-delay", "reverb size", "flanger manual"};
+    for (int w = 0; w < 3; ++w) {
+        const double still = jump(w, false), moving = jump(w, true);
+        check(moving < still + 12, std::string("no clicks while moving ") + names[w] + ": " + num(still) + " -> " + num(moving) + " dB");
+    }
+    fx::Chain c;
+    fx::Params p;
+    p.delayOn = true;
+    p.delayMix = 1;
+    p.delayFeedback = 0;
+    p.delaySeconds = fx::delaySyncBeats(1) * 60 / 40;  // 1/2、40 BPM = 3 秒
+    c.prepare(SR);
+    c.set(p);
+    int at = -1;
+    float best = 0;
+    for (int i = 0; i < SR * 4 + 1000; ++i) {
+        float l = i == SR ? 1.f : 0.f, r = l;
+        c.process(l, r);
+        if (i > SR + 100 && std::abs(l) > best) { best = std::abs(l); at = i - SR; }
+    }
+    check(std::abs(at - 3 * SR) < 5, "delay sync 1/2 at 40 BPM: " + num(1000.0 * at / SR) + " ms");
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -845,6 +934,9 @@ int main(int argc, char** argv)
     testSpring(eng);
     testEffects();
     testDrive();
+    testEffectTimes();
+    testLongContact(eng);
+    testHighRates(eng);
     eng.prepare(SR);
     testShapeFiles();
     testBarTune(eng, dir);

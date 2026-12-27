@@ -4,7 +4,7 @@
 // 高さの表を有限要素法で作り、Engine の空いた枠に書いて渡す。
 // 計算中に新しい形が来たら、今の計算が終わってから最新の形だけを計算し直す。
 // 縁 (Edge) を切り替えたら、最後に頼まれた形をその縁で計算し直す (縁を固定した板は表と収音点の位置が別)。
-// ドラムヘッド (Surface: Drumhead) で輪郭を変えているときは、高さの代わりにその輪郭の張力の軸を計算する (縁は固定)。
+// ドラムヘッド (Drum) で輪郭を変えているときは、高さの代わりにその輪郭の張力の軸を計算する (縁は固定)。
 // 輪郭が今のもののドラムヘッドは埋め込んだ表で鳴るので計算しない。Custom と Drumhead を切り替えたら計算し直す。
 // 計算の前に、埋め込んだ工場プリセットの形と PC に保存した形 (ShapeCache.h) を探し、あれば計算せずにそれを渡す。
 #pragma once
@@ -77,7 +77,7 @@ public:
         wantClamped.store(b);
     }
 
-    // ドラムヘッドにするか (Surface が Drumhead のとき true)。音を作るスレッドから毎ブロック呼んでよい (ロックなし)
+    // ドラムヘッドにするか (Body が Drum のとき true)。音を作るスレッドから毎ブロック呼んでよい (ロックなし)
     void setDrum(bool b)
     {
         if (b && !flatRawC) return;  // 縁を固定した板の表がない (試験用)
@@ -133,7 +133,6 @@ public:
 
 private:
     static constexpr int kExtra = 8;
-    static constexpr double kC4 = 261.63;
     Engine& engine;
     std::string json;
     ShapeTable work;  // 作る側だけが使う表 (Custom の軸を足す。輪郭を変えたら格子の大きさも変える)
@@ -228,13 +227,6 @@ private:
         }
     }
 
-    static outline::Anchors anchorsOf(const Outline& o)
-    {
-        outline::Anchors a;
-        for (int i = 0; i < outline::kAnchors; ++i) a[size_t(i)] = {o[size_t(2 * i)], o[size_t(2 * i + 1)]};
-        return a;
-    }
-
     void setTableHeader(const Base& b)
     {
         work.parseHeader(b.clamped ? jsonC : json);
@@ -263,7 +255,7 @@ private:
             return;
         }
         const auto stdPoly = outline::polygon(outline::standard());
-        b.poly = outline::polygon(anchorsOf(o));
+        b.poly = outline::polygon(toAnchors(o));
         b.mesh = outline::makeMesh(b.poly);
         outline::gridDims(b.mesh.bbox, b.nx, b.ny);
         b.x0 = b.mesh.bbox[0] - outline::kSpacing;
@@ -306,7 +298,7 @@ private:
                 for (int m = 0; m < M; ++m) {
                     const double f = fr.freqs[size_t(m)];
                     base.flatAxis[size_t(m)] = float(f);
-                    base.flatAxis[size_t(S) * M + m] = float(1.2 + 1.75e-6 * f * f);
+                    base.flatAxis[size_t(S) * M + m] = float(baseDecay(f));
                     for (int g = 0; g < G; ++g) base.flatAxis[size_t(2) * S * M + size_t(g) * M + m] = float(fr.values[size_t(g) * ME + m]);
                 }
                 replicateStep0(base.flatAxis, M, S);

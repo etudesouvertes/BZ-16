@@ -7,14 +7,14 @@
 
 namespace {
 constexpr int kRes = 400;  // 図の解像度 (長い辺の画素数)
-const char* kSurfaceNames[] = {"Plate Dome", "Plate Saddle", "Plate Gutter", "Plate Free", "Plate Custom", "Drum", "Bar", "Rod"};
+const char* kSurfaceNames[] = {"Plate Dome", "Plate Saddle", "Plate Gutter", "Plate Free", "Plate Custom", "Drum"};
 }
 
 bool SurfacePreview::update()
 {
     const int s = proc.surfaceIndex();
     const bool custom = s == bz16::kCustomSurface;
-    // ドラムヘッドは平らな板 (Shape は張力で、形は変わらない)
+    // ドラムヘッドは平らな板 (Morph は張力で、形は変わらない)
     const auto h = custom ? proc.getCustomHeights() : s == bz16::kDrumSurface ? bz16::kHeightPatterns[0].h : bz16::kHeightPatterns[juce::jlimit(0, 3, s) + 1].h;
     // Drum shape が Custom なら、Shape ページで描いた輪郭で鳴る
     const auto o = custom || (s == bz16::kDrumSurface && proc.drumOutlineCustom()) ? proc.getCustomOutline() : bz16::standardOutline();
@@ -40,9 +40,7 @@ bool SurfacePreview::update()
 void SurfacePreview::rebuildField()
 {
     if (surface < 0) return;
-    bz16::outline::Anchors a;
-    for (int i = 0; i < bz16::outline::kAnchors; ++i) a[size_t(i)] = {outline[size_t(2 * i)], outline[size_t(2 * i + 1)]};
-    const auto poly = bz16::outline::polygon(a);
+    const auto poly = bz16::outline::polygon(bz16::toAnchors(outline));
     bx0 = 1e9; by0 = 1e9; bx1 = -1e9; by1 = -1e9;
     for (const auto& q : poly) { bx0 = std::min(bx0, q.x); by0 = std::min(by0, q.y); bx1 = std::max(bx1, q.x); by1 = std::max(by1, q.y); }
     const double Lx = bx1 - bx0, Ly = by1 - by0;
@@ -123,7 +121,7 @@ void SurfacePreview::draw(juce::Graphics& g, const std::function<juce::Point<flo
 
 juce::String SurfacePreview::label() const
 {
-    juce::String name = kSurfaceNames[juce::jlimit(0, 7, surface)];
+    juce::String name = kSurfaceNames[juce::jlimit(0, 5, surface)];
     if (surface == bz16::kCustomSurface && bz16::isFlatHeights(heights)) name << Lang::tr("（平ら）", " (flat)");
     name << "  -  Morph " << juce::String(std::max(0.f, amount), 2);
     if (surface == bz16::kDrumSurface) name << Lang::tr("（張力）", " (tension)");

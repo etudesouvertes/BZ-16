@@ -2,6 +2,7 @@
 // 重いので同時に鳴らすのは 1 束だけ。同じ鍵は同じ束を叩き直し、違う鍵・本数なら前の束を 5ms で消して切り替える。
 // GongSection と同じく、ホストのレート (88.2kHz 以上では 1/2・1/4) で動かす。
 #pragma once
+#include "SincUpsampler.h"
 #include "../../cpp/src/RebarTable.h"
 #include <algorithm>
 #include <array>
@@ -48,8 +49,7 @@ public:
 
     void prepare(double hostRate)
     {
-        div = std::max(1, int(hostRate / 44100.0));
-        sr = hostRate / div;
+        sr = up.prepare(hostRate);
         fadeLen = std::max(1, int(kFadeSec * sr));
         // 35Hz の 3 次のハイパス (試聴の WAV と同じ)。1 次と、Q = 1 の 2 次
         const double t = std::tan(kPi * 35 / sr);
@@ -61,17 +61,6 @@ public:
         for (size_t i = 0; i < 4; ++i) {
             const double w = 2 * kPi * fr[i] / sr, a = std::sin(w) / (2 * q[i]);
             thump[i] = {float(g[i] * a / (1 + a)), float(-2 * std::cos(w) / (1 + a)), float((1 - a) / (1 + a))};
-        }
-        // 1/2・1/4 のレートで動かすときの補間 (窓付き sinc)
-        for (int p = 0; p < div; ++p) {
-            double s = 0;
-            for (int i = 0; i < kTaps; ++i) {
-                const double x = i - kTaps / 2 + 1 - double(p) / div, u = x / (kTaps / 2);
-                const double h = (std::abs(x) < 1e-9 ? 1.0 : std::sin(kPi * x) / (kPi * x)) * (std::abs(u) < 1 ? 0.42 + 0.5 * std::cos(kPi * u) + 0.08 * std::cos(2 * kPi * u) : 0.0);
-                fir[size_t(p)][size_t(i)] = float(h);
-                s += h;
-            }
-            for (float& h : fir[size_t(p)]) h = float(h / s);
         }
         if (pool)
             for (auto& v : *pool) v.note = -1;         // 係数がレートごとなので、次に叩くとき作り直す
@@ -85,9 +74,7 @@ public:
         if (pool)
             for (auto& v : *pool) { v.active = false; v.fade = 0; v.note = -1; }
         count = 0;
-        phase = 0;
-        for (auto& h : hist) h.fill(0);
-        quiet = kTaps;
+        up.clear();
     }
 
     template <class P, class K>
@@ -203,27 +190,16 @@ public:
 
     void add(float& left, float& right, float width)
     {
-        if (phase == 0) {
-            float l = 0, r = 0;
-            if (count) render(l, r);
-            at = (at + 1) % kTaps;
-            const float x[2] = {l, r};
-            for (size_t c = 0; c < 2; ++c) hist[c][size_t(at)] = hist[c][size_t(at + kTaps)] = x[c];
-            quiet = l == 0.f && r == 0.f ? std::min(quiet + 1, kTaps) : 0;
-        }
         float l, r;
-        if (div == 1) { l = hist[0][size_t(at)]; r = hist[1][size_t(at)]; }
-        else { l = interp(hist[0]); r = interp(hist[1]); }
-        if (++phase >= div) phase = 0;
+        up.next(l, r, [this](float& a, float& b) { if (count) render(a, b); });
         left += l;
         right += (1.f - width) * l + width * r;
     }
 
-    bool idle() const { return !count && phase == 0 && quiet >= kTaps; }
+    bool idle() const { return !count && up.idle(); }
 
 private:
     static constexpr double kPi = 3.141592653589793;
-    static constexpr int kTaps = 32;
     static constexpr float kSpeed = 5.f;               // 強さ 1 のハンマーの速さ (m/s)
     static constexpr double kDampEvery = 0.005;        // 減衰・音程の係数を作り直す間隔 (秒。1 回が重いので)
     // 出力の倍率。gonglevel rebar で合わせる
@@ -247,13 +223,12 @@ private:
     RebarTable table;
     BundleTable work;
     std::unique_ptr<std::array<Voice, kPool>> pool;
-    int count = 0, div = 1, phase = 0, fadeLen = 1, at = 0, quiet = kTaps;
+    int count = 0, fadeLen = 1;
+    SincUpsampler up;
     double sr = 48000;
     Hp1 hp1 {1, 0};
     Hp2 hp2 {1, 0, 0};
     std::array<Res, 4> thump {};
-    std::array<std::array<float, kTaps>, 8> fir {};
-    std::array<std::array<float, 2 * kTaps>, 2> hist {};
 
     template <class F> void each(const F& f)
     {
@@ -317,15 +292,6 @@ private:
             l += a;
             r += b;
         }
-    }
-
-    float interp(const std::array<float, 2 * kTaps>& h) const
-    {
-        // 新しい順に at+kTaps … at+1。fir[phase] の中心は kTaps/2 個前のサンプルと、その次の間
-        const auto& f = fir[size_t(phase)];
-        float s = 0;
-        for (int i = 0; i < kTaps; ++i) s += f[size_t(i)] * h[size_t(at + 1 + i)];
-        return s;
     }
 };
 

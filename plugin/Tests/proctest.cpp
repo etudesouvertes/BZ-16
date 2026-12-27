@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -317,19 +318,22 @@ void testDestroy()
     for (const auto& c : cases) {
         double worst = 0;
         int worstAt = 0, busy = 0;
-        for (int wait : {20, 100, 300, 1000, 2500}) {  // 準備・試し鳴らし・仕上げの、いろいろな所で消す
+        for (int wait : {0, 20, 100, 300, 1000, 2500}) {  // 準備・試し鳴らし・仕上げの、いろいろな所で消す
             auto p = make();
             c.set(*p);
-            play(*p, 0.02, {});  // 縁・ドラムヘッドの切り替えを作る側に伝える
-            juce::Thread::sleep(wait);
-            if (p->customStatus().busy || p->barStatus().busy || p->rodStatus().busy) ++busy;
+            if (wait > 0) play(*p, 0.02, {});  // 縁・ドラムヘッドの切り替えを作る側に伝える
+            auto isBusy = [&] { return p->customStatus().busy || p->barStatus().busy || p->rodStatus().busy; };
+            if (wait > 0) juce::Thread::sleep(wait);
+            else  // 計算が始まったところ (Rod は約 25ms で終わるので、決まった時間を待つ方法では計算中に当たらないことがある)
+                for (const auto t = juce::Time::getMillisecondCounter(); !isBusy() && juce::Time::getMillisecondCounter() - t < 1000;) juce::Thread::yield();
+            if (isBusy()) ++busy;
             const auto t0 = juce::Time::getMillisecondCounterHiRes();
             p.reset();
             const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
             if (ms > worst) { worst = ms; worstAt = wait; }
         }
         check(busy > 0 && worst < 500, juce::String("destroy while calculating, ") + c.name + ": " + num(worst) + " ms at worst (after "
-                                           + juce::String(worstAt) + " ms), busy " + juce::String(busy) + "/5");
+                                           + juce::String(worstAt) + " ms), busy " + juce::String(busy) + "/6");
     }
 }
 
@@ -741,6 +745,86 @@ int snapshot(const juce::File& f, int page, int preset, const juce::String& lang
     return os.openedOk() && juce::PNGImageFormat().writeImageToStream(img, os) ? 0 : 1;
 }
 
+// バイパス: 入れると短く消え、戻しても前の余韻・残響の続きは鳴らない。その間のコントローラーは受ける
+void testBypass()
+{
+    auto p = make();
+    set(*p, "decay", 4);
+    set(*p, "reverb", 1);
+    set(*p, "delay", 1);
+    const auto before = play(*p, 0.5, {{0, on(60, 1.f)}});
+    juce::AudioBuffer<float> buf(2, BLOCK);
+    std::vector<float> by;
+    for (int i = 0; i < 20; ++i) {
+        juce::MidiBuffer midi;
+        if (i == 5) { midi.addEvent(cc(1, 127), 0); midi.addEvent(bend(16383), 0); midi.addEvent(MM::channelPressureChange(1, 127), 0); }
+        p->processBlockBypassed(buf, midi);
+        by.insert(by.end(), buf.getReadPointer(0), buf.getReadPointer(0) + BLOCK);
+    }
+    const double first = std::abs(by[0]), rest = peak(by, double(BLOCK) / SR, 1), jump = step(by, 0, 1), was = step(before, 0.4, 0.5);
+    check(rest == 0 && jump < 2 * was + 0.01, "bypass fades out in one block (first sample " + juce::String(first, 3) + ", then " + juce::String(rest, 6) + ")");
+    check(p->wheel.load() == 1.f && p->pitchWheel.load() == 1.f && p->channelPressure.load() == 1.f, "controllers are followed during bypass");
+    const auto after = play(*p, 0.5, {});
+    check(peak(after, 0, 0.5) == 0, "nothing of the old sound is left after bypass: peak " + juce::String(peak(after, 0, 0.5), 6));
+    check(peak(play(*p, 0.3, {{0, on(60)}}), 0, 0.3) > 0.01, "notes play again after bypass");
+}
+
+// 工場プリセットの欄: 同じものを選び直しても読み直す。名前は最後に読んだもの
+void testFactoryBox()
+{
+    auto p = make();
+    std::unique_ptr<juce::AudioProcessorEditor> ed(p->createEditor());
+    ed->setTopLeftPosition(-5000, -5000);
+    ed->addToDesktop(0);
+    ed->setVisible(true);
+    juce::ComboBox* box = nullptr;
+    std::function<void(juce::Component&)> find = [&](juce::Component& c) {
+        for (auto* k : c.getChildren()) {
+            if (auto* b = dynamic_cast<juce::ComboBox*>(k); b && b->getTextWhenNothingSelected() == "Factory...") box = b;
+            find(*k);
+        }
+    };
+    find(*ed);
+    check(box != nullptr, "the factory preset box is there");
+    if (!box) return;
+    box->setSelectedId(3);
+    pump(400);
+    const auto* q = p->apvts.getParameter("hardness");
+    const float want = q->getValue();
+    set(*p, "hardness", want > 0.5f ? 0.1f : 0.9f);
+    box->showPopup();
+    const int open = box->getSelectedId();
+    juce::PopupMenu::dismissAllActiveMenus();
+    box->hidePopup();
+    box->setSelectedId(3);  // メニューで選んだときと同じ
+    pump(100);
+    check(open == 0 && q->getValue() == want, "choosing the same factory preset loads it again");
+    p->loadFactoryPreset(6);  // DAW のプログラム切り替え
+    pump(500);
+    const int other = box->getSelectedId();
+    juce::MemoryBlock mb;
+    p->getStateInformation(mb);
+    p->setStateInformation(mb.getData(), int(mb.getSize()));
+    pump(500);
+    check(other == 7 && box->getSelectedId() == 0, "the box follows program changes and is cleared by a project");
+    ed->removeFromDesktop();
+}
+
+// 音を作るスレッドからのプログラム切り替え
+void testProgramFromAudioThread()
+{
+    auto p = make();
+    std::thread([&] { p->setCurrentProgram(4); }).join();
+    pump(500);
+    check(p->getCurrentProgram() == 4 && p->shownPreset() == 4, "a program change from the audio thread loads the preset");
+    juce::MemoryBlock mb;
+    p->getStateInformation(mb);
+    std::thread([&] { p->setCurrentProgram(5); }).join();
+    p->setStateInformation(mb.getData(), int(mb.getSize()));
+    pump(500);
+    check(p->shownPreset() == -1, "a pending program change does not overwrite a project loaded after it");
+}
+
 // 起動直後 (プログラム 0 の名前が出る) の値は、最初の工場プリセットを選んだときと同じ
 void testStartsAsFirstPreset()
 {
@@ -801,7 +885,7 @@ int main(int argc, char** argv)
         check(cacheDefault.endsWith("AppData/Local/Etudes ouvertes/BZ-16/ShapeCache"), "shapes are stored in the local application data folder");
         testShapeCache();
     }
-    if (only != "destroy" && only != "cache" && !only.startsWith("offline")) { testStartsAsFirstPreset(); testKeyboard(); testArp(); testBend(); testAftertouch(); testPedal(); testOldFiles(); testNewBody(4, bz16::kGongSurface, "gong"); testNewBody(5, bz16::kCombSurface, "comb"); testNewBody(6, bz16::kRebarSurface, "rebar"); testNewBody(7, bz16::kSpringSurface, "spring"); }
+    if (only != "destroy" && only != "cache" && !only.startsWith("offline")) { testStartsAsFirstPreset(); testBypass(); testFactoryBox(); testProgramFromAudioThread(); testKeyboard(); testArp(); testBend(); testAftertouch(); testPedal(); testOldFiles(); testNewBody(4, bz16::kGongSurface, "gong"); testNewBody(5, bz16::kCombSurface, "comb"); testNewBody(6, bz16::kRebarSurface, "rebar"); testNewBody(7, bz16::kSpringSurface, "spring"); }
     if (only != "midi" && only != "destroy" && only != "cache") testOffline(only.getTrailingIntValue());
     std::printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;

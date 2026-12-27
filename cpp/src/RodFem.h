@@ -2,6 +2,7 @@
 // 鋼、長さ 0.6m、直径 8mm、200 要素。断面は 0.3% だけ楕円 (まっすぐな棒の曲げの対の縮退を解く。export_rod_tables.py と同じ)。
 // 固有値は Spectra の shift-invert (剛体モード 6 個は個数で除く)。照合は cpp/tools/rodcheck。
 #pragma once
+#include "Common.h"
 #include "RodCurve.h"
 #include <Eigen/Sparse>
 #include <Eigen/SparseCholesky>
@@ -14,7 +15,7 @@ namespace bz16::rodfem {
 
 constexpr double kD = 0.008, kE = 200e9, kRho = 7850, kNu = 0.29, kEllip = 0.003;
 constexpr int kElems = 200, kRigid = 6;
-constexpr double kC4 = 261.63, kUnusedF = 1e6;
+constexpr double kUnusedF = 1e6;
 // 打点の向き (局所軸 T・N・B の係数。export_rod_tables.py の ROD_DIR)
 constexpr double kDir[3] = {0, 0.6, 0.8};
 
@@ -210,7 +211,7 @@ inline Axis makeAxis(const Geo& g, const Modes& m, int nSteps, int nModes, int n
             const double F = i < used ? ax.freqs[size_t(i)] : kUnusedF;
             ax.raw[size_t(s) * nModes + i] = float(F);
             const double Fc = std::min(F, 1e5);
-            ax.raw[SM + size_t(s) * nModes + i] = float(1.2 + 1.75e-6 * Fc * Fc);
+            ax.raw[SM + size_t(s) * nModes + i] = float(baseDecay(Fc));
         }
     for (int s = 0; s < nSteps; ++s)
         for (int y = 0; y < ny; ++y)

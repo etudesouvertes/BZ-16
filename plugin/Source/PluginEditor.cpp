@@ -11,6 +11,31 @@ constexpr int kMiniScopeH = 120 + 6;     // Mini Scope の帯とその下の隙�
 
 }  // namespace
 
+// つまみ 1 つ (名前は下、値は数字)。shown = false なら、ページを開くまで隠しておく
+void BZ16Editor::initKnob(Knob& k, const juce::String& id, const juce::String& name, int boxWidth, bool shown)
+{
+    k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+    k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, boxWidth, 16);
+    k.slider.setWantsKeyboardFocus(false);
+    k.attachment = std::make_unique<SliderAttachment>(proc.apvts, id, k.slider);
+    k.label.setText(name, juce::dontSendNotification);
+    k.label.setJustificationType(juce::Justification::centred);
+    for (juce::Component* x : {static_cast<juce::Component*>(&k.slider), static_cast<juce::Component*>(&k.label)})
+        if (shown) addAndMakeVisible(x); else addChildComponent(x);
+}
+
+// 選択 1 つ (名前は左)
+void BZ16Editor::initChoice(Choice& c, const juce::String& id, const juce::String& name, bool shown)
+{
+    c.box.addItemList(dynamic_cast<juce::AudioParameterChoice*>(proc.apvts.getParameter(id))->choices, 1);
+    c.box.setWantsKeyboardFocus(false);  // PC キーボードの入力を鍵盤に残す
+    c.attachment = std::make_unique<ComboAttachment>(proc.apvts, id, c.box);
+    c.label.setText(name, juce::dontSendNotification);
+    c.label.setJustificationType(juce::Justification::centredRight);
+    for (juce::Component* x : {static_cast<juce::Component*>(&c.box), static_cast<juce::Component*>(&c.label)})
+        if (shown) addAndMakeVisible(x); else addChildComponent(x);
+}
+
 BZ16Editor::BZ16Editor(BZ16Processor& p)
     : AudioProcessorEditor(&p), proc(p),
       keyboard(p.keyboardState), shapeView(p), rodView(p), gongView(p), springView(p), rebarView(p), combView(p), positionView(p), arpView(p), scopeView(p.scopeTap), miniScope(p.scopeTap, true),
@@ -68,14 +93,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
             sec.onAttachment = std::make_unique<ButtonAttachment>(p.apvts, defs[s].on, sec.on);
             for (const auto& [id, name] : defs[s].knobs) {
                 auto k = std::make_unique<Knob>();
-                k->slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-                k->slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 64, 16);
-                k->slider.setWantsKeyboardFocus(false);
-                addChildComponent(k->slider);
-                k->attachment = std::make_unique<SliderAttachment>(p.apvts, id, k->slider);
-                k->label.setText(name, juce::dontSendNotification);
-                k->label.setJustificationType(juce::Justification::centred);
-                addChildComponent(k->label);
+                initKnob(*k, id, name, 64, false);
                 sec.knobs.push_back(std::move(k));
             }
         }
@@ -107,14 +125,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     const char* choiceNames[] = {"Body", "Edge", "Mallet", "Material"};
     for (int i = 0; i < int(choices.size()); ++i) {
         auto& c = choices[size_t(i)];
-        auto* param = dynamic_cast<juce::AudioParameterChoice*>(p.apvts.getParameter(choiceIds[i]));
-        c.box.addItemList(param->choices, 1);
-        c.box.setWantsKeyboardFocus(false);  // PC キーボードの入力を鍵盤に残す
-        addAndMakeVisible(c.box);
-        c.attachment = std::make_unique<ComboAttachment>(p.apvts, choiceIds[i], c.box);
-        c.label.setText(choiceNames[i], juce::dontSendNotification);
-        c.label.setJustificationType(juce::Justification::centredRight);
-        addAndMakeVisible(c.label);
+        initChoice(c, choiceIds[i], choiceNames[i], true);
     }
 
     // Body ごとの形 (同じ場所に 1 つだけ出す)
@@ -122,14 +133,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         const char* shapeIds[] = {"plateshape", "drumshape", "barprofile", "rodshape", "combshape", "rebarshape", "springshape"};
         for (size_t i = 0; i < shapes.size(); ++i) {
             auto& c = shapes[i];
-            auto* param = dynamic_cast<juce::AudioParameterChoice*>(p.apvts.getParameter(shapeIds[i]));
-            c.box.addItemList(param->choices, 1);
-            c.box.setWantsKeyboardFocus(false);
-            addChildComponent(c.box);
-            c.attachment = std::make_unique<ComboAttachment>(p.apvts, shapeIds[i], c.box);
-            c.label.setText("Shape", juce::dontSendNotification);
-            c.label.setJustificationType(juce::Justification::centredRight);
-            addChildComponent(c.label);
+            initChoice(c, shapeIds[i], "Shape", false);
         }
     }
 
@@ -137,14 +141,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     const char* names[] = {"Morph", "Hardness", "Decay", "Width", "Volume"};
     for (int i = 0; i < int(knobs.size()); ++i) {
         auto& k = knobs[size_t(i)];
-        k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-        k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 56, 16);
-        k.slider.setWantsKeyboardFocus(false);
-        addAndMakeVisible(k.slider);
-        k.attachment = std::make_unique<SliderAttachment>(p.apvts, ids[i], k.slider);
-        k.label.setText(names[i], juce::dontSendNotification);
-        k.label.setJustificationType(juce::Justification::centred);
-        addAndMakeVisible(k.label);
+        initKnob(k, ids[i], names[i], 56, true);
     }
     // ユニゾン (AD-6 と同じ。共通の帯の右)
     {
@@ -152,17 +149,10 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         const char* unames[] = {"Unison", "Detune", "Spread"};
         for (size_t i = 0; i < uniKnobs.size(); ++i) {
             auto& k = uniKnobs[i];
-            k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-            k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 56, 16);
-            k.slider.setWantsKeyboardFocus(false);
-            addAndMakeVisible(k.slider);
-            k.attachment = std::make_unique<SliderAttachment>(p.apvts, uids[i], k.slider);
-            k.label.setText(unames[i], juce::dontSendNotification);
-            k.label.setJustificationType(juce::Justification::centred);
-            addAndMakeVisible(k.label);
+            initKnob(k, uids[i], unames[i], 56, true);
         }
     }
-    // Morph の下に、今の Surface での意味 (Bend・Tension・Undercut)
+    // Morph の下に、今の Body での意味 (Bend・Tension・Undercut)
     morphCaption.setJustificationType(juce::Justification::centred);
     morphCaption.setFont(juce::FontOptions(11.f));
     morphCaption.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.55f));
@@ -174,14 +164,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         const char* mnames[] = {"Env amount", "Env attack", "Env decay", "LFO rate", "LFO depth"};
         for (int i = 0; i < 5; ++i) {
             auto& k = modKnobs[size_t(i)];
-            k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-            k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 64, 16);
-            k.slider.setWantsKeyboardFocus(false);
-            addAndMakeVisible(k.slider);
-            k.attachment = std::make_unique<SliderAttachment>(p.apvts, mids[i], k.slider);
-            k.label.setText(mnames[i], juce::dontSendNotification);
-            k.label.setJustificationType(juce::Justification::centred);
-            addAndMakeVisible(k.label);
+            initKnob(k, mids[i], mnames[i], 64, true);
         }
         modKnobs[2].slider.textFromValueFunction = [](double v) {
             return v >= bz16::Engine::kEnvHold - 1e-3 ? juce::String("Hold") : juce::String(v, 2) + " s";
@@ -193,14 +176,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         const char* snames[] = {"Tension bend", "Air", "Kettle", "Shell", "Shell tune", "Snare", "Release mute", "Bend range", "Low bright", "Pin noise", "Scrape"};
         for (int i = 0; i < int(strikeKnobs.size()); ++i) {
             auto& k = strikeKnobs[size_t(i)];
-            k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-            k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 64, 16);
-            k.slider.setWantsKeyboardFocus(false);
-            addAndMakeVisible(k.slider);
-            k.attachment = std::make_unique<SliderAttachment>(p.apvts, sids[i], k.slider);
-            k.label.setText(snames[i], juce::dontSendNotification);
-            k.label.setJustificationType(juce::Justification::centred);
-            addAndMakeVisible(k.label);
+            initKnob(k, sids[i], snames[i], 64, true);
         }
         strikeTitle.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.6f));
         addAndMakeVisible(strikeTitle);
@@ -480,7 +456,7 @@ bool BZ16Editor::keyPressed(const juce::KeyPress& key)
     return false;
 }
 
-// 鍵盤を隠しても、高さ 0 で残してキー入力を受け続ける (PC キーボードで弾けるように)。窓の高さも変える
+// 鍵盤を隠しても、窓の外に高さ 1 で残してキー入力を受け続ける (PC キーボードで弾けるように)。窓の高さも変える
 void BZ16Editor::setMiniKeyboardShown(bool shown)
 {
     proc.miniKeyboardShown = shown;
@@ -623,6 +599,11 @@ void BZ16Editor::timerCallback()
         }
     } else
         scaleSaveTicks = 0;
+    // 名前は最後に読んだ工場プリセット (DAW のプログラム切り替え・プロジェクトの読み込みでも合わせる)
+    if (const int id = proc.shownPreset() + 1; !factoryBox.isPopupActive() && (id != shownFactory || factoryBox.getSelectedId() == 0)) {
+        shownFactory = id;
+        factoryBox.setSelectedId(id, juce::dontSendNotification);
+    }
     {  // 今の設定で効かない項目は灰色に: Drum だけのつまみ、Unison 1 の Detune・Spread など
         const int surf = proc.surfaceIndex();
         const bool drum = surf == bz16::kDrumSurface;
@@ -825,7 +806,7 @@ void BZ16Editor::layoutContent()
     r.removeFromTop(6);
 
     static constexpr int kStripKnobW = 84;
-    // 共通の帯: 板 (Surface・Edge・Material・Shape・Decay)｜マレット (Mallet・Hardness)｜出力 (Width・Volume)｜ユニゾン
+    // 共通の帯: 板 (Body・Shape・Edge・Material・Morph・Decay)｜マレット (Mallet・Hardness)｜出力 (Width・Volume)｜ユニゾン
     {
         auto strip = r.removeFromTop(kStripH);
         r.removeFromTop(8);
@@ -925,7 +906,7 @@ void BZ16Editor::layoutContent()
     rebarView.setBounds(r);
     springView.setBounds(r);
     {
-        // 上の段: 変形量の自動化 (5 つ)、下の段: ドラムヘッドと離鍵 (3 つ)。つまみは共通の帯と同じ大きさ
+        // 上の段: 変形量の自動化 (5 つ)、下の段: ドラムヘッドと離鍵など (11 個)。つまみは共通の帯と同じ大きさ
         auto m = r;
         const int w = 104;
         modTitle.setBounds(m.removeFromTop(20).reduced(6, 0));

@@ -4,12 +4,13 @@
 // ばねは最大 900 個ほどのモードの減衰する回転。高い音ほど速く伝わるので「ビシュン」と鳴る (モードの並びから自然に出る)。
 // 音は、固定した端にかかる力 (コンタクトマイク) と、その力で揺れる薄い鉄板 (全部の音で共通)。Morph で前者から後者へ移る。
 #pragma once
+#include "SincUpsampler.h"
+#include "../../cpp/src/Common.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <immintrin.h>
 #include <memory>
 #include <vector>
 
@@ -86,25 +87,14 @@ public:
 
     void prepare(double hostRate)
     {
-        div = std::max(1, int(hostRate / 44100.0));
-        sr = hostRate / div;
+        sr = up.prepare(hostRate);
         fadeLen = std::max(1, int(0.005 * sr));
-        for (int p = 0; p < div; ++p) {  // 補間 (窓付き sinc、RebarSection と同じ)
-            double s = 0;
-            for (int i = 0; i < kTaps; ++i) {
-                const double x = i - kTaps / 2 + 1 - double(p) / div, u = x / (kTaps / 2);
-                const double h = (std::abs(x) < 1e-9 ? 1.0 : std::sin(kPi * x) / (kPi * x)) * (std::abs(u) < 1 ? 0.42 + 0.5 * std::cos(kPi * u) + 0.08 * std::cos(2 * kPi * u) : 0.0);
-                fir[size_t(p)][size_t(i)] = float(h);
-                s += h;
-            }
-            for (float& h : fir[size_t(p)]) h = float(h / s);
-        }
         if (sheet) sheet->build(sr);
         allSoundOff();
     }
 
     int sounding() const { return count; }
-    bool idle() const { return !count && phase == 0 && quiet >= kTaps && (!sheet || sheet->quiet); }
+    bool idle() const { return !count && up.idle() && (!sheet || sheet->quiet); }
 
     void allSoundOff()
     {
@@ -112,9 +102,7 @@ public:
             for (auto& v : *pool) { v.active = false; v.fade = 0; }
         if (sheet) sheet->clear();
         count = 0;
-        phase = 0;
-        for (auto& h : hist) h.fill(0);
-        quiet = kTaps;
+        up.clear();
     }
 
     template <class P, class K>
@@ -217,33 +205,18 @@ public:
 
     void add(float& left, float& right, float width)
     {
-        if (phase == 0) {
-            float x[2] = {0, 0};
-            render(x[0], x[1]);
-            at = (at + 1) % kTaps;
-            for (size_t c = 0; c < 2; ++c) hist[c][size_t(at)] = hist[c][size_t(at + kTaps)] = x[c];
-            quiet = x[0] == 0.f && x[1] == 0.f ? std::min(quiet + 1, kTaps) : 0;
-        }
-        float l = hist[0][size_t(at)], r = hist[1][size_t(at)];
-        if (div > 1) { l = interp(hist[0]); r = interp(hist[1]); }
-        if (++phase >= div) phase = 0;
+        float l, r;
+        up.next(l, r, [this](float& a, float& b) { render(a, b); });
         left += l;
         right += (1.f - width) * l + width * r;
     }
 
 private:
     static constexpr double kPi = 3.141592653589793;
-    static constexpr int kTaps = 32, kMax = SpringTable::kMax;
+    static constexpr int kMax = SpringTable::kMax;
     // 出力の大きさ (ほかの Body の音量に合わせる)。kSheet: 鉄板の大きさ (Morph 1 と 0 をそろえる)
     static constexpr double kLevel = 0.055, kSheet = 0.24;
     static constexpr double kShapeGain[kNumSprings] = {1.0, 1.0, 1.0};
-
-    static float hsum(__m256 x)
-    {
-        const __m128 a = _mm_add_ps(_mm256_castps256_ps128(x), _mm256_extractf128_ps(x, 1));
-        const __m128 b = _mm_add_ps(a, _mm_movehl_ps(a, a));
-        return _mm_cvtss_f32(_mm_add_ss(b, _mm_shuffle_ps(b, b, 1)));
-    }
 
     struct alignas(32) Voice {
         float re[kMax], im[kMax], c[kMax], s[kMax], h[kMax];  // h: 叩く時間による高音の減り
@@ -321,7 +294,7 @@ private:
             const double keep = std::min(1.0, double(kMax - int(low.size()) - 8) / double(high.size()));
             std::uint32_t rnd = 1;
             for (auto& m : high) {
-                rnd = rnd * 1664525u + 1013904223u;
+                nextRandom(rnd);
                 if (double(rnd >> 8) / 16777216.0 >= keep || int(low.size()) >= kMax) continue;
                 low.push_back({m.w, m.l / std::sqrt(keep), m.r / std::sqrt(keep)});
             }
@@ -370,13 +343,12 @@ private:
     std::unique_ptr<std::array<Voice, kPool>> pool;
     std::unique_ptr<Sheet> sheet;
     double sr = 48000;
-    int count = 0, div = 1, phase = 0, fadeLen = 1, at = 0, quiet = kTaps;
+    int count = 0, fadeLen = 1;
+    SincUpsampler up;
     unsigned tick = 0;
     float sheetMute = 0;
     std::uint64_t seq = 0;
     std::uint32_t rnd = 1;
-    std::array<std::array<float, 2 * kTaps>, 2> hist {};
-    std::array<std::array<float, kTaps>, 8> fir {};
 
     template <class F> void each(const F& f)
     {
@@ -386,14 +358,6 @@ private:
     }
     // 離鍵: 棒も離れる (こするのをやめる)
     static void release(Voice& v) { v.released = true; v.sustained = false; v.scrape = 0; }
-
-    float interp(const std::array<float, 2 * kTaps>& h) const
-    {
-        const auto& f = fir[size_t(phase)];
-        float y = 0;
-        for (int i = 0; i < kTaps; ++i) y += f[size_t(i)] * h[size_t(at + 1 + i)];
-        return y;
-    }
 
     Voice& take()
     {
@@ -499,7 +463,7 @@ private:
                 if (!v.active) continue;
                 if (v.scrape) {  // 巻きを 1 つ越えるごとに小さく叩く
                     while (v.scrape && v.scrapeTime >= v.scrapeLen * std::pow(float(v.scrapeAt) / float(v.scrape), 0.85f)) {
-                        rnd = rnd * 1664525u + 1013904223u;
+                        nextRandom(rnd);
                         v.excite(v.coil->scrape + size_t(v.scrapeAt) * size_t(v.coil->m), v.scrapeGain * (0.5f + 0.5f * float(rnd >> 8) / 16777216.f));
                         if (++v.scrapeAt >= v.scrape) v.scrape = 0;
                     }

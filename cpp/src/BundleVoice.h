@@ -8,12 +8,12 @@
 #ifdef _MSC_VER
 #pragma warning(disable : 4324)
 #endif
+#include "Common.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <vector>
-#include <immintrin.h>
 
 namespace bz16 {
 
@@ -200,12 +200,6 @@ private:
     int lowCh[kCh / 2] {};
     bool tied[kPts] {};
     bool touched[kPts] {};
-
-    static float hsum(__m256 x)
-    {
-        const __m128 a = _mm_add_ps(_mm256_castps256_ps128(x), _mm256_extractf128_ps(x, 1)), b = _mm_add_ps(a, _mm_movehl_ps(a, a));
-        return _mm_cvtss_f32(_mm_add_ss(b, _mm_shuffle_ps(b, b, 1)));
-    }
 
     // 係数。サンプルレートの 0.45 倍より高くなるモードは止める (動きを 0 にして、位置だけ残す)
     void coefs(double pitch)

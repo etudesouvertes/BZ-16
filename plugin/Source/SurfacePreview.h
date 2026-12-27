@@ -1,4 +1,4 @@
-// 板の塗り (Position ページの板に使う)。今の Surface を Shape＋ホイールの変形量で曲げた形を、上から見て高さで色分けする。
+// 板の塗り (Position ページの板に使う)。今の形を Morph＋ホイール＋アフタータッチの変形量で曲げた形を、上から見て高さで色分けする。
 // 色の幅は最大の高低差 (変形量 1 で 15mm) で固定。変形量 0 なら一色の平らな板になる。
 // エンベロープと LFO の分は音ごとに違うので入れない。
 #pragma once
@@ -12,7 +12,7 @@ public:
     bool update();  // 画面のタイマーから呼ぶ。塗りか表示が変わったら true
     // 塗りを描く。toScreen は m → 画面の座標
     void draw(juce::Graphics&, const std::function<juce::Point<float>(double, double)>& toScreen, float opacity) const;
-    juce::String label() const;  // 「Dome  -  Shape 0.50」など
+    juce::String label() const;  // 「Plate Dome  -  Morph 0.50」など
 
 private:
     void rebuildField();   // 輪郭と高さ (変形量 1 で -1〜1) を作り直す

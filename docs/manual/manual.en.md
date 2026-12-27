@@ -684,7 +684,16 @@ Select them with "Factory..." in the top row. They also appear in your DAW's pro
 - The Bow and Feedback exciters of earlier versions have been removed. Files and projects that used them still load, but play with the mallet.
 - The default folder is "Documents\\Etudes ouvertes\\BZ-16\\Presets". BZ-16 remembers the last folder you used. "Open" in the About window opens this folder.
 
-## 13. Performance
+## 13. Requirements and performance
+
+### Requirements
+
+- Windows 10 / 11 (64-bit)
+- A CPU with AVX2. Roughly, that is Intel Core from the 4th generation (Haswell, 2013) on, and most AMD CPUs from 2015 on. Some Pentium and Celeron models of the same years do not have it.
+  - Without AVX2, the Standalone version shows a message and closes, and your DAW cannot load the VST3 version (it stays silent, but your DAW does not crash).
+- A DAW that hosts VST3 plug-ins. Without a DAW, you can play the Standalone version.
+
+### CPU load
 
 - With 16 notes sounding at once, the CPU load is about 6–13% of one core (measured on a Ryzen 9 8940HX). Drum with Air, Kettle, Shell and Snare all in use reaches about 30%. All five effects together add about 2% (Drive about 1%).
 - Gong is heavier than the other bodies: 4 gongs at once take about 20–30% of one core (this depends on the state of the computer). With Morph at 0 it drops to about 5%.

@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "ParamSet.h"
 #include "BodyParams.h"
 #include "Lang.h"
 #include "CustomShape.h"
@@ -82,9 +83,9 @@ BZ16Processor::BZ16Processor()
         }
         engine.setRodTable(tableR);
         barBuilder = std::make_unique<bz16::BarBuilder>(engine, tablesJsonR);
-        barBuilder->request(bz16::barDefaultCtrl());  // 計算は Bar profile: Custom を使うまで待つ
-        tuneSaver = std::make_unique<TuneSaver>(*this);
-        tuneSaver->startTimer(200);
+        barBuilder->request(bz16::barDefaultCtrl());  // 計算は Bar shape: Custom を使うまで待つ
+        messageTimer = std::make_unique<MessageTimer>(*this);
+        messageTimer->startTimer(200);
         rodBuilder = std::make_unique<bz16::RodBuilder>(engine, tablesJsonR);
         rodBuilder->request(bz16::rodcurve::preset(bz16::rodcurve::Preset::Fork));  // 計算は Rod shape: Custom を使うまで待つ
     }
@@ -114,14 +115,12 @@ BZ16Processor::BZ16Processor()
 
 void BZ16Processor::setCurrentProgram(int i)
 {
-    if (i == currentProgram || !juce::isPositiveAndBelow(i, factory.size())) return;
+    if (i == currentProgram.load() || !juce::isPositiveAndBelow(i, factory.size())) return;
     // ホストによっては音を作るスレッドから呼ぶので、読み込みは画面のスレッドで行う
     if (juce::MessageManager::getInstance()->isThisTheMessageThread()) loadFactoryPreset(i);
     else {
         currentProgram = i;
-        juce::MessageManager::callAsync([this, i, alive = std::weak_ptr<bool>(aliveToken)] {
-            if (alive.lock()) loadFactoryPreset(i);
-        });
+        pendingProgram = i;
     }
 }
 
@@ -129,12 +128,14 @@ juce::String BZ16Processor::loadFactoryPreset(int i)
 {
     if (!juce::isPositiveAndBelow(i, factory.size())) return Lang::tr("そのプリセットはありません", "No such preset");
     currentProgram = i;
-    return loadPresetText(factory[i].json, factory[i].name);
+    const auto err = loadPresetText(factory[i].json, factory[i].name);
+    if (err.isEmpty()) presetShown = i;
+    return err;
 }
 
 BZ16Processor::~BZ16Processor()
 {
-    tuneSaver.reset();
+    messageTimer.reset();
     builder.reset();  // 計算中なら途中でやめさせて待つ (Engine より先に止める)
     barBuilder.reset();
     rodBuilder.reset();
@@ -144,8 +145,9 @@ bz16::CustomStatus BZ16Processor::customStatus() const { return builder->status(
 
 bz16::BarStatus BZ16Processor::barStatus() const { return barBuilder ? barBuilder->status() : bz16::BarStatus {}; }
 
-void BZ16Processor::TuneSaver::timerCallback()
+void BZ16Processor::MessageTimer::timerCallback()
 {
+    if (const int i = p.pendingProgram.exchange(-1); i >= 0) p.loadFactoryPreset(i);
     bz16::BarCtrl c;
     if (!p.barBuilder || !p.barBuilder->takeTuned(c)) return;
     p.setBarCtrl(c);  // 渡し済みの削りなので計算し直さない (BarBuilder が読み飛ばす)
@@ -594,18 +596,32 @@ void BZ16Processor::resetArpSteps()
     for (int lane = 0; lane < bz16::arpid::kLanes; ++lane)
         for (int k = 0; k < bz16::arpid::kSteps; ++k)
             if (auto* p = apvts.getParameter(bz16::arpid::step(lane, k)); p->getValue() != p->getDefaultValue()) {
-                p->beginChangeGesture();
-                p->setValueNotifyingHost(p->getDefaultValue());
-                p->endChangeGesture();
+                bz16::setParamNorm(*p, p->getDefaultValue());
             }
 }
 
-// DAW のバイパス: 音は出さないが、鍵とペダルは受け続ける (その間に離した鍵を取りこぼすと、戻したときにアルペジオが鳴り続ける)
+// ピッチベンドの位置 (−1〜1)
+static float bendOf(const juce::MidiMessage& msg)
+{
+    const int w = msg.getPitchWheelValue() - 8192;
+    return float(w) / (w > 0 ? 8191.f : 8192.f);
+}
+
+// DAW のバイパス: 最初のブロックで短く下げて、音も残響も消す (凍らせておくと、戻したときに前の余韻の続きが鳴る)。
+// その間も鍵・ペダル・ホイールなどは受け続ける (離した鍵を取りこぼすと、戻したときにアルペジオが鳴り続ける)
 void BZ16Processor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
+    if (!bypassed) {
+        processBlock(buffer, midi);
+        buffer.applyGainRamp(0, buffer.getNumSamples(), 1.f, 0.f);
+        arp.releaseAll([](int, bool, int, float) {});
+        arpStepShown.store(-1);
+        engine.allSoundOff();
+        fxChain.clear();
+        bypassed = true;
+        return;
+    }
     keyboardState.processNextMidiBuffer(midi, 0, buffer.getNumSamples(), true);
-    arp.releaseAll([&](int, bool, int note, float) { engine.noteOff(note); });
-    arpStepShown.store(-1);
     for (const auto meta : midi) {
         const auto msg = meta.getMessage();
         if (msg.isNoteOn()) arp.keyDown(msg.getNoteNumber(), msg.getFloatVelocity());
@@ -620,8 +636,21 @@ void BZ16Processor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce:
             const bool pedal = arp.isPedalDown();
             arp.reset();
             arp.setPedal(pedal);
-            if (msg.isAllSoundOff()) engine.allSoundOff();
-            else engine.allNotesOff();
+            polyTouch.fill(0.f);
+        } else if (msg.isController() && msg.getControllerNumber() == 1) {
+            wheel.store(float(msg.getControllerValue()) / 127.f);
+        } else if (msg.isPitchWheel()) {
+            pitchWheel.store(bendOf(msg));
+        } else if (msg.isResetAllControllers()) {
+            arp.setPedal(false);
+            engine.setSustain(false);
+            polyTouch.fill(0.f);
+            channelPressure.store(0.f);
+            pitchWheel.store(0.f);
+        } else if (msg.isChannelPressure()) {
+            channelPressure.store(float(msg.getChannelPressureValue()) / 127.f);
+        } else if (msg.isAftertouch()) {
+            polyTouch[size_t(msg.getNoteNumber())] = float(msg.getAfterTouchValue()) / 127.f;
         }
     }
     buffer.clear();
@@ -630,6 +659,7 @@ void BZ16Processor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce:
 void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
+    bypassed = false;
     const int n = buffer.getNumSamples();
     if (int(mono.size()) < n) mono.resize(size_t(n));
     if (int(right.size()) < n) right.resize(size_t(n));
@@ -782,8 +812,7 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
             p.wheel = wheel.load();
             engine.setParams(p);
         } else if (msg.isPitchWheel()) {
-            const int w = msg.getPitchWheelValue() - 8192;
-            setBend(float(w) / (w > 0 ? 8191.f : 8192.f));
+            setBend(bendOf(msg));
         } else if (msg.isController() && msg.getControllerNumber() == 64) {
             // アルペジエーターを入れているときは、音を伸ばす代わりに、離した鍵を並びに残す
             arp.setPedal(msg.getControllerValue() >= 64);
@@ -874,6 +903,8 @@ void BZ16Processor::setStateInformation(const void* data, int sizeInBytes)
             // 外したパラメーター (弓・フィードバック) は残さない
             for (const char* id : {"exciter", "bowmode", "pressure", "speed", "bowx", "bowy"})
                 if (const auto old = st.getChildWithProperty("id", id); old.isValid()) st.removeChild(old, nullptr);
+            pendingProgram = -1;  // まだ読んでいないプログラムの選択で、この状態を上書きしない
+            presetShown = -1;
             if (barBuilder) barBuilder->cancelTune();  // 前の状態での Tune の結果で上書きしない
             apvts.replaceState(st);
             // 描いた形の表は状態に入れていないので、PC に保存した結果を読む。なければ計算する (約10秒。その間 Custom は前の形)
@@ -970,7 +1001,12 @@ juce::String BZ16Processor::savePreset(const juce::File& f) const
     return {};
 }
 
-juce::String BZ16Processor::loadPreset(const juce::File& f) { return loadPresetText(f.loadFileAsString(), f.getFileName()); }
+juce::String BZ16Processor::loadPreset(const juce::File& f)
+{
+    const auto err = loadPresetText(f.loadFileAsString(), f.getFileName());
+    if (err.isEmpty()) presetShown = -1;
+    return err;
+}
 
 juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce::String& source)
 {
@@ -989,9 +1025,7 @@ juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce:
             const bool fx = rp->getParameterID().startsWith("drive") || rp->getParameterID().startsWith("chorus") || rp->getParameterID().startsWith("flanger")
                             || rp->getParameterID().startsWith("delay") || rp->getParameterID().startsWith("reverb") || rp->getParameterID().startsWith("arp");
             if (fx || resetIfMissing.contains(rp->getParameterID())) {
-                rp->beginChangeGesture();
-                rp->setValueNotifyingHost(rp->getDefaultValue());
-                rp->endChangeGesture();
+                bz16::setParamNorm(*rp, rp->getDefaultValue());
             }
             continue;
         }
@@ -1004,9 +1038,7 @@ juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce:
         } else {
             norm = rp->convertTo0to1(float(double(x)));
         }
-        rp->beginChangeGesture();
-        rp->setValueNotifyingHost(norm);
-        rp->endChangeGesture();
+        bz16::setParamNorm(*rp, norm);
     }
     if (const auto* hs = v.getProperty("custom", {}).getArray(); hs && hs->size() == 16) {
         Heights h {};
@@ -1041,9 +1073,7 @@ juce::String BZ16Processor::loadPresetText(const juce::String& text, const juce:
             const auto sp = bz16::body::fromSurface(surface);
             auto set = [&](const char* id, int v) {
                 if (auto* rp = apvts.getParameter(id)) {
-                    rp->beginChangeGesture();
-                    rp->setValueNotifyingHost(rp->convertTo0to1(float(v)));
-                    rp->endChangeGesture();
+                    bz16::setParamNorm(*rp, rp->convertTo0to1(float(v)));
                 }
             };
             set("body", sp.body);

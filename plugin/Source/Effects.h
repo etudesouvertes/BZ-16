@@ -22,12 +22,14 @@ public:
         buf.assign(size_t(n), 0.f);
         mask = n - 1;
         pos = 0;
+        valid = 0;
     }
-    void clear() { std::fill(buf.begin(), buf.end(), 0.f); }
+    void clear() { valid = 0; }  // 中身は残し、読むときに 0 とみなす (長いディレイの線を音のスレッドで消すと重い)
     void push(float x)
     {
         buf[size_t(pos)] = x;
         pos = (pos + 1) & mask;
+        if (valid <= mask) ++valid;
     }
     // d サンプル前の値 (push の前に読む。d は 2 以上)
     float read(double d) const
@@ -43,9 +45,9 @@ public:
     }
 
 private:
-    float at(int k) const { return buf[size_t((pos - k) & mask)]; }
+    float at(int k) const { return k <= valid ? buf[size_t((pos - k) & mask)] : 0.f; }
     std::vector<float> buf {0.f, 0.f, 0.f, 0.f};
-    int mask = 3, pos = 0;
+    int mask = 3, pos = 0, valid = 0;  // valid = 消してから入れた数
 };
 
 // On / Off のフェード (0〜1)
@@ -263,17 +265,21 @@ public:
         l.prepare(int(0.022 * fs));
         r.prepare(int(0.022 * fs));
         phase = 0;
+        glide = 1 - std::exp(-1 / (0.05 * fs));
+        cur = -1;
     }
     void clear()
     {
         l.clear();
         r.clear();
         yl = yr = 0;
+        if (cur > 0) cur = base;
     }
     void set(float rateHz, float depth01, float manualMs, float feedback, float mix01)
     {
         inc = rateHz / fs;
         base = double(manualMs) * 0.001 * fs;
+        if (cur < 0) cur = base;
         depth = 0.9 * depth01;
         fb = std::clamp(feedback, -0.95f, 0.95f);
         mix = mix01;
@@ -284,8 +290,9 @@ public:
         phase += inc;
         if (phase >= 1) phase -= 1;
         const double sl = std::sin(kTwoPi * phase), sr = std::cos(kTwoPi * phase);
-        yl = l.read(base * (1 + depth * sl));
-        yr = r.read(base * (1 + depth * sr));
+        cur += (base - cur) * glide;  // Manual を動かしたときにプツッと鳴らない
+        yl = l.read(cur * (1 + depth * sl));
+        yr = r.read(cur * (1 + depth * sr));
         l.push(L + fb * yl);
         r.push(R + fb * yr);
         L += (yl * wet - L) * mix;
@@ -294,14 +301,14 @@ public:
 
 private:
     DelayLine l, r;
-    double fs = 44100, phase = 0, inc = 0, base = 96, depth = 0;
+    double fs = 44100, phase = 0, inc = 0, base = 96, cur = -1, glide = 0.001, depth = 0;
     float fb = 0, mix = 0.5f, wet = 1, yl = 0, yr = 0;
 };
 
 // ステレオディレイ: 返りの高音を削る (Tone)。Ping-Pong では左右に交互に返る (AD-6 と同じ)
 class Delay {
 public:
-    static constexpr double kMaxSeconds = 2.0;
+    static constexpr double kMaxSeconds = 6.0;  // Time は 2 秒まで。Sync の 1/2 は 20 BPM まで
 
     void prepare(double sampleRate)
     {
@@ -316,6 +323,7 @@ public:
         l.clear();
         r.clear();
         lpL = lpR = 0;
+        if (current > 0) current = target;
     }
     void set(double seconds, float feedback01, float toneHz, bool pingPongIn, float mix01)
     {
@@ -391,6 +399,8 @@ public:
             apL[i].prepare(int(apMsL[i] * 0.001 * fs));
             apR[i].prepare(int(apMsR[i] * 0.001 * fs));
         }
+        glide = 1 - std::exp(-1 / (0.1 * fs));
+        fresh = true;
         modDepth = 0.00025 * fs;  // ±0.25 ms
         for (size_t i = 0; i < size_t(N); ++i) {
             const double rate = 0.11 + 0.093 * double(i);  // 線ごとに違う速さ
@@ -412,6 +422,8 @@ public:
         for (auto& a : apR) a.clear();
         lp.fill(0.f);
         hpL = hpR = prevL = prevR = 0;
+        preCur = preDelay;
+        lenCur = len;
     }
     void set(float preDelaySec, float size01, float decaySec, float dampHz, float lowCutHz, float width01, float mix01)
     {
@@ -423,6 +435,11 @@ public:
             len[i] = baseMs[i] * 0.001 * fs * scale;
             gain[i] = float(std::pow(10.0, -3 * (len[i] + modDepth) / (decay * fs)));  // 1 周ごとの減り (−60 dB / Decay)
         }
+        if (fresh) {
+            preCur = preDelay;
+            lenCur = len;
+            fresh = false;
+        }
         damp = float(1 - std::exp(-kTwoPi * std::min(double(dampHz), 0.45 * fs) / fs));
         hpA = float(std::exp(-kTwoPi * lowCutHz / fs));
         width = width01;
@@ -431,7 +448,8 @@ public:
     void process(float& L, float& R)
     {
         // Pre-Delay と Low Cut
-        const float il = preL.read(preDelay), ir = preR.read(preDelay);
+        preCur += (preDelay - preCur) * glide;  // Pre-Delay・Size を動かしたときにプツッと鳴らない
+        const float il = preL.read(preCur), ir = preR.read(preCur);
         preL.push(L);
         preR.push(R);
         hpL = hpA * (hpL + il - prevL);
@@ -453,7 +471,8 @@ public:
             const double k = 1.5 - 0.5 * (c * c + sn * sn);
             modC[i] = c * k;
             modS[i] = sn * k;
-            s[i] = lines[i].read(len[i] + modDepth * (1 + modS[i]));
+            lenCur[i] += (len[i] - lenCur[i]) * glide;
+            s[i] = lines[i].read(lenCur[i] + modDepth * (1 + modS[i]));
             lp[i] += (s[i] - lp[i]) * damp;
             v[i] = lp[i] * gain[i];
         }
@@ -481,9 +500,10 @@ private:
     DelayLine preL, preR;
     std::array<DelayLine, N> lines;
     std::array<Allpass, 4> apL, apR;
-    std::array<double, N> len {}, rotC {}, rotS {}, modC {}, modS {};
+    std::array<double, N> len {}, lenCur {}, rotC {}, rotS {}, modC {}, modS {};
     std::array<float, N> gain {}, lp {};
-    double fs = 44100, preDelay = 2, modDepth = 10;
+    double fs = 44100, preDelay = 2, preCur = 2, glide = 0.001, modDepth = 10;
+    bool fresh = true;  // 準備してから最初の set (ならさずに合わせる)
     float damp = 1, hpA = 0.99f, width = 1, mix = 0.25f;
     float hpL = 0, hpR = 0, prevL = 0, prevR = 0;
 };
@@ -497,7 +517,6 @@ inline double delaySyncBeats(int index)
     return b[std::clamp(index, 0, int(std::size(b)) - 1)];
 }
 
-// 既定値はパラメーターの既定と同じ (PluginProcessor の createLayout・presetcheck が使う)
 // 自動の音量補正 (Chorus・Flanger の Auto Gain): かける前とかけた後の左右の音量を比べ、下がった分 (上がった分) を
 // かけた後の音に掛ける。音量は上がるときは速く (約 30 ms)、下がるときはゆっくり (約 2 秒) 追う (大きいところで合わせ、
 // うねりの谷で持ち上げすぎない)。倍率は −12〜+12 dB に収め、下げるときは速く (約 10 ms)、上げるときはゆっくり (約 0.3 秒)。
@@ -529,13 +548,13 @@ public:
         L *= g;
         R *= g;
     }
-    float gain() const { return g; }
 
 private:
     void follow(float& p, float x) const { p += (x - p) * (x > p ? aUp : aDown); }
     float aUp = 1e-3f, aDown = 1e-5f, gDown = 1e-3f, gUp = 1e-4f, pin = 0, pout = 0, g = 1;
 };
 
+// 既定値はパラメーターの既定と同じ (PluginProcessor の createLayout・presetcheck が使う)
 struct Params {
     bool enabled = true;  // 全体のスイッチ (FX)
     bool driveOn = false;
@@ -606,8 +625,6 @@ public:
         run(delay, delayFade, L, R);
         run(reverb, reverbFade, L, R);
     }
-    float chorusGain() const { return chorusAgc.gain(); }
-    float flangerGain() const { return flangerAgc.gain(); }
 
 private:
     template <typename Effect>

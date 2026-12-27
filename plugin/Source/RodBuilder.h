@@ -80,7 +80,7 @@ public:
         // (2026-12-25。以前は弓で鳴らすモードを拾う向きだった。最後の 1 つを入れないと、低いモードを拾えず 6 dB 小さく鳴る形があった)
         const double L = g.sn.back();
         using P = RodPositions;
-        const int strike = int(std::lround((P::rodStrike + 0.12) / 0.24 * (nx - 1)));
+        const int strike = int(std::lround(rodS(P::rodStrike) * (nx - 1)));
         const double lo[3] = {0.0, 1.5, 5.0}, hi[3] = {1.5, 5.0, 12.0};
         std::vector<int> main {0};
         for (int b = 0; b < 3; ++b) {
@@ -97,8 +97,7 @@ public:
             int best = 0;
             double bs = -1;
             for (int i = 0; i < used; ++i) {
-                const double f = 261.63 * ax.freqs[size_t(i)] / ax.freqs[0], x = f * 1e-3, sg = 1.2 + 1.75e-6 * f * f;
-                const double h = std::abs(x - 1) < 1e-6 ? 0.5 : std::sin(3.14159265358979 * x) / (3.14159265358979 * x * (1 - x * x));
+                const double f = kC4 * ax.freqs[size_t(i)] / ax.freqs[0], sg = baseDecay(f), h = hannSpectrum(f * 1e-3);
                 const double e = std::abs(ax.row0(strike, i) * h) * std::sqrt((std::exp(-0.2 * sg) - std::exp(-0.8 * sg)) / (2 * sg))
                                  * ax.row0.col(i).cwiseAbs().maxCoeff();
                 if (e > bs) { bs = e; best = i; }
@@ -110,7 +109,7 @@ public:
         for (int i = 0; i < used; ++i)
             for (int w : main)
                 if (std::abs(ax.freqs[size_t(i)] / ax.freqs[size_t(w)] - 1.0) < 0.01) { wantM.push_back(i); break; }
-        auto sOf = [&](double x) { return (x + 0.12) / 0.24 * L; };
+        auto sOf = [&](double x) { return rodS(x) * L; };
         rodfem::fillRow(ax, g, m, 1, rodfem::pickupDir(g, m, ax, sOf(P::rodPickL), wantM));
         rodfem::fillRow(ax, g, m, 2, rodfem::pickupDir(g, m, ax, sOf(P::rodPickR), wantM));
         r.raw = std::move(ax.raw);
@@ -144,7 +143,7 @@ private:
                 c = want;
                 haveWant = false;
                 if (haveBuilt && c == built) {
-                    st.busy = false;
+                    st.busy = st.failed = false;
                     continue;
                 }
                 st.busy = true;
@@ -157,6 +156,7 @@ private:
             } catch (...) {  // 固有値の計算が収束しなかった (まず起きない): 渡さずに次を待つ
                 std::lock_guard<std::mutex> lk(mx);
                 st.busy = haveWant;
+                st.failed = true;
                 continue;
             }
             int a;
@@ -170,6 +170,7 @@ private:
             haveBuilt = true;
             st.busy = haveWant;
             st.ready = true;
+            st.failed = false;
             st.ctrl = c;
             st.freqs = r.freqs;
             st.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();

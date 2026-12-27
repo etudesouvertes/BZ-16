@@ -2,6 +2,7 @@
 // python/rod/rodfem.py の bar (3 次元の梁) の上下の曲げのモードと同じもの (data/tables_rod/bar.bin と照合: tools/barcheck)。
 // 描いた裏の削り (BarProfile.h) から、棒の表 (data/tables_rod と同じ形式の 1 軸) を作る。倍音の比を指定して削りを求める (tune)。
 #pragma once
+#include "Common.h"
 #include "BarProfile.h"
 #include <atomic>
 #include <Eigen/Dense>
@@ -12,7 +13,7 @@
 namespace bz16::barfem {
 
 constexpr double kL = 0.40, kB = 0.05, kH0 = 0.02, kE = 70e9, kRho = 2700;  // アルミ (rodfem.ALU)
-constexpr double kC4 = 261.63, kUnusedF = 1e6;
+constexpr double kUnusedF = 1e6;
 constexpr int kKeep = 14;  // 鳴らすモードの数 (data/tables_rod/bar.bin と同じ)
 
 struct Modes {
@@ -114,7 +115,7 @@ inline std::vector<float> buildAxis(const std::function<std::vector<double>(doub
             const double F = i < keep ? m.f[size_t(i)] * scale : kUnusedF;
             raw[size_t(s) * nModes + i] = float(F);
             const double Fc = std::min(F, 1e5);
-            raw[SM + size_t(s) * nModes + i] = float(1.2 + 1.75e-6 * Fc * Fc);
+            raw[SM + size_t(s) * nModes + i] = float(baseDecay(Fc));
         }
         for (int y = 0; y < ny; ++y)
             for (int j = 0; j < nx; ++j)

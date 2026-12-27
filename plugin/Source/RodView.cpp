@@ -1,4 +1,5 @@
 #include "RodView.h"
+#include "ParamSet.h"
 #include "Lang.h"
 #include "RodGeometry.h"
 #include <algorithm>
@@ -155,9 +156,7 @@ void RodView::copyToCustom()
 void RodView::selectBarCustom()
 {
     if (auto* p = proc.apvts.getParameter("barprofile"); p != nullptr && p->getValue() < 0.5f) {
-        p->beginChangeGesture();
-        p->setValueNotifyingHost(1.f);
-        p->endChangeGesture();
+        bz16::setParamNorm(*p, 1.f);
     }
 }
 
@@ -255,10 +254,10 @@ void RodView::timerCallback()
     // Tune の結果の保存はプロセッサーが行う (BZ16Processor::TuneSaver。画面を閉じていても保存するため)
     if (dragIdx < 0) ctrl = proc.getBarCtrl();
     juce::String key = juce::String(axis) + "/" + juce::String(param("shape"), 3) + "/" + juce::String(Lang::version()) + "/" + juce::String(int(barCustom()))
-                       + "/" + juce::String(int(status.busy)) + juce::String(int(status.tuning)) + juce::String(int(status.ready))
+                       + "/" + juce::String(int(status.busy)) + juce::String(int(status.tuning)) + juce::String(int(status.failed)) + juce::String(int(status.ready))
                        + "/" + juce::String(status.seconds, 3);
     for (double c : ctrl) key << "/" << juce::String(c, 4);
-    key << "/" << int(rodStatus.busy) << int(rodStatus.ready) << juce::String(rodStatus.seconds, 3);
+    key << "/" << int(rodStatus.busy) << int(rodStatus.ready) << int(rodStatus.failed) << juce::String(rodStatus.seconds, 3);
     for (double c : rodCtrl.kappa) key << "/" << juce::String(c, 2);
     for (double c : rodCtrl.tau) key << "/" << juce::String(c, 2);
     if (key != shownKey) {
@@ -373,9 +372,7 @@ void RodView::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDe
 void RodView::selectRodCustom()
 {
     if (auto* p = dynamic_cast<juce::AudioParameterChoice*>(proc.apvts.getParameter("rodshape")); p != nullptr && p->getIndex() != bz16::kNumRodShapes) {
-        p->beginChangeGesture();
-        p->setValueNotifyingHost(p->convertTo0to1(float(bz16::kNumRodShapes)));
-        p->endChangeGesture();
+        bz16::setParamNorm(*p, p->convertTo0to1(float(bz16::kNumRodShapes)));
     }
 }
 
@@ -471,6 +468,11 @@ void RodView::paintRodEditor(juce::Graphics& g, juce::Rectangle<int> area, int a
     juce::String st;
     juce::Colour sc = juce::Colours::white.withAlpha(0.6f);
     if (rodStatus.busy) { st = tr("計算中...", "Computing..."); sc = kAccent; }
+    else if (rodStatus.failed) {
+        st = tr("計算できませんでした。前の形のまま鳴っています。点を少し動かしてください。",
+                "Could not be computed. The previous shape is still playing. Move a point slightly.");
+        sc = kAccent;
+    }
     else if (rodStatus.ready) st = tr("完了 (", "Ready (") + juce::String(rodStatus.seconds, 1) + tr(" 秒)", " s)");
     else if (custom) { st = tr("計算を待っています...", "Waiting to compute..."); sc = kAccent; }
     g.setColour(sc);
@@ -506,7 +508,7 @@ void RodView::paint3D(juce::Graphics& g, juce::Rectangle<float> area, int axis)
 {
     const auto& geo = RodGeometry::get();
     const auto sp = bz16::Engine::rodSpots(axis);
-    auto frac = [](double x) { return juce::jlimit(0.0, 1.0, (x + 0.12) / 0.24); };
+    auto frac = [](double x) { return juce::jlimit(0.0, 1.0, bz16::rodS(x)); };
     const double sPts[3] = {frac(sp.strikeX), frac(sp.pickupX), frac(sp.pickupRX)};
     const V3 light {0.35, -0.55, 0.75};
 
@@ -692,9 +694,9 @@ void RodView::paintEditor(juce::Graphics& g, juce::Rectangle<int> area)
     };
     g.setColour(juce::Colour(0xffb9c2cc).withAlpha(0.85f));
     if (custom) g.fillPath(pathOf([&](double u) { return bz16::barProfileAt(ctrl, u); }));
-    else g.fillPath(pathOf([](double u) { return bz16::barStandardAt(0.65, 0.8, u); }));  // 今鳴っている Standard の Morph 1
+    else g.fillPath(pathOf([](double u) { return bz16::barStandard(u); }));  // 今鳴っている Standard の Morph 1
     if (custom) {
-        juce::Path std = pathOf([](double u) { return bz16::barStandardAt(0.65, 0.8, u); });
+        juce::Path std = pathOf([](double u) { return bz16::barStandard(u); });
         juce::Path dashed;
         const float dash[] = {4.f, 4.f};
         juce::PathStrokeType(1.f).createDashedStroke(dashed, std, dash, 2);
@@ -745,6 +747,11 @@ void RodView::paintEditor(juce::Graphics& g, juce::Rectangle<int> area)
     juce::Colour sc = juce::Colours::white.withAlpha(0.6f);
     if (status.tuning) { st = tr("倍音の比から削りを求めています...", "Tuning the undercut..."); sc = kAccent; }
     else if (status.busy) { st = tr("計算中...", "Computing..."); sc = kAccent; }
+    else if (status.failed) {
+        st = tr("計算できませんでした。前の形のまま鳴っています。点を少し動かしてください。",
+                "Could not be computed. The previous shape is still playing. Move a point slightly.");
+        sc = kAccent;
+    }
     else if (status.ready)
         st = tr("完了 (", "Ready (") + juce::String(status.seconds, 1) + tr(" 秒)   Morph 1 で 1 : ", " s)   at Morph 1: 1 : ") + juce::String(status.r2, 2) + " : "
              + juce::String(status.r3, 2);
@@ -769,8 +776,8 @@ void RodView::paintInfo(juce::Graphics& g, juce::Rectangle<int> area, int axis)
     // 見出しと説明
     if (axis == 0) {
         line("Bar  -  Morph " + juce::String(k, 2) + tr("（裏の削り）", " (undercut)"), 17.f, white, 26, true);
-        line(barCustom() ? tr("アルミの長方形の棒（長さ 40 cm・幅 5 cm・厚さ 2 cm）、両端は自由。Bar profile: Custom（描いた削り）。Morph 0 は削らない棒、1 で描いた形です。",
-                              "Rectangular aluminium bar (40 cm long, 5 cm wide, 2 cm thick), free at both ends. Bar profile: Custom (the drawn undercut). Morph 0 is the uncut bar, 1 the drawn profile.")
+        line(barCustom() ? tr("アルミの長方形の棒（長さ 40 cm・幅 5 cm・厚さ 2 cm）、両端は自由。Bar shape: Custom（描いた削り）。Morph 0 は削らない棒、1 で描いた形です。",
+                              "Rectangular aluminium bar (40 cm long, 5 cm wide, 2 cm thick), free at both ends. Bar shape: Custom (the drawn undercut). Morph 0 is the uncut bar, 1 the drawn profile.")
                          : tr("アルミの長方形の棒（長さ 40 cm・幅 5 cm・厚さ 2 cm）、両端は自由。Morph で裏の中央を削り、1 でマリンバのような倍音（約 1 : 4 : 10）になります。",
                               "Rectangular aluminium bar (40 cm long, 5 cm wide, 2 cm thick), free at both ends. Morph cuts the underside away in the middle; at 1 the overtones are marimba-like (about 1 : 4 : 10)."),
              13.f, dim, 54);
@@ -825,7 +832,7 @@ void RodView::paintInfo(juce::Graphics& g, juce::Rectangle<int> area, int axis)
 
     // 位置 (棒の長さに対する割合、始まりの端から)
     const auto sp = bz16::Engine::rodSpots(axis);
-    auto fr = [](double x) { return juce::String(juce::jlimit(0.0, 1.0, (x + 0.12) / 0.24), 3).trimCharactersAtEnd("0"); };
+    auto fr = [](double x) { return juce::String(juce::jlimit(0.0, 1.0, bz16::rodS(x)), 3).trimCharactersAtEnd("0"); };
     line(tr("位置（棒の長さに対する割合、始まりの端から。固定）", "Points (fraction of the length from the start; fixed)"), 14.f, head, 22, true);
     line(tr("打点 S ", "Strike S ") + fr(sp.strikeX) + tr("    収音点 L ", "    Pickup L ") + fr(sp.pickupX)
              + "  R " + fr(sp.pickupRX),

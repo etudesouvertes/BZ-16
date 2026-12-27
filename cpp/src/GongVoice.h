@@ -9,12 +9,12 @@
 #ifdef _MSC_VER
 #pragma warning(disable : 4324)
 #endif
+#include "Common.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <vector>
-#include <immintrin.h>
 
 namespace bz16 {
 
@@ -190,12 +190,6 @@ private:
     float area[kMaxRows / 2] {};
     static_assert(kN % 8 == 0 && kMaxRows % 8 == 0 && kMaxRows % 6 == 0);
 
-    static float hsum(__m256 x)
-    {
-        const __m128 a = _mm_add_ps(_mm256_castps256_ps128(x), _mm256_extractf128_ps(x, 1));
-        const __m128 b = _mm_add_ps(a, _mm_movehl_ps(a, a));
-        return _mm_cvtss_f32(_mm_add_ss(b, _mm_shuffle_ps(b, b, 1)));
-    }
     static int at(int row, int mode) { return row / 6 * 6 * kN + mode / 8 * 48 + row % 6 * 8 + mode % 8; }
 
     // 周波数順の M 個から使うものを選ぶ。低い kFull 個は全部、上は番号の対数で等間隔 (重み √間隔)。export_gong.pick と同じ

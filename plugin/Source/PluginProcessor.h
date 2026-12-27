@@ -33,7 +33,7 @@ public:
 
     // DAW のプログラム一覧 = 工場出荷のプリセット
     int getNumPrograms() override { return juce::jmax(1, factory.size()); }
-    int getCurrentProgram() override { return currentProgram; }
+    int getCurrentProgram() override { return currentProgram.load(); }
     void setCurrentProgram(int i) override;  // 今と同じ番号なら何もしない (ホストが起動時に 0 を送っても状態を上書きしない)
     const juce::String getProgramName(int i) override { return juce::isPositiveAndBelow(i, factory.size()) ? factory[i].name : juce::String(); }
     void changeProgramName(int, const juce::String&) override {}
@@ -42,14 +42,14 @@ public:
     void setStateInformation(const void* data, int sizeInBytes) override;
 
     juce::AudioProcessorValueTreeState apvts;
-    juce::MidiKeyboardState keyboardState;
+    juce::MidiKeyboardState keyboardState;  // 画面の鍵盤 (PC のキーボードでも弾ける)
     AudioTap scopeTap;  // Scope ページ用の出力のコピー (左右の平均)
     // モジュレーションホイールとアフタータッチ (0〜1)。MIDI と画面の確認用スライダーの、最後に動かした方
     std::atomic<float> wheel {0.f}, channelPressure {0.f};
     std::atomic<float> pitchWheel {0.f};        // ピッチベンド (−1〜1)。同じく MIDI と画面のスライダー
-    std::atomic<bool> pendingSoundOff {false};  // reset() を受けた (次のブロックの初めに全部の音を止める)  // 画面の鍵盤 (PC のキーボードでも弾ける)
+    std::atomic<bool> pendingSoundOff {false};  // reset() を受けた (次のブロックの初めに全部の音を止める)
 
-    // 描いた形 (Surface = Custom)。高さは apvts.state のプロパティ "custom"、輪郭は "outline" に16個の数で保存する
+    // 描いた形 (Plate shape・Drum shape: Custom)。高さは apvts.state のプロパティ "custom"、輪郭は "outline" に16個の数で保存する
     using Heights = bz16::CustomHeights;
     using Outline = bz16::CustomOutline;
     Heights getCustomHeights() const;
@@ -57,7 +57,7 @@ public:
     void setCustomHeights(const Heights& h);  // 保存して計算を頼む (メッセージスレッドから)
     void setCustomShape(const Heights& h, const Outline& o);
     bz16::CustomStatus customStatus() const;
-    // 描いた Bar の削り (Bar profile: Custom)。apvts.state のプロパティ "barcustom" に 5 つの数で保存する
+    // 描いた Bar の削り (Bar shape: Custom)。apvts.state のプロパティ "barcustom" に 5 つの数で保存する
     bz16::BarCtrl getBarCtrl() const;           // 保存がなければ初期値 (既存の Bar の Morph 1 の形)
     void setBarCtrl(const bz16::BarCtrl& c);   // 保存して計算を頼む (メッセージスレッドから)
     void requestBarTune(double r2, double r3); // 倍音の比から削りを求める (結果は barStatus().tunedCtrl)
@@ -71,6 +71,7 @@ public:
     juce::String savePreset(const juce::File& f) const;
     juce::String loadPreset(const juce::File& f);
     juce::String loadFactoryPreset(int i);  // 同じ番号でも読み直す (画面から選んだとき)
+    int shownPreset() const { return presetShown.load(); }  // 最後に読んだものが工場プリセットならその番号、ほかは -1 (画面の欄の名前)
     struct FactoryPreset { juce::String name, json; };
     const juce::Array<FactoryPreset>& factoryPresets() const { return factory; }
     static juce::File presetFolder();  // 書類/Etudes ouvertes/BZ-16/Presets
@@ -99,11 +100,12 @@ public:
     int lastRebarNote() const { return engine.lastRebarNote(); }  // 最後に叩いた鉄筋の束の鍵
     int lastSpringNote() const { return engine.lastSpringNote(); }  // 最後に叩いたコイルばねの鍵
     int lastGongNote() const { return engine.lastGongNote(); }  // 最後に叩いたゴングの鍵 (画面の図用、まだなら -1)
+    // 棒の表 (画面で倍音の比を出す。読むだけ)
     const bz16::ShapeTable& rodTable() const { return tableR; }
 
     // 選んだ Body と形を、音源の Surface の番号 (Dome 0〜Free 3、Custom 4、Drumhead 5、Bar 6、Rod 7、Gong 8、Comb 9、Rebar 10、Spring 11) で (BodyParams.h)
     int surfaceIndex() const;
-    bool drumOutlineCustom() const;  // Body が Drum で Drum shape が Custom (描いた輪郭で鳴らす)  // 棒の表 (画面で倍音の比を出す。読むだけ)
+    bool drumOutlineCustom() const;  // Body が Drum で Drum shape が Custom (描いた輪郭で鳴らす)
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -115,13 +117,14 @@ private:
     std::unique_ptr<bz16::CustomBuilder> builder;
     std::unique_ptr<bz16::BarBuilder> barBuilder;
     void requestBar();
-    // Tune の結果を apvts.state に保存する (画面を閉じていても。メッセージスレッドで 0.2 秒ごとに見る)
-    struct TuneSaver : juce::Timer {
+    // メッセージスレッドで 0.2 秒ごとに見るもの (画面を閉じていても): Tune の結果を apvts.state に保存する、
+    // 音を作るスレッドから選ばれたプログラムを読む
+    struct MessageTimer : juce::Timer {
         BZ16Processor& p;
-        explicit TuneSaver(BZ16Processor& o) : p(o) {}
+        explicit MessageTimer(BZ16Processor& o) : p(o) {}
         void timerCallback() override;
     };
-    std::unique_ptr<TuneSaver> tuneSaver;
+    std::unique_ptr<MessageTimer> messageTimer;
     std::unique_ptr<bz16::RodBuilder> rodBuilder;
     void requestRod();
     std::atomic<int> plateBuiltin {-1};  // 描いた高さが既存の形 (Dome 0〜Free 3) と同じ (輪郭も標準) なら、その番号
@@ -130,8 +133,10 @@ private:
     std::atomic<bool> outlineCustom {false};  // 描いた輪郭が今のもの (角の丸い正方形) と違う (Drumhead の枠を使うか)
     std::vector<float> mono, right;
     juce::Array<FactoryPreset> factory;
-    int currentProgram = 0;
-    std::shared_ptr<bool> aliveToken = std::make_shared<bool>(true);  // 後で呼ばれる処理が、消えた後の this を使わないため
+    std::atomic<int> currentProgram {0};
+    std::atomic<int> presetShown {-1};
+    std::atomic<int> pendingProgram {-1};  // 音を作るスレッドから選ばれたプログラム (MessageTimer が読み込む)
+    bool bypassed = false;                 // 前のブロックがバイパスだった (音を作るスレッドだけ)
     juce::String loadPresetText(const juce::String& text, const juce::String& source);
     juce::SmoothedValue<float> volume;
     // 出口のエフェクト (Effects ページ)。テンポは DAW から (なければ Arp ページの Tempo)

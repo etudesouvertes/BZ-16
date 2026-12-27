@@ -39,6 +39,8 @@ private:
         juce::Label label;
         std::unique_ptr<ComboAttachment> attachment;
     };
+    void initKnob(Knob& k, const juce::String& id, const juce::String& name, int boxWidth, bool shown);
+    void initChoice(Choice& c, const juce::String& id, const juce::String& name, bool shown);
 
     void timerCallback() override;
     bool keyPressed(const juce::KeyPress&) override;  // Esc で About を閉じる
@@ -67,7 +69,7 @@ private:
     std::array<Choice, 7> shapes;  // Body ごとの形 (Plate shape・Drum shape・Bar shape・Rod shape・Comb shape・Rebar shape・Spring shape。Gong にはない)。Body の下に 1 つだけ出す
     int shownBody = -1;
     static constexpr int kEdgeW = 124;  // Shape の右の Edge (Plate だけ)
-    juce::Label morphCaption;  // Morph つまみの下: 今の Surface での意味
+    juce::Label morphCaption;  // Morph つまみの下: 今の Body での意味
     std::array<Knob, 5> knobs;  // Morph・Hardness・Decay・Width・Volume
     std::array<Knob, 5> modKnobs;  // 変形量の自動化 (エンベロープと LFO)
     std::array<Knob, 11> strikeKnobs;  // Modulation ページの下の段: Tension bend (ドラムヘッドのマレット)・Air・Kettle・Shell・Shell tune・Snare (ドラムヘッド)・Release mute・Bend range・Low bright (マレット)・Pin noise (Comb)・Scrape (Spring)
@@ -79,14 +81,23 @@ private:
     juce::Label bendLabel, wheelLabel, pressLabel;
     juce::ComboBox pcKeyBox;
     juce::TextButton saveButton {"Save..."}, loadButton {"Load..."};
-    juce::ComboBox factoryBox;  // 工場出荷のプリセット
+    // 工場出荷のプリセット。開くときに選択を外すので、今と同じものを選んでも読み直す (選ばずに閉じたら timerCallback が名前を戻す)
+    struct FactoryBox : juce::ComboBox {
+        void showPopup() override
+        {
+            juce::ComboBox::showPopup();
+            setSelectedId(0, juce::dontSendNotification);
+        }
+    };
+    FactoryBox factoryBox;
+    int shownFactory = 0;
     std::unique_ptr<juce::FileChooser> chooser;
     void savePreset();
     void loadPreset();
     juce::Label pcKeyLabel;
     PlayKeyboard keyboard;
     ShapeView shapeView;
-    RodView rodView;  // Shape ページで Surface が Bar・Rod のとき、板の編集の代わりに出す (見るだけ)
+    RodView rodView;  // Shape ページで Body が Bar・Rod のとき、板の編集の代わりに出す
     GongView gongView;  // Shape ページで Body が Gong のとき (見るだけ)
     SpringView springView;  // Body が Spring のとき (見るだけ)
     RebarView rebarView;  // Body が Rebar のとき (見るだけ)
@@ -119,7 +130,7 @@ private:
     void layoutEffects(juce::Rectangle<int> r);
     // ページ (AD-6 と同じく、操作する対象ごとのタブ)。1 = Shape (今の形を見る・Custom を描く。ShapeView・shapeTab)、2 = Modulation、3 = Position、4 = Scope、5 = Effects、6 = Arp (0 は廃止した Main。Position として開く)
     juce::TextButton shapeTab {"Shape"}, modTab {"Modulation"}, positionTab {"Position"}, arpTab {"Arp"}, scopeTab {"Scope"}, fxTab {"Effects"};
-    int page = 3;
+    int page = 1;
     void setPage(int p);
     juce::TextButton aboutButton {"About"}, miniKeyboardButton {"Mini Keyboard"}, miniScopeButton {"Mini Scope"};
     void setMiniScopeShown(bool shown);

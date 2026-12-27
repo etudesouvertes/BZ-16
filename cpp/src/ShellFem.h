@@ -9,6 +9,7 @@
 // Eigen は MPL2 の部分だけを使う (EIGEN_MPL2_ONLY を CMake で定義)。
 #pragma once
 
+#include "Common.h"
 #include "ShellMesh.h"
 
 #include <Eigen/Dense>
@@ -100,7 +101,7 @@ public:
             uint32_t seed = 12345;  // 再現できるよう固定の擬似乱数
             for (Eigen::Index j = v.cols(); j < startBlock.cols(); ++j)
                 for (Eigen::Index i = 0; i < startBlock.rows(); ++i) {
-                    seed = seed * 1664525u + 1013904223u;
+                    nextRandom(seed);
                     startBlock(i, j) = double(seed >> 8) / double(1u << 24) - 0.5;
                 }
             startModes = nModes;
@@ -286,7 +287,7 @@ public:
     static double drumTension(double k, int nSteps = kDrumSteps)
     {
         const double D = kE * std::pow(kH, 3) / (12 * (1 - kNu * kNu));
-        const double R = std::sqrt(0.06 / 3.141592653589793);
+        const double R = std::sqrt(kPlateArea / 3.141592653589793);
         return drumBeta(k, nSteps) * D / (R * R);
     }
     // ドラムヘッドの軸の段 0 (張力 0 の固定した平板)。ほかの段と同じく面内の動きを止めて解く
@@ -304,7 +305,7 @@ public:
             const double sc = lowest / lo;
             for (int m = 0; m < M; ++m) {
                 f[m] = float(f[m] * sc);
-                blob[size_t(S) * M + size_t(s) * M + m] = float(1.2 + 1.75e-6 * double(f[m]) * f[m]);
+                blob[size_t(S) * M + size_t(s) * M + m] = float(baseDecay(f[m]));
             }
         }
     }
@@ -464,7 +465,7 @@ public:
         std::vector<float> blob(size_t(nSteps) * M * 2 + size_t(nSteps) * G * M);
         for (size_t i = 0; i < size_t(nSteps) * M; ++i) {
             blob[i] = float(Ft[i]);
-            blob[size_t(nSteps) * M + i] = float(1.2 + 1.75e-6 * Ft[i] * Ft[i]);  // synth.decay_rate (仮の値)
+            blob[size_t(nSteps) * M + i] = float(baseDecay(Ft[i]));
         }
         for (size_t i = 0; i < Vt.size(); ++i) blob[size_t(nSteps) * M * 2 + i] = float(Vt[i]);
         return blob;
@@ -736,37 +737,6 @@ private:
 public:
     int fixedNodes() const { return nFixed; }  // 固定した節点 (頂点と辺の中点) の数 (確認用)
 
-    // ---- 縮約モデル用 (cpp/tools/harmonicopt、2026-12-18) ----
-    const SpMat& stiffness0() const { return K0; }
-    const SpMat& massMatrix() const { return Mm; }
-    int rigidModes() const { return nRigid; }
-    static Eigen::MatrixXd mul(const SpMat& S, const Eigen::MatrixXd& X, int threads) { return spmm(S, X, threads); }
-    void mOrthonormalizeAgainst(const Eigen::MatrixXd& Q, Eigen::MatrixXd& W, int threads) const { mOrthonormalize(Q, W, threads); }
-    // 全自由度のベクトルの列 V の、点 (x, y) でのたわみ w (計算点と同じ Morley の補間)。[点][列]
-    Eigen::MatrixXd wAt(const Eigen::MatrixXd& V, const std::vector<std::array<double, 2>>& pts) const
-    {
-        Eigen::MatrixXd out(Eigen::Index(pts.size()), V.cols());
-        for (size_t p = 0; p < pts.size(); ++p) {
-            const int e = locate(pts[p][0], pts[p][1]);
-            double w6[6];
-            morleyAt(elems[size_t(e)], pts[p][0], pts[p][1], w6, nullptr);
-            out.row(Eigen::Index(p)).setZero();
-            for (int i = 0; i < 6; ++i) out.row(Eigen::Index(p)) += w6[i] * V.row(nU + elems[size_t(e)].wd[i]);
-        }
-        return out;
-    }
-    // 同じことを表の計算点 (mesh->probe) で。[ng][列]
-    Eigen::MatrixXd gridW(const Eigen::MatrixXd& V) const
-    {
-        Eigen::MatrixXd out(mesh->ng, V.cols());
-        for (int g = 0; g < mesh->ng; ++g) {
-            const auto& el = elems[size_t(probeTri[size_t(g)])];
-            out.row(g).setZero();
-            for (int i = 0; i < 6; ++i) out.row(g) += probeW[size_t(g)][size_t(i)] * V.row(nU + el.wd[i]);
-        }
-        return out;
-    }
-
 private:
     // 点 (x, y) を含む三角形 (外なら最も近いもの)
     int locate(double x, double y) const
@@ -794,20 +764,7 @@ private:
         probeW.resize(size_t(mesh->ng));
         for (int g = 0; g < mesh->ng; ++g) {
             const double x = mesh->probe[size_t(g) * 2], y = mesh->probe[size_t(g) * 2 + 1];
-            int best = -1;
-            double bestMin = -1e30;
-            for (int e = 0; e < mesh->nt; ++e) {
-                const int* tv = &mesh->t[size_t(e) * 3];
-                const double* a = &mesh->p[size_t(tv[0]) * 2];
-                const double* b = &mesh->p[size_t(tv[1]) * 2];
-                const double* c = &mesh->p[size_t(tv[2]) * 2];
-                const double det = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
-                const double l1 = ((x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (y - a[1])) / det;
-                const double l2 = ((b[0] - a[0]) * (y - a[1]) - (x - a[0]) * (b[1] - a[1])) / det;
-                const double mn = std::min({1 - l1 - l2, l1, l2});
-                if (mn > bestMin) { bestMin = mn; best = e; }
-                if (mn >= 0) break;
-            }
+            const int best = locate(x, y);
             probeTri[size_t(g)] = best;
             morleyAt(elems[size_t(best)], x, y, probeW[size_t(g)].data(), nullptr);
         }

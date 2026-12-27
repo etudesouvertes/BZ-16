@@ -4,11 +4,11 @@
 // 歯は 8 モードの回転 (厳密解)。Morph は歯先のおもりで、低い歯ほど重い (いちばん低いモードはいつも鍵盤の音程)
 #pragma once
 #include "../../cpp/src/CombTable.h"
+#include "../../cpp/src/Common.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <immintrin.h>
 
 namespace bz16 {
 
@@ -270,13 +270,7 @@ private:
     std::uint64_t seq = 0;
     std::uint32_t rnd = 1;
 
-    static float hsum(__m256 x)
-    {
-        const __m128 a = _mm_add_ps(_mm256_castps256_ps128(x), _mm256_extractf128_ps(x, 1));
-        const __m128 b = _mm_add_ps(a, _mm_movehl_ps(a, a));
-        return _mm_cvtss_f32(_mm_add_ss(b, _mm_shuffle_ps(b, b, 1)));
-    }
-    float noise() { rnd = rnd * 1664525u + 1013904223u; return float(std::int32_t(rnd)) / 2147483648.f; }
+    float noise() { return float(std::int32_t(nextRandom(rnd))) / 2147483648.f; }
     template <class F> void each(const F& f)
     {
         if (count)

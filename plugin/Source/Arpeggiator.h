@@ -211,8 +211,6 @@ public:
     }
 
     int getCurrentStep() const { return currentStep; }  // 今の拍（0〜31）。止まっていれば -1
-    bool isRunning() const { return running; }
-    int getNumHeld() const { return numHeld; }
 
 private:
     struct Held { int note; float vel; };

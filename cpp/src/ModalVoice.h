@@ -6,13 +6,11 @@
 #ifdef _MSC_VER
 #pragma warning(disable : 4324)  // alignas によるパディングは意図どおり
 #endif
+#include "Common.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <type_traits>
-#if defined(__AVX2__)
-#include <immintrin.h>
-#endif
 
 namespace bz16 {
 
@@ -21,16 +19,9 @@ constexpr int kMaxSnare = 8;
 
 template <typename T>
 struct ModalVoice {
-#if defined(__AVX2__)
     // float は全モードのループを AVX2 で 8 モードずつ (2026-12-13)。配列は kMaxModes (8 の倍数) まであり、
     // nm より先の係数は 0 (setShape で埋める) なので、q・v も 0 のまま。和の順番が変わるので、以前の音とバイト単位では一致しない
     static constexpr bool kVec = std::is_same_v<T, float>;
-    static float hsum(__m256 x)
-    {
-        const __m128 a = _mm_add_ps(_mm256_castps256_ps128(x), _mm256_extractf128_ps(x, 1));
-        const __m128 b = _mm_add_ps(a, _mm_movehl_ps(a, a));
-        return _mm_cvtss_f32(_mm_add_ss(b, _mm_shuffle_ps(b, b, 1)));
-    }
     // Σ a_i b_i (8 個ずつ切り上げ)
     float dot8(const float* a, const float* b) const
     {
@@ -38,9 +29,6 @@ struct ModalVoice {
         for (int i = 0; i < nm; i += 8) acc = _mm256_fmadd_ps(_mm256_load_ps(a + i), _mm256_load_ps(b + i), acc);
         return hsum(acc);
     }
-#else
-    static constexpr bool kVec = false;
-#endif
     int nm = 0;
     T dt = 0;
 
@@ -75,7 +63,6 @@ struct ModalVoice {
     T snG[kMaxSnare] {};                             // Σ φ² dt² / (1 + σdt)
     T snY[kMaxSnare] {}, snV[kMaxSnare] {};          // 線の変位・速度
     T snM = 1, snK = 0, snC = 0, snKc = 0, snRest = 0;
-    T snPen = 0;                                     // 試験用: 接触の力の最大
     T snOut = 0;                                     // 線と膜の速度の差の和 (離れてぶつかる音。膜と一緒に動いている間は 0)
     T gs = 0; // Σ φ_s² dt² / (1 + σdt): 打点に力 F を加えたときの、1 サンプル後の打点の変位の増え方 (変位 = 自由な変位 + gs·F)
 
@@ -124,7 +111,6 @@ struct ModalVoice {
     T tick(T Fm)
     {
         const T fmdt = Fm * dt;
-#if defined(__AVX2__)
         if constexpr (kVec) {
             const __m256 fm = _mm256_set1_ps(fmdt);
             if (kOn) {
@@ -143,7 +129,6 @@ struct ModalVoice {
                 }
             }
         } else
-#endif
         if (kOn) {
             const T fkdt = -kettleVolume() * dt;
             for (int i = 0; i < nm; ++i) {
@@ -155,7 +140,6 @@ struct ModalVoice {
             }
         }
         T y = 0, yy = 0;
-#if defined(__AVX2__)
         if constexpr (kVec) {
             if (snN > 0) snareContact();
             const __m256 d = _mm256_set1_ps(dt);
@@ -170,7 +154,6 @@ struct ModalVoice {
             y = hsum(ay);
             yy = hsum(ayy);
         } else
-#endif
         {
             if (snN > 0) snareContact();
             for (int i = 0; i < nm; ++i) {
@@ -187,17 +170,16 @@ struct ModalVoice {
     // 打点の変位・速度 (マレットの接触の計算用)
     T strikeDisp() const
     {
-#if defined(__AVX2__)
         if constexpr (kVec) return dot8(phs, q);
-#endif
-        T s = 0;
-        for (int i = 0; i < nm; ++i) s += phs[i] * q[i];
-        return s;
+        else {
+            T s = 0;
+            for (int i = 0; i < nm; ++i) s += phs[i] * q[i];
+            return s;
+        }
     }
-    // 力を加えなかったときの、1 サンプル後の打点の変位 
+    // 力を加えなかったときの、1 サンプル後の打点の変位
     T strikeFreeDisp() const
     {
-#if defined(__AVX2__)
         if constexpr (kVec) {
             const __m256 d = _mm256_set1_ps(dt), fk = _mm256_set1_ps(kOn ? -kettleVolume() * dt : 0.f);
             __m256 acc = _mm256_setzero_ps();
@@ -208,35 +190,31 @@ struct ModalVoice {
                 acc = _mm256_fmadd_ps(_mm256_load_ps(phs + i), _mm256_fmadd_ps(d, x, qq), acc);
             }
             return hsum(acc);
-        }
-#endif
-        T s = 0;
-        if (kOn) {
-            const T fkdt = -kettleVolume() * dt;
+        } else {
+            const T fkdt = kOn ? -kettleVolume() * dt : T(0);
+            T s = 0;
             for (int i = 0; i < nm; ++i) s += phs[i] * (q[i] + dt * (v[i] * c1[i] - c2[i] * q[i] + pkd[i] * fkdt));
             return s;
         }
-        for (int i = 0; i < nm; ++i) s += phs[i] * (q[i] + dt * (v[i] * c1[i] - c2[i] * q[i]));
-        return s;
     }
     // 胴の中の空気を押す量 Σ pk_i q_i
     T kettleVolume() const
     {
-#if defined(__AVX2__)
         if constexpr (kVec) return dot8(pk, q);
-#endif
-        T s = 0;
-        for (int i = 0; i < nm; ++i) s += pk[i] * q[i];
-        return s;
+        else {
+            T s = 0;
+            for (int i = 0; i < nm; ++i) s += pk[i] * q[i];
+            return s;
+        }
     }
     T strikeVel() const
     {
-#if defined(__AVX2__)
         if constexpr (kVec) return dot8(phs, v);
-#endif
-        T s = 0;
-        for (int i = 0; i < nm; ++i) s += phs[i] * v[i];
-        return s;
+        else {
+            T s = 0;
+            for (int i = 0; i < nm; ++i) s += phs[i] * v[i];
+            return s;
+        }
     }
 
     // 響き線の点の値を設定する (setShape の後に呼ぶ。dinv を使う)。phi[j] は点 j のモード値
@@ -312,7 +290,6 @@ private:
         const T C0 = dt * dt / snM;
         T out = 0;
         alignas(32) T dd[kMaxSnare] {}, hh[kMaxSnare] {};
-#if defined(__AVX2__)
         if constexpr (std::is_same_v<T, float> && kMaxSnare == 8) {
             // 8 点を 1 本の AVX のレジスタで同時に足す (コンパイラはこのループをベクトル化しなかった)
             __m256 ad = _mm256_setzero_ps(), ah = _mm256_setzero_ps();
@@ -324,7 +301,6 @@ private:
             _mm256_store_ps(dd, ad);
             _mm256_store_ps(hh, ah);
         } else
-#endif
         {
             for (int i = 0; i < snNm; ++i) {
                 const T qi = q[i] + dt * vt[i], vi = vt[i];
@@ -347,16 +323,13 @@ private:
             out += snV[j] - (hv + snG[j] * Fc / dt);
             if (Fc > 0) {
                 const T fdt2 = Fc * dt;
-#if defined(__AVX2__)
                 if constexpr (std::is_same_v<T, float>) {
                     // 配列は kMaxModes (8 の倍数) まであり、snNm (40) は 8 の倍数なので、8 個ずつ切り上げて足してよい
                     const __m256 f = _mm256_set1_ps(fdt2);
                     for (int i = 0; i < snNm; i += 8)
                         _mm256_store_ps(vt + i, _mm256_fmadd_ps(_mm256_load_ps(snPhiD[j] + i), f, _mm256_load_ps(vt + i)));
                 } else
-#endif
                 for (int i = 0; i < snNm; ++i) vt[i] += snPhiD[j][i] * fdt2;
-                if (Fc > snPen) snPen = Fc;
             }
         }
         snOut = out;

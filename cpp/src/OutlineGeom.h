@@ -1,5 +1,6 @@
 // BZ-16: 輪郭の幾何 (アンカー点 → 多角形、内外判定、位置の写し方)。CDT・Eigen に依存しない (音源・画面からも使う)。
 #pragma once
+#include "Common.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -12,7 +13,7 @@ struct Vec2 { double x = 0, y = 0; };
 namespace outline {
 
 constexpr int kAnchors = 8;
-constexpr double kArea = 0.06;      // 面積 (m²)
+constexpr double kArea = kPlateArea;      // 面積 (m²)
 constexpr double kRise = 0.015;     // 高低差 (m)
 constexpr double kSpacing = 0.01;   // 表の格子間隔
 constexpr double kInset = 0.001;    // 輪郭の外の格子点を内側へ寄せる量

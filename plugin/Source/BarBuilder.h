@@ -1,6 +1,6 @@
 // BZ-16: 描いた Bar の削り → 有限要素法 (cpp/src/BarFem.h) → Engine に渡す。別スレッドで計算する。
 // Eigen を含むので PluginProcessor.cpp だけが include する (CustomShape.h と同じ理由)。
-// 計算中に新しい削りが来たら、今の計算の後に最新のものだけを計算する。音源が Bar profile: Custom を使っていなければ計算しない
+// 計算中に新しい削りが来たら、今の計算の後に最新のものだけを計算する。音源が Bar shape: Custom を使っていなければ計算しない
 // (setWanted。音を作るスレッドが毎ブロック呼ぶ)。
 #pragma once
 #include "../../cpp/src/BarFem.h"
@@ -138,8 +138,8 @@ private:
                 r3 = tuneR3;
                 epoch = tuneEpoch;
                 haveWant = tuneWant = false;
-                if (!tune && haveBuilt && same(c, built)) {  // 渡し済み (Tune の結果を画面が保存し直したときなど)
-                    st.busy = false;
+                if (!tune && haveBuilt && same(c, built)) {  // 渡し済み (Tune の結果をプロセッサーが保存し直したときなど)
+                    st.busy = st.failed = false;
                     continue;
                 }
                 st.busy = true;
@@ -152,6 +152,9 @@ private:
                     c = barfem::tune(r2, r3, &got, &stopping);
                 } catch (const barfem::Stopped&) {
                     return;
+                } catch (...) {
+                    fail();
+                    continue;
                 }
                 for (auto& x : c) x = std::round(x * 1e4) / 1e4;  // 保存するときと同じ 4 桁に (保存し直しで計算し直さない)
                 std::lock_guard<std::mutex> lk(mx);
@@ -168,8 +171,19 @@ private:
                 st.tunedR2 = got[0];
                 st.tunedR3 = got[1];
             }
-            if (!build(c, t0)) return;
+            try {
+                if (!build(c, t0)) return;
+            } catch (...) {  // 固有値の計算の失敗・メモリー不足 (まず起きない): 渡さずに次を待つ
+                fail();
+            }
         }
+    }
+    void fail()
+    {
+        std::lock_guard<std::mutex> lk(mx);
+        st.tuning = false;
+        st.busy = haveWant || tuneWant;
+        st.failed = true;
     }
 
     // 削り c の表を作って渡す (終了を頼まれたら false)
@@ -190,6 +204,7 @@ private:
         haveBuilt = true;
         st.busy = haveWant || tuneWant;
         st.ready = true;
+        st.failed = false;
         st.ctrl = c;
         st.r2 = rs.back()[1];
         st.r3 = rs.back()[2];

@@ -42,7 +42,7 @@ inline const char* surfaceKey(int a)
     static const char* keys[] = {"dome", "saddle", "gutter", "free", "drum", "-", "-", "-", "-", "-", "-", "-", "-", "-"};
     return keys[a];
 }
-// 棒の表の組 (縁の番号の代わり) と軸: 0 = Bar、1〜5 = 丸い棒 (Rod shape の順)、6〜9 = 描いた Bar (Bar profile: Custom。
+// 棒の表の組 (縁の番号の代わり) と軸: 0 = Bar、1〜5 = 丸い棒 (Rod shape の順)、6〜9 = 描いた Bar (Bar shape: Custom。
 // 作る側が使われていない方に書いて渡す。表には軸を足さず、音を作る側の前計算だけを書き換える)
 constexpr int kRodEdge = 2;
 constexpr int kNumRodShapes = 5;
@@ -58,6 +58,7 @@ inline const char* rodKey(int a)
 // 棒の上の位置 (表の仮の座標 x: 棒の長さを −0.12〜0.12 m に写したもの、y は使わない)。位置は固定 (2026-12-14 ユーザー決定)。
 // 棒の端はどの曲げのモードも腹なので、収音点は両端 (左は終わりの端、右は始まりの端。Wire の左だけ 0.175)
 constexpr double rodX(double s) { return -0.12 + 0.24 * s; }  // s: 棒の長さに対する割合 → 表の仮の座標
+constexpr double rodS(double x) { return (x + 0.12) / 0.24; }     // 逆
 struct RodPositions {
     static constexpr auto x = rodX;
     static constexpr double barStrike = x(0.42), barPickL = x(0.995), barPickR = x(0.005);
@@ -88,7 +89,7 @@ struct ClampedPositions {
 // (T60 = 6.91/σ。アルミ 262Hz 約5秒・3kHz 約0.4秒)。c·f は損失係数 η が周波数によらない材料 (樹脂) の項 (σ = π·f·η)
 struct Material { const char* name; float a, b, c = 0.f; };
 constexpr Material kMaterials[] = {
-    {"Aluminium", 1.2f, 1.75e-6f},
+    {"Aluminium", float(kDecayA), float(kDecayB)},
     {"Steel", 0.6f, 0.6e-6f},    // 長く、高域も残る (262Hz 約11秒・3kHz 約1.2秒)
     {"Brass", 0.8f, 2.5e-6f},    // 低域は長く、高域は早く消える (約7秒・約0.3秒)
     {"Glass", 1.5f, 0.25e-6f},   // 高域がよく残る (約4.5秒・約1.8秒)
@@ -123,16 +124,16 @@ class Engine {
 public:
     static constexpr int kVoices = 16;
     static constexpr int kShapeBlock = 32;  // 形状パラメータの更新間隔 (内部サンプル)
-    static constexpr double kC4 = 261.63;
+    static constexpr double kC4 = bz16::kC4;
     // 出力の倍率 (仮) [縁]。硬いマレット・最強・1音でピーク約 -12dBFS。
     // 縁を固定した板は edgecheck gain で、平板・C4・強さ 0.6 の RMS を自由端にそろえた値 (そのままでは約 +13dB)。
-    // ドラムヘッドは縁を固定した板の値をそのまま使う (edgecheck drum: 固定した平板との差は Shape 0〜1 で ±3dB 以内)
+    // ドラムヘッドは縁を固定した板の値をそのまま使う (edgecheck drum: 固定した平板との差は Morph 0〜1 で ±3dB 以内)
     static constexpr float kGain[3] = {40.f, 8.65f, 40.f};
     // 右の収音点の音量合わせ [縁]。工場プリセットで右/左の平均が約 +2dB だったので逆にかける。
     // 縁を固定した板は、平板・C4 で右−左が自由端と同じになるようにした
     static constexpr float kRightGain[3] = {0.79f, 1.47f, 1.f};
     // 棒の音量合わせ [軸 (bar, straight, fork, triangle, helix, wire、描いた Bar 4 つ = bar、描いた Rod 4 つ = straight)]。
-    // kGain の棒の値 (自由端と同じ) にかける。edgecheck rodgain (C4・強さ 0.6、Bar は Shape 0.5、Classic) で左の RMS を
+    // kGain の棒の値 (自由端と同じ) にかける。edgecheck rodgain (C4・強さ 0.6、Bar は Morph 0.5、Classic) で左の RMS を
     // 平板の自由端に、右を左にそろえた値。描いた形は writeCustomAxis の倍率をさらにかける
     static constexpr float kRodTrim[kNumAxes] = {0.661f, 0.343f, 0.389f, 0.248f, 0.313f, 0.871f, 0.661f, 0.661f, 0.661f, 0.661f, 0.343f, 0.343f, 0.343f, 0.343f};
     static constexpr float kRodRight[kNumAxes] = {1.f, 1.f, 1.f, 1.001f, 1.109f, 0.495f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f};
@@ -174,7 +175,7 @@ public:
         float shellTune = 0.f;
         int edge = 0;             // Edge (発音時に決まる。Custom では描いた形を計算したときの縁)
         int rodShape = 0;         // Rod の形 (kNumRodShapes の番号、発音時に決まる)
-        bool barCustom = false;   // Bar profile: Custom (描いた削り。渡されるまでは標準の Bar で鳴る)
+        bool barCustom = false;   // Bar shape: Custom (描いた削り。渡されるまでは標準の Bar で鳴る)
         bool drumCustom = false;  // 描いた輪郭が今のものと違う (Drumhead はその輪郭で計算した枠で鳴る。まだなければ埋め込んだ表)
         // 打点・収音点の位置 (m、今の輪郭の上の座標。ほかの輪郭では輪郭に合わせて写す。縁から 5mm より外は内側へ寄せる)。
         // 発音中の音にもかかる。既定は Positions と同じ (既定のままなら以前と同じ音)
@@ -302,11 +303,10 @@ public:
         }
         rodsReady = true;
     }
-    bool rodsAvailable() const { return rodsReady; }
     // ゴングの表 (data/gong/disc.bin) を渡す (音を鳴らす前に 1 回)。渡さなければ Gong は Dome で鳴る
     bool setGongTable(const void* data, size_t bytes) { return gongs.load(data, bytes); }
-    // 最後に叩いたゴングのノート (画面用。まだなら -1)
-    int lastCombNote() const { return lastComb.load(); }  // 最後に弾いたオルゴールの鍵 (画面用、まだなら -1)
+    // 最後に弾いた鍵 (画面用、まだなら -1)
+    int lastCombNote() const { return lastComb.load(); }
     // 鉄筋の束の表 (data/rebar) を渡す (音を鳴らす前に 1 回)。渡さなければ Rebar は Dome で鳴る
     bool setRebarTables(const void* bundle, size_t n1, const void* rest, size_t n2) { return rebars.load(bundle, n1, rest, n2); }
     int lastRebarNote() const { return lastRebar.load(); }
@@ -314,7 +314,7 @@ public:
     bool setSpringTable(const void* data, size_t bytes) { return springs.load(data, bytes); }
     int lastSpringNote() const { return lastSpring.load(); }
     int lastGongNote() const { return lastGong.load(); }
-    // ---- 描いた Bar (Bar profile: Custom)・描いた Rod (Rod shape: Custom) の受け渡し。作る側 (別スレッド) と音を作るスレッドの間でロックを使わない ----
+    // ---- 描いた Bar (Bar shape: Custom)・描いた Rod (Rod shape: Custom) の受け渡し。作る側 (別スレッド) と音を作るスレッドの間でロックを使わない ----
     // pool: 0 = 描いた Bar (軸 kBarCustomAxis〜)、1 = 描いた Rod (軸 kRodCustomAxis〜)。
     // 作る側: freeCustomAxis() で空いた軸を得て writeCustomAxis() で書く。次のブロックから新しい打鍵はその軸で鳴る。
     // 発音中のボイスは発音時の軸を使い続ける。空きがなければ -1 (少し待って聞き直す)
@@ -352,18 +352,16 @@ public:
                     return std::sqrt(e);
                 }
                 // 描いた Rod: 0.1〜0.4 秒の速さのエネルギー (C4)。打鍵でモード m の速さ ≈ a_m cos(ω_m t) e^{-σ_m t}、
-                // a_m = 打点×収音点×力の形 (1ms のハン窓)、σ = 1.2 + 1.75e-6 f²。モードどうしの干渉 (曲げの対のうなり) も積分に入れる。
+                // a_m = 打点×収音点×力の形 (1ms のハン窓)、σ = baseDecay(f)。モードどうしの干渉 (曲げの対のうなり) も積分に入れる。
                 // 低い 3 モードだけ・各モードを別々に足す方法では、曲げの対の多い形で左右・形の差が合わなかった (edgecheck rodcustom)
                 double am[64], wm[64], sm[64];
                 int nn = 0;
                 for (int m = 0; m < nm && nn < 64; ++m) {
                     const double f = c.f[o + m];
                     if (f <= 0 || f > 20000) continue;
-                    const double x = f * 1e-3;
-                    const double h = std::abs(x - 1.0) < 1e-6 ? 0.5 : std::sin(3.14159265358979 * x) / (3.14159265358979 * x * (1 - x * x));
-                    am[nn] = double(c.ps[o + m]) * pick[o + m] * h;
+                    am[nn] = double(c.ps[o + m]) * pick[o + m] * hannSpectrum(f * 1e-3);
                     wm[nn] = 6.28318530717959 * f;
-                    sm[nn] = 1.2 + 1.75e-6 * f * f;
+                    sm[nn] = baseDecay(f);
                     ++nn;
                 }
                 // ∫_{t0}^{t1} e^{-st} cos(dt) dt
@@ -390,9 +388,6 @@ public:
     {
         writeCustomAxis(0, a, t, name);
     }
-    // 描いた Bar・Rod を渡したことがあるか (作る側・画面用)
-    bool poolPublished(int pool) const { return curPoolShared[pool].load() >= 0 || lastPoolPublished[pool] >= 0; }
-    bool barPublished() const { return poolPublished(0); }
     // ---- 描いた形 (Custom) の受け渡し。作る側 (別スレッド) と音を作るスレッドの間でロックを使わない ----
     // 作る側: freeSlot() で空いた枠を得て writeSlot() で書き、publish() で渡す。音を作る側は次のブロックで切り替える。
     // 発音中のボイスは発音時の枠を使い続ける。枠が空いているかは、音を作る側が毎ブロック busy に書く
@@ -690,7 +685,7 @@ public:
                 v->hzScale *= pulseLevelMatch(*v, len / std::min(v->ratio / c, lim), len / q);
             }
             v->xm = float(v->mv.strikeDisp()) / v->hzScale;
-            v->hzLeft = int(0.05 * sr);  // 50ms 経ったら接触の計算をやめる (跳ね返った後の再接触を含む)
+            v->hzLeft = int(0.05 * sr);  // 50ms 経ち、マレットが離れていたら接触の計算をやめる (contacting)
             v->hzIn = false;
             v->pulseLen = v->pulsePos = 0;
             v->contactSamples = 0;
@@ -876,7 +871,6 @@ public:
         for (auto& v : voices) c = std::max(c, v.contacts);
         return c;
     }
-    double internalRate() const { return sr; }
     double contactRate() const { return sr; }
 
     // 縁を固定した板で、打点 (0)・収音点 L (1)・R (2) の振動の大きさが、既定の位置の何倍か (画面の警告用)。
@@ -1105,11 +1099,11 @@ private:
     // 描いた Bar・Rod の音量合わせ [軸 − kBarCustomAxis][段] (writeCustomAxis)。R は右の収音点に追加でかける
     float customTrim[2 * kCustomPerPool][kMaxSteps] {};
     float customTrimR[2 * kCustomPerPool][kMaxSteps] {};
-    // 描いた Bar・Rod の音量を基準の軸にそろえる (applyRodTrim の後に。k は今の Morph とホイール。Rod は全段同じ)
+    // 描いた Bar・Rod の音量を基準の軸にそろえる (applyRodTrim の後に。k は今の Morph・ホイール・アフタータッチ。Rod は全段同じ)
     template <class V> void applyBarTrim(V& v) const
     {
         if (v.edge != kRodEdge || v.axis < kBarCustomAxis) return;
-        const float k = std::clamp(params.shape + params.wheel * (1.f - params.shape), 0.f, 1.f) * float(nSteps - 1);
+        const float k = std::clamp(wantK(), 0.f, 1.f) * float(nSteps - 1);
         const int s0 = std::clamp(int(k), 0, std::min(nSteps, kMaxSteps) - 1), s1 = std::min(s0 + 1, std::min(nSteps, kMaxSteps) - 1);
         const int ai = std::clamp(v.axis - kBarCustomAxis, 0, 2 * kCustomPerPool - 1);
         const auto& t = customTrim[ai];
@@ -1198,64 +1192,62 @@ private:
     std::atomic<int> lastComb {-1};
     std::atomic<int> lastGong {-1};
     int blockPos = 0;
+    float muteT60 = 1;  // 今の Release mute の残響時間 (startBlock で求める)
+
+    // 物理モデルのマレットの接触を計算するか: 打鍵から 50ms と、その後もまだ触れている間 (低い音を柔らかく弱く叩くと 0.1 秒を超える。
+    // 途中でやめると力が急に切れてクリックになる)。2 秒は止まらなくなったときの保険
+    bool contacting(const Voice& v) const { return v.hz && (v.hzLeft > 0 || (v.hzIn && v.hzLeft > -int(2 * sr))); }
 
     float tickVoice(Voice& v)
     {
-        {
-            float fm = 0;
-            if (v.hz && v.hzLeft > 0) {
-                --v.hzLeft;
-                // マレットと板を同じサンプルの中で陰的に解く (硬いマレットは接触が数サンプルしかなく、陽的では跳ね回る)。
-                // 板の打点は 1 サンプル後に (自由な変位) + gs·F になる。マレットも F で押し戻されるので、
-                // 食い込み δ = δ0 − C·F (C = dt²/m + gs)。F = K h δ^α を F について解く (h は戻りの遅さの項、前のサンプルの値)。
-                // 物理の値で解く (板の変位は 1/hzScale 倍、板に加える力は hzScale 倍なので gs はそのまま)
-                const float dt = float(1.0 / sr);
-                const float uf = v.mv.strikeFreeDisp() / v.hzScale, up = v.mv.strikeVel() / v.hzScale;
-                const float d0 = v.xm + v.vm * dt - uf;
-                const float h = std::max(0.f, 1.f + v.hzHyst * (v.vm - up));
-                float F = 0;
-                if (d0 > 0 && h > 0) {
-                    const float C = dt * dt / v.hzMass + v.mv.gs, Kh = v.hzK * h;
-                    float lo = 0, hi = d0 / C;  // g(F) = F − Kh (d0 − C F)^α は単調増加、g(lo) < 0 < g(hi)
-                    F = std::min(hi, Kh * std::pow(d0, v.hzAlpha));
-                    for (int it = 0; it < 30; ++it) {
-                        const float d = std::max(0.f, d0 - C * F);
-                        const float pw = std::pow(d, v.hzAlpha - 1.f);
-                        const float gF = F - Kh * pw * d;
-                        if (gF > 0) hi = F; else lo = F;
-                        const float dg = 1.f + Kh * v.hzAlpha * pw * C;
-                        float Fn = F - gF / dg;
-                        if (!(Fn > lo && Fn < hi)) Fn = 0.5f * (lo + hi);  // Newton が外れたら二分
-                        if (std::abs(Fn - F) <= 1e-6f * F) { F = Fn; break; }
-                        F = Fn;
-                    }
-                    ++v.contactSamples;
-                    if (!v.hzIn) ++v.contacts;
+        float fm = 0;
+        if (contacting(v)) {
+            --v.hzLeft;
+            // マレットと板を同じサンプルの中で陰的に解く (硬いマレットは接触が数サンプルしかなく、陽的では跳ね回る)。
+            // 板の打点は 1 サンプル後に (自由な変位) + gs·F になる。マレットも F で押し戻されるので、
+            // 食い込み δ = δ0 − C·F (C = dt²/m + gs)。F = K h δ^α を F について解く (h は戻りの遅さの項、前のサンプルの値)。
+            // 物理の値で解く (板の変位は 1/hzScale 倍、板に加える力は hzScale 倍なので gs はそのまま)
+            const float dt = float(1.0 / sr);
+            const float uf = v.mv.strikeFreeDisp() / v.hzScale, up = v.mv.strikeVel() / v.hzScale;
+            const float d0 = v.xm + v.vm * dt - uf;
+            const float h = std::max(0.f, 1.f + v.hzHyst * (v.vm - up));
+            float F = 0;
+            if (d0 > 0 && h > 0) {
+                const float C = dt * dt / v.hzMass + v.mv.gs, Kh = v.hzK * h;
+                float lo = 0, hi = d0 / C;  // g(F) = F − Kh (d0 − C F)^α は単調増加、g(lo) < 0 < g(hi)
+                F = std::min(hi, Kh * std::pow(d0, v.hzAlpha));
+                for (int it = 0; it < 30; ++it) {
+                    const float d = std::max(0.f, d0 - C * F);
+                    const float pw = std::pow(d, v.hzAlpha - 1.f);
+                    const float gF = F - Kh * pw * d;
+                    if (gF > 0) hi = F; else lo = F;
+                    const float dg = 1.f + Kh * v.hzAlpha * pw * C;
+                    float Fn = F - gF / dg;
+                    if (!(Fn > lo && Fn < hi)) Fn = 0.5f * (lo + hi);  // Newton が外れたら二分
+                    if (std::abs(Fn - F) <= 1e-6f * F) { F = Fn; break; }
+                    F = Fn;
                 }
-                v.hzIn = F > 0;
-                v.vm -= F / v.hzMass * dt;
-                v.xm += v.vm * dt;
-                fm = F * v.hzScale;
+                ++v.contactSamples;
+                if (!v.hzIn) ++v.contacts;
             }
-            if (v.pulsePos < v.pulseLen) {
-                fm = v.pulsePeak * 0.5f * (1.f - std::cos(2.f * 3.14159265f * v.pulsePos / v.pulseLen));
-                ++v.pulsePos;
-            }
-            const float y = v.mv.tick(fm);
-            v.level = std::max(v.level, std::abs(y));
-            return y;
+            v.hzIn = F > 0;
+            v.vm -= F / v.hzMass * dt;
+            v.xm += v.vm * dt;
+            fm = F * v.hzScale;
         }
+        if (v.pulsePos < v.pulseLen) {
+            fm = v.pulsePeak * 0.5f * (1.f - std::cos(2.f * 3.14159265f * v.pulsePos / v.pulseLen));
+            ++v.pulsePos;
+        }
+        const float y = v.mv.tick(fm);
+        v.level = std::max(v.level, std::abs(y));
+        return y;
     }
 
     // 胴の鳴り: 膜が押しのける体積の速さを共鳴体に通す (胴から膜へは戻さない)
     float tickShell(Voice& v)
     {
-#if defined(__AVX2__)
-        const float u = v.mv.dot8(v.shellQ, v.mv.v);  // 8 モードずつ (2026-12-13)
-#else
-        float u = 0;
-        for (int m = 0; m < v.mv.nm; ++m) u += v.shellQ[m] * v.mv.v[m];
-#endif
+        const float u = v.mv.dot8(v.shellQ, v.mv.v);
         float y[4];
         v.shellBp.process(u, y);
         float o = 0;
@@ -1278,18 +1270,12 @@ private:
     // 初めの 0.3 秒の収音点の速さのエネルギーをモードごとに足して比べる
     float pulseLevelMatch(const Voice& v, double t0, double t1) const
     {
-        auto hann = [](double x) {  // ハン窓のスペクトル (直流を 1 とする)、x = 周波数 × 長さ
-            if (x < 1e-6) return 1.0;
-            if (std::abs(x - 1.0) < 1e-6) return 0.5;
-            const double px = 3.141592653589793 * x;
-            return std::sin(px) / (px * (1.0 - x * x));
-        };
         double e0 = 0, e1 = 0;
         for (int m = 0; m < v.mv.nm; ++m) {
             if (v.mv.w2[m] <= 0) continue;
             const double f = std::sqrt(double(v.mv.w2[m])) / 6.283185307179586;
             const double sig = std::max(1e-3, (1.0 - v.mv.c1[m]) / (1.0 + v.mv.c1[m]) * sr);
-            const double a = double(v.mv.phs[m]) * v.mv.php[m], h0 = hann(f * t0), h1 = hann(f * t1);
+            const double a = double(v.mv.phs[m]) * v.mv.php[m], h0 = hannSpectrum(f * t0), h1 = hannSpectrum(f * t1);
             const double w = a * a * (1.0 - std::exp(-0.6 * sig)) / sig;
             e0 += w * h0 * h0;
             e1 += w * h1 * h1;
@@ -1399,7 +1385,8 @@ private:
             for (int j = 0; j < 3; ++j) edgeCouplingShared[size_t(j)].store(ec[j]);
         }
         kCur += kAlpha * (wantK() - kCur);
-        const float muteSigma = params.releaseMute > 0.f ? 6.9078f / releaseT60(params.releaseMute) : 0.f;
+        muteT60 = releaseT60(params.releaseMute);
+        const float muteSigma = params.releaseMute > 0.f ? 6.9078f / muteT60 : 0.f;
         gongs.update(params, float(kShapeBlock / sr), kAlpha, kVoiceAlpha, muteSigma, gongK());
         combs.update(params, float(kShapeBlock / sr), kAlpha, kVoiceAlpha, muteSigma, gongK());
         rebars.update(params, float(kShapeBlock / sr), kAlpha, kVoiceAlpha, muteSigma, gongK());
@@ -1409,7 +1396,7 @@ private:
             if (!v.active) continue;
             ++v.age;
             // 叩き終わっていて、0.2 秒続けて -100dB 未満なら止める
-            const bool driving = v.pulsePos < v.pulseLen || (v.hz && v.hzLeft > 0);
+            const bool driving = v.pulsePos < v.pulseLen || contacting(v);
             if (!driving && v.level * v.gain < 1e-5f) {
                 if (++v.quiet > quietBlocks) { v.active = false; continue; }
             } else {
@@ -1441,8 +1428,7 @@ private:
     // 揺れが消えれば鍵盤の音程に戻る。ドラムヘッドだけ
     void updateBend(Voice& v)
     {
-        const bool drum = v.surface == kDrumSurface || (v.surface == kCustomSurface && slots[size_t(v.slot)].drum);
-        if (params.tensionBend <= 0.f || !drum) { v.bendMul = 1.f; return; }
+        if (params.tensionBend <= 0.f || !drumVoice(v)) { v.bendMul = 1.f; return; }
         float e = 0;
         for (int m = 0; m < v.mv.nm; ++m) e += v.mv.modeEnergy(m);
         v.bendPeak = std::max(v.bendPeak, e);
@@ -1451,7 +1437,6 @@ private:
     }
 
 public:
-    // Release mute (0〜1) で、離鍵後に加える減衰の残響時間 (秒、−60dB まで)。1 で 0.1 秒、0.5 で約 1.7 秒
     // 胴の共鳴体: 鍵盤の音程に対する比・Q・重み (仮の値、試聴で詰める)。膜が押しのける空気の量の変化で駆動する
     static constexpr float kShellRatio[3] = {0.75f, 1.6f, 2.7f};
     static constexpr float kShellQ[3] = {15.f, 20.f, 25.f};
@@ -1469,6 +1454,7 @@ public:
     static constexpr float kSnPreload = 3e-6f;
     static constexpr float kSnOut = 0.5f;
     static constexpr float kShellGain = 0.03f;  // Shell 1 でマレットの胴の分が膜の約 −3dB (edgecheck shell)
+    // Release mute (0〜1) で、離鍵後に加える減衰の残響時間 (秒、−60dB まで)。1 で 0.1 秒、0.5 で約 1.7 秒
     static float releaseT60(float mute) { return 0.1f * std::pow(300.f, 1.f - mute); }
 
 private:
@@ -1525,13 +1511,12 @@ private:
 
     // 空気の影響を入れるか (Drumhead のボイスで、Air > 0、その形の値がある)
     // 放射の減衰にかける倍率。バッフルの近似のままでは、いちばん低いモード (マレットの音程の基準) が
-    // Shape 0.5 以上で 0.1 秒以内に消えた。0.1 なら全条件でこのモードが鍵盤の音程として残る (edgecheck air)
+    // Morph 0.5 以上で 0.1 秒以内に消えた。0.1 なら全条件でこのモードが鍵盤の音程として残る (edgecheck air)
     static constexpr float kAirDamp = 0.1f;
     bool airOn(const Voice& v) const
     {
         if (params.air <= 0.f) return false;
-        const bool drum = v.surface == kDrumSurface || (v.surface == kCustomSurface && slots[size_t(v.slot)].drum);
-        return drum && !axisOf(v).airMu.empty();
+        return drumVoice(v) && !axisOf(v).airMu.empty();
     }
     // 空気の質量で下がる周波数の倍率 1/√(1 + Air·μ) (変形量 k)
     float airFactor(const Voice& v, int m, float k) const
@@ -1584,7 +1569,7 @@ private:
                 if (mat.c != 0.f) sm += mat.c * f;
                 sig[m] = sm / params.decay;
                 if (airSig > 0.f) sig[m] += airSig;
-                if (v.muteMix > 0.f && params.releaseMute > 0.f) sig[m] += v.muteMix * 6.9078f / releaseT60(params.releaseMute);  // 離鍵後に止める
+                if (v.muteMix > 0.f && params.releaseMute > 0.f) sig[m] += v.muteMix * 6.9078f / muteT60;  // 離鍵後に止める
                 pp[m] = u * cp[o0 + m] + t * cp[o1 + m];
                 ps[m] = u * c.ps[o0 + m] + t * c.ps[o1 + m];
                 pr[m] = u * cr[o0 + m] + t * cr[o1 + m];

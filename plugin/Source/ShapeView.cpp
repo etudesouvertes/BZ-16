@@ -1,4 +1,5 @@
 #include "ShapeView.h"
+#include "ParamSet.h"
 #include "ShapePatterns.h"
 #include "BodyParams.h"
 #include "Lang.h"
@@ -54,16 +55,6 @@ const std::vector<OutlinePattern>& outlinePatterns()
     return v;
 }
 
-bz16::outline::Anchors anchorsOf(const bz16::CustomOutline& o)
-{
-    bz16::outline::Anchors a;
-    for (int i = 0; i < 8; ++i) a[size_t(i)] = {o[size_t(2 * i)], o[size_t(2 * i + 1)]};
-    return a;
-}
-
-// 輪郭として受け付けるか (自分と交差しない、つぶれていない)
-// (メッシュを作るときと同じ 480 点で判定する。以前の 96 点では、通った輪郭がメッシュで失敗することがあった)
-bool validOutline(const bz16::CustomOutline& o) { return bz16::isValidOutline(o); }
 }  // namespace
 
 ShapeView::ShapeView(BZ16Processor& p) : proc(p)
@@ -94,7 +85,7 @@ ShapeView::ShapeView(BZ16Processor& p) : proc(p)
     outlinePreset.onChange = [this] {
         const int i = outlinePreset.getSelectedId() - 1;
         if (i < 0 || outlinePatterns()[size_t(i)].o == o) return;
-        selectCustomSurface(true);
+        selectCustomSurface();
         setShape(h, outlinePatterns()[size_t(i)].o, true);
     };
     desc.setFont(juce::FontOptions(13.f));
@@ -182,7 +173,7 @@ void ShapeView::setMode(Mode m)
 
 void ShapeView::rebuildGeometry(bool keepFrame)
 {
-    auto pts = bz16::outline::curve(anchorsOf(o), 480 / bz16::outline::kAnchors);
+    auto pts = bz16::outline::curve(bz16::toAnchors(o), 480 / bz16::outline::kAnchors);
     if (keepFrame) {
         for (auto& q : pts) { q.x = q.x * norm.scale + norm.sx; q.y = q.y * norm.scale + norm.sy; }
     } else {
@@ -491,7 +482,7 @@ void ShapeView::mouseDrag(const juce::MouseEvent& e)
     auto next = o;
     next[size_t(2 * drag)] = (x - norm.sx) / norm.scale;
     next[size_t(2 * drag + 1)] = (y - norm.sy) / norm.scale;
-    if (next != o && validOutline(next)) {
+    if (next != o && bz16::isValidOutline(next)) {
         o = next;
         rebuildGeometry(true);
         repaint();
@@ -503,7 +494,7 @@ void ShapeView::mouseUp(const juce::MouseEvent&)
     if (drag < 0) return;
     drag = -1;
     if (h != proc.getCustomHeights() || o != proc.getCustomOutline()) {
-        selectCustomSurface(h == proc.getCustomHeights());
+        selectCustomSurface();
         setShape(h, o, false);
     } else {
         rebuildGeometry(false);
@@ -642,15 +633,13 @@ void ShapeView::updateSurfaceNote()
 }
 
 // 描いたら、今の Body の形を Custom にする (Plate: Plate shape、Drum: Drum shape)
-void ShapeView::selectCustomSurface(bool)
+void ShapeView::selectCustomSurface()
 {
     const bool drum = drumBody();
     if (auto* p = proc.apvts.getParameter(drum ? "drumshape" : "plateshape")) {
         const float v = p->convertTo0to1(float(drum ? 1 : bz16::body::kPlateCustom));
         if (std::abs(p->getValue() - v) > 1e-6f) {
-            p->beginChangeGesture();
-            p->setValueNotifyingHost(v);
-            p->endChangeGesture();
+            bz16::setParamNorm(*p, v);
         }
     }
 }

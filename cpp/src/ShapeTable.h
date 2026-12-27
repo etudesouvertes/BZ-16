@@ -1,6 +1,7 @@
 // BZ-16: 形状テーブル (data/tables) の読み込みと補間。python/reference.py の Tables と同じ計算。
 // k は段の間で線形、位置は 1cm 格子を双3次 (Catmull-Rom) で補間する。
 #pragma once
+#include "Common.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -22,7 +23,7 @@ public:
     double x0 = 0, y0 = 0, dx = 0, flatF0 = 0, scale = 1;
 
     // ディレクトリから読む (ツール用)
-    void load(const std::string& dir, const std::vector<std::string>& axes, double baseF = 261.63)
+    void load(const std::string& dir, const std::vector<std::string>& axes, double baseF = kC4)
     {
         parseHeader(readText(dir + "/tables.json"), baseF);
         for (const auto& name : axes) {
@@ -34,7 +35,7 @@ public:
     }
 
     // メモリから読む (プラグインに埋め込んだデータ用)。先に parseHeader、次に軸ごとに addAxis
-    void parseHeader(const std::string& json, double baseF = 261.63)
+    void parseHeader(const std::string& json, double baseF = kC4)
     {
         nModes = int(number(json, "n_modes"));
         if (nModes > kMaxTableModes) throw std::runtime_error("too many modes");

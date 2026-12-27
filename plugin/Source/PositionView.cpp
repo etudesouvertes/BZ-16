@@ -25,13 +25,6 @@ bz16::Vec2 defaultPos(int pt)
     }
 }
 
-bz16::outline::Anchors anchorsOf(const bz16::CustomOutline& o)
-{
-    bz16::outline::Anchors a;
-    for (int i = 0; i < bz16::outline::kAnchors; ++i) a[size_t(i)] = {o[size_t(2 * i)], o[size_t(2 * i + 1)]};
-    return a;
-}
-
 std::vector<double> gridPoints()
 {
     std::vector<double> pts;
@@ -115,11 +108,11 @@ void PositionView::applyLanguage()
                         "With Bar and Rod the strike (S) and pickup (L, R) points are fixed and cannot be moved. The pickups are usually at both ends (Wire L: 0.175 of the length)."),
                      juce::dontSendNotification);
     else
-    hint.setText(tr("板の上の S（打点）・L と R（収音点）をドラッグします。ダブルクリックで初期位置に戻ります。"
-                    "Custom で輪郭を変えると、位置も輪郭に合わせて動きます。",
-                    "Drag S (strike), L and R (pickups) on the plate. Double-click a point to reset it. "
-                    "Positions follow the outline when Custom has a different outline."),
-                 juce::dontSendNotification);
+        hint.setText(tr("板の上の S（打点）・L と R（収音点）をドラッグします。ダブルクリックで初期位置に戻ります。"
+                        "Custom で輪郭を変えると、位置も輪郭に合わせて動きます。",
+                        "Drag S (strike), L and R (pickups) on the plate. Double-click a point to reset it. "
+                        "Positions follow the outline when Custom has a different outline."),
+                     juce::dontSendNotification);
     warning.setText({}, juce::dontSendNotification);
     repaint();
 }
@@ -216,7 +209,7 @@ void PositionView::refreshOutline()
         poly = stdPoly;
         cands = stdCands;
     } else {
-        poly = bz16::outline::polygon(anchorsOf(o));
+        poly = bz16::outline::polygon(bz16::toAnchors(o));
         cands = bz16::outline::mapCandidates(poly, gridPoints(), 100000);
     }
     resized();
@@ -342,8 +335,6 @@ void PositionView::paint(juce::Graphics& g)
         g.setFont(juce::FontOptions(12.f, juce::Font::bold));
         g.drawText(kLetters[pt], r, juce::Justification::centred);
     }
-    g.setColour(juce::Colours::white.withAlpha(0.5f));
-    g.setFont(juce::FontOptions(11.f));
     g.setColour(juce::Colours::white.withAlpha(0.7f));
     g.setFont(juce::FontOptions(12.f));
     g.drawText(surface.label() + (man ? juce::String() : Lang::tr("   （収音点: Auto）", "   (pickups: Auto)")), plateArea.toNearestInt().removeFromBottom(14).translated(0, 16),
@@ -469,7 +460,7 @@ void PositionView::paintRod(juce::Graphics& g, int axis)
 {
     const auto area = plateArea;
     const auto sp = bz16::Engine::rodSpots(axis);
-    auto frac = [](double x) { return float(juce::jlimit(0.0, 1.0, (x + 0.12) / 0.24)); };
+    auto frac = [](double x) { return float(juce::jlimit(0.0, 1.0, bz16::rodS(x))); };
     const float sPts[kNumPts] = {frac(sp.strikeX), frac(sp.pickupX), frac(sp.pickupRX)};
     std::array<juce::Point<float>, kNumPts> at;
     const auto body = juce::Colour(0xffb9c2cc), edgeCol = juce::Colour(0xff1e2126);
