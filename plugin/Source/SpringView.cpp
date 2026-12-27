@@ -1,5 +1,6 @@
 #include "SpringView.h"
 #include "Lang.h"
+#include "Theme.h"
 
 void springdraw::spring(juce::Graphics& g, juce::Rectangle<float> a, int shape, float k, bool scrape)
 {
@@ -62,7 +63,7 @@ SpringView::SpringView(BZ16Processor& p) : proc(p)
 {
     desc.setJustificationType(juce::Justification::topLeft);
     desc.setFont(juce::FontOptions(13.f));
-    desc.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.75f));
+    desc.setColour(juce::Label::textColourId, Theme::ink);
     addAndMakeVisible(desc);
     applyLanguage();
     startTimerHz(10);
@@ -105,14 +106,13 @@ void SpringView::resized()
 
 void SpringView::paint(juce::Graphics& g)
 {
-    g.setColour(juce::Colours::white.withAlpha(0.04f));
-    g.fillRoundedRectangle(picture.toFloat(), 6.f);
+    Theme::well(g, picture.toFloat());
     const int n = note >= 0 ? note : 60, sh = juce::jlimit(0, bz16::kNumSprings - 1, shape);
     springdraw::spring(g, picture.toFloat().reduced(16, 12), sh, juce::jmax(0.f, k), scrape);
     const auto& s = bz16::kSpringShapes[sh];
     const double q = 1 / bz16::springRatio(n);
-    g.setColour(juce::Colours::white.withAlpha(0.8f));
-    g.setFont(juce::FontOptions(14.f));
+    g.setColour(Theme::ink);
+    g.setFont(Theme::text(14.f));
     g.drawText(juce::MidiMessage::getMidiNoteName(n, true, true, 4) + Lang::tr("  -  コイルの直径 ", "  -  coil diameter ") + juce::String(s.coil * q, 1) + Lang::tr(" mm、針金 ", " mm, wire ")
                    + juce::String(s.wire * q, 1) + Lang::tr(" mm、", " mm, ") + juce::String(s.turns) + Lang::tr(" 巻き", " turns"),
                numbers, juce::Justification::centred);

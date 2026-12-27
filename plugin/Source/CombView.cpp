@@ -1,5 +1,6 @@
 #include "CombView.h"
 #include "Lang.h"
+#include "Theme.h"
 
 namespace {
 const juce::Colour kSteel {0xffc9ced6}, kBase {0xff8f97a3}, kHit {0xffe08a3c}, kLead {0xff6d7480};
@@ -29,7 +30,7 @@ void combdraw::comb(juce::Graphics& g, juce::Rectangle<float> a, int note, float
         }
         if (n % 12 == 0) {
             g.setColour(juce::Colours::white.withAlpha(0.6f));
-            g.setFont(juce::FontOptions(12.f));
+            g.setFont(Theme::text(12.f));
             g.drawText(noteName(n), juce::Rectangle<float>(x + w / 2 - 20, a.getY() + len + 4, 40, 14), juce::Justification::centred);
         }
     }
@@ -62,7 +63,7 @@ CombView::CombView(BZ16Processor& p) : proc(p)
 {
     desc.setJustificationType(juce::Justification::topLeft);
     desc.setFont(juce::FontOptions(13.f));
-    desc.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.75f));
+    desc.setColour(juce::Label::textColourId, Theme::ink);
     addAndMakeVisible(desc);
     applyLanguage();
     startTimerHz(10);
@@ -101,8 +102,7 @@ void CombView::resized()
 
 void CombView::paint(juce::Graphics& g)
 {
-    g.setColour(juce::Colours::white.withAlpha(0.04f));
-    g.fillRoundedRectangle(picture.toFloat(), 6.f);
+    Theme::well(g, picture.toFloat());
     const float s = juce::jmax(0.f, k);
     combdraw::comb(g, picture.toFloat().reduced(16, 12), note, s);
     const int n = note >= 0 ? note : 60;
@@ -113,7 +113,7 @@ void CombView::paint(juce::Graphics& g)
         t << " : " << juce::String(ratio, 1);
     }
     t << Lang::tr("      箱: ", "      box: ") << bz16::kCombBoxes[juce::jlimit(0, bz16::kNumCombBoxes - 1, box)].name;
-    g.setColour(juce::Colours::white.withAlpha(0.8f));
-    g.setFont(juce::FontOptions(14.f));
+    g.setColour(Theme::ink);
+    g.setFont(Theme::text(14.f));
     g.drawText(t, numbers, juce::Justification::centred);
 }

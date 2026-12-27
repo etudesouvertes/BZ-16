@@ -1,4 +1,5 @@
 #include "Shape3DView.h"
+#include "Theme.h"
 #include "Lang.h"
 #include "ShapePatterns.h"
 #include <algorithm>
@@ -138,8 +139,7 @@ Shape3DView::V3 Shape3DView::rotate(const V3& p) const
 void Shape3DView::paint(juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
-    g.setColour(juce::Colours::black.withAlpha(0.18f));
-    g.fillRoundedRectangle(bounds, 6.f);
+    Theme::well(g, bounds);
 
     const float cx = bounds.getCentreX(), cy = bounds.getCentreY() - 6.f;
     const double s = zoom * 0.46 * std::min(bounds.getWidth(), bounds.getHeight()) / std::max(radius, 1e-3);
@@ -221,7 +221,7 @@ void Shape3DView::paint(juce::Graphics& g)
     }
 
     g.setColour(juce::Colours::white.withAlpha(0.5f));
-    g.setFont(juce::FontOptions(11.f));
+    g.setFont(Theme::text(11.f));
     auto text = getLocalBounds().reduced(8, 6);
     g.drawText(Lang::tr("高さ ×", "Height x") + juce::String(int(kExaggerate)), text.removeFromTop(14), juce::Justification::topRight);
     g.drawText(Lang::tr("ドラッグ: 回す  ホイール: 拡大・縮小  ダブルクリック: 元の向き",

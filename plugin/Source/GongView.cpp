@@ -1,5 +1,6 @@
 #include "GongView.h"
 #include "Lang.h"
+#include "Theme.h"
 
 void gongdraw::face(juce::Graphics& g, juce::Point<float> c, float r, float bright)
 {
@@ -24,7 +25,7 @@ GongView::GongView(BZ16Processor& p) : proc(p)
 {
     desc.setJustificationType(juce::Justification::topLeft);
     desc.setFont(juce::FontOptions(13.f));
-    desc.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.75f));
+    desc.setColour(juce::Label::textColourId, Theme::ink);
     addAndMakeVisible(desc);
     applyLanguage();
     startTimerHz(10);
@@ -67,16 +68,16 @@ void GongView::paint(juce::Graphics& g)
     {   // 最後に叩いた鍵の板
         auto a = left.toFloat();
         auto cap = a.removeFromBottom(24);
-        const float R = 0.46f * juce::jmin(a.getWidth(), a.getHeight());
+        Theme::well(g, a);
+        const float R = 0.45f * juce::jmin(a.getWidth(), a.getHeight());
         gongdraw::face(g, a.getCentre(), R);
-        g.setColour(dim);
-        g.setFont(juce::FontOptions(14.f));
+        g.setColour(Theme::ink);
+        g.setFont(Theme::text(14.f));
         g.drawText(name(shownNote()) + "  -  " + Lang::tr("直径 ", "diameter ") + gongdraw::diameter(shownNote()), cap, juce::Justification::centred);
     }
     {   // 大きさの比べ (床に並べる)
-        auto a = middle.toFloat();
-        g.setColour(juce::Colours::white.withAlpha(0.04f));
-        g.fillRoundedRectangle(a, 6.f);
+        auto a = middle.toFloat().withTrimmedBottom(4.f);
+        Theme::well(g, a);
         a.reduce(14.f, 10.f);
         const auto foot = a.removeFromBottom(34);
         const int notes[] = {36, 48, 60, 72, 84};
@@ -89,7 +90,7 @@ void GongView::paint(juce::Graphics& g)
         // 今の鍵にいちばん近いものを明るく
         int near = 0;
         for (int i = 1; i < 5; ++i) if (std::abs(notes[i] - shownNote()) < std::abs(notes[near] - shownNote())) near = i;
-        g.setFont(juce::FontOptions(12.f));
+        g.setFont(Theme::text(12.f));
         for (int i = 0; i < 5; ++i) {
             const float r = float(bz16::gongRadius(notes[i])) * sc;
             gongdraw::face(g, {x + r, floor - r}, r, i == near ? 1.1f : 0.65f);

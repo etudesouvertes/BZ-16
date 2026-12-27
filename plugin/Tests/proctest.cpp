@@ -697,7 +697,7 @@ void pump(int ms)
     }
 }
 
-// 画面を画像に書き出す: snap <png> <ページ> [工場プリセットの番号 (0 から)] [ja|en] [id=値,…]
+// 画面を画像に書き出す: snap <png> <ページ> [工場プリセットの番号 (0 から)] [ja|en] [id=値,…,scope3D,about]
 // マニュアルの図にも使う (形の計算が終わるのを待ち、C4 を弾いた直後を写す)。窓は画面の外に置く
 int snapshot(const juce::File& f, int page, int preset, const juce::String& lang, const juce::String& params)
 {
@@ -738,6 +738,9 @@ int snapshot(const juce::File& f, int page, int preset, const juce::String& lang
         run(40, true);
         pump(300);
     }
+    if (params.contains("about"))  // About を開いて写す
+        for (auto* c : ed->getChildComponent(0)->getChildren())
+            if (auto* b = dynamic_cast<juce::TextButton*>(c); b != nullptr && b->getButtonText() == "About") b->onClick();
     const auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 1.5f);
     ed->removeFromDesktop();
     f.deleteFile();

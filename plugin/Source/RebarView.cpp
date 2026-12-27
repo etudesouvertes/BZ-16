@@ -1,5 +1,6 @@
 #include "RebarView.h"
 #include "Lang.h"
+#include "Theme.h"
 
 void rebardraw::bundle(juce::Graphics& g, juce::Rectangle<float> a, int shape, int note, float k)
 {
@@ -70,7 +71,7 @@ RebarView::RebarView(BZ16Processor& p) : proc(p)
 {
     desc.setJustificationType(juce::Justification::topLeft);
     desc.setFont(juce::FontOptions(13.f));
-    desc.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.75f));
+    desc.setColour(juce::Label::textColourId, Theme::ink);
     addAndMakeVisible(desc);
     applyLanguage();
     startTimerHz(10);
@@ -109,12 +110,11 @@ void RebarView::resized()
 
 void RebarView::paint(juce::Graphics& g)
 {
-    g.setColour(juce::Colours::white.withAlpha(0.04f));
-    g.fillRoundedRectangle(picture.toFloat(), 6.f);
+    Theme::well(g, picture.toFloat());
     const int n = note >= 0 ? note : 48, sh = juce::jlimit(0, bz16::kNumRebarShapes - 1, shape);
     rebardraw::bundle(g, picture.toFloat().reduced(16, 12), sh, n, juce::jmax(0.f, k));
-    g.setColour(juce::Colours::white.withAlpha(0.8f));
-    g.setFont(juce::FontOptions(14.f));
+    g.setColour(Theme::ink);
+    g.setFont(Theme::text(14.f));
     g.drawText(juce::MidiMessage::getMidiNoteName(n, true, true, 4) + Lang::tr("  -  長さ ", "  -  length ") + juce::String(bz16::RebarTable::lengthOf(n), 2) + " m,  "
                    + juce::String(bz16::kRebarShapes[sh].rods) + Lang::tr(" 本", " rods"),
                numbers, juce::Justification::centred);

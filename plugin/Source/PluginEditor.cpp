@@ -4,7 +4,7 @@
 
 namespace {
 constexpr int kStripH = 104;   // 共通の帯 (選択とつまみ)。つまみは以前の Main の約 8 割の大きさ
-constexpr int kWidth = 1280, kFullHeight = 438 + kStripH + 8;
+constexpr int kWidth = 1280 + 2 * Theme::kFrame, kFullHeight = 438 + kStripH + 8 + 2 * Theme::kFrame;
 constexpr int kKeyboardH = 64;  // 鍵盤の高さ (AD-6 と同じ)
 constexpr int kKeysH = kKeyboardH + 6;  // 鍵盤とその上の隙間 (Mini Keyboard を隠すと、この分だけ窓が低くなる)
 constexpr int kMiniScopeH = 120 + 6;     // Mini Scope の帯とその下の隙間 (出すと、この分だけ窓が高くなる)
@@ -41,6 +41,8 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
       keyboard(p.keyboardState), shapeView(p), rodView(p), gongView(p), springView(p), rebarView(p), combView(p), positionView(p), arpView(p), scopeView(p.scopeTap), miniScope(p.scopeTap, true),
       aboutDialog(p.wrapperType)
 {
+    Theme::useSystemFont();
+    setLookAndFeel(&look);
     content.onPaint = [this](juce::Graphics& g) { paintContent(g); };
     // 最初の拡大率: プロジェクト → settings.xml → 100%
     if (proc.uiScale.load() > 0.0f)
@@ -64,7 +66,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     for (auto* b : {&shapeTab, &modTab, &positionTab, &arpTab, &scopeTab, &fxTab}) {
         b->setClickingTogglesState(false);
         b->setWantsKeyboardFocus(false);
-        b->setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff4f6f9a));
+        Theme::MetalLook::withLed(*b);
         addAndMakeVisible(*b);
     }
     shapeTab.onClick = [this] { setPage(1); };
@@ -100,7 +102,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
         fxEnable.setWantsKeyboardFocus(false);
         addChildComponent(fxEnable);
         fxEnableAttachment = std::make_unique<ButtonAttachment>(p.apvts, "fxenable", fxEnable);
-        fxTitle.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.6f));
+        fxTitle.setColour(juce::Label::textColourId, Theme::inkDim);
         addChildComponent(fxTitle);
         auto* syncParam = dynamic_cast<juce::AudioParameterChoice*>(p.apvts.getParameter("delaysync"));
         delaySync.addItemList(syncParam->choices, 1);
@@ -155,7 +157,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     // Morph の下に、今の Body での意味 (Bend・Tension・Undercut)
     morphCaption.setJustificationType(juce::Justification::centred);
     morphCaption.setFont(juce::FontOptions(11.f));
-    morphCaption.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.55f));
+    morphCaption.setColour(juce::Label::textColourId, Theme::inkDim);
     morphCaption.setInterceptsMouseClicks(false, false);
     addAndMakeVisible(morphCaption);
 
@@ -178,9 +180,9 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
             auto& k = strikeKnobs[size_t(i)];
             initKnob(k, sids[i], snames[i], 64, true);
         }
-        strikeTitle.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.6f));
+        strikeTitle.setColour(juce::Label::textColourId, Theme::inkDim);
         addAndMakeVisible(strikeTitle);
-        modTitle.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.6f));
+        modTitle.setColour(juce::Label::textColourId, Theme::inkDim);
         addAndMakeVisible(modTitle);
     }
 
@@ -247,8 +249,8 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     keyboard.setAvailableRange(PlayKeyboard::kLowest, PlayKeyboard::kHighest);
     keyboard.setLowestVisibleKey(PlayKeyboard::kLowest);
     keyboard.setScrollButtonsVisible(false);
-    keyboard.setColour(juce::MidiKeyboardComponent::keyDownOverlayColourId, juce::Colour(0xff42a5d8).withAlpha(0.7f));
-    keyboard.setColour(juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, juce::Colour(0xff42a5d8).withAlpha(0.25f));
+    keyboard.setColour(juce::MidiKeyboardComponent::keyDownOverlayColourId, Theme::accent.withAlpha(0.8f));
+    keyboard.setColour(juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, Theme::accent.withAlpha(0.25f));
     keyboard.setVelocity(0.8f, true);    // クリックした高さで強さが変わる (下ほど強い)
     addAndMakeVisible(keyboard);
     setPcKeyOctave(proc.pcKeyOctave.load());
@@ -264,13 +266,13 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
 
     miniKeyboardButton.setClickingTogglesState(false);
     miniKeyboardButton.setWantsKeyboardFocus(false);
-    miniKeyboardButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff4f6f9a));
+    Theme::MetalLook::withLed(miniKeyboardButton);
     miniKeyboardButton.onClick = [this] { setMiniKeyboardShown(!proc.miniKeyboardShown.load()); };
     addAndMakeVisible(miniKeyboardButton);
 
     miniScopeButton.setClickingTogglesState(false);
     miniScopeButton.setWantsKeyboardFocus(false);
-    miniScopeButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff4f6f9a));
+    Theme::MetalLook::withLed(miniScopeButton);
     miniScopeButton.onClick = [this] { setMiniScopeShown(!proc.miniScopeShown.load()); };
     addAndMakeVisible(miniScopeButton);
 
@@ -287,6 +289,7 @@ BZ16Editor::BZ16Editor(BZ16Processor& p)
     for (auto* c : juce::Array<juce::Component*>(getChildren()))
         content.addChildComponent(c);
     addAndMakeVisible(content);
+    sendLookAndFeelChange();  // 値の欄は親に入れる前に作られているので、色を取り直す
     setResizable(true, true);  // 右下の角のドラッグ (DAW が受け付ければ、窓の縁でも)
 
     miniScopeButton.setToggleState(proc.miniScopeShown.load(), juce::dontSendNotification);
@@ -530,6 +533,7 @@ void BZ16Editor::updateWindowSize()
 BZ16Editor::~BZ16Editor()
 {
     stopTimer();
+    setLookAndFeel(nullptr);
     if (std::abs(uiScale - savedScale) > 0.0005f)  // 変えてすぐ閉じたときも覚える
         AppSettings::setString("uiScale", juce::String(uiScale, 3));
 }
@@ -625,9 +629,9 @@ void BZ16Editor::timerCallback()
         auto setActive = [](juce::Component& box, juce::Component& label, bool on) {
             if (box.isEnabled() == on) return;
             box.setEnabled(on);
-            box.setAlpha(on ? 1.f : 0.4f);
+            box.setAlpha(on ? 1.f : 0.38f);
             label.setEnabled(on);
-            label.setAlpha(on ? 1.f : 0.4f);
+            label.setAlpha(on ? 1.f : 0.5f);
         };
         setActive(knobs[0].slider, knobs[0].label, !rod);       // Morph (Rod は形が固定)
         {
@@ -667,7 +671,7 @@ void BZ16Editor::timerCallback()
         }
     }
     {  // アルペジエーターが On の間は、タブの名前を橙に
-        const auto c = proc.apvts.getRawParameterValue("arp")->load() > 0.5f ? ScopeColours::carrier : juce::Colours::white;
+        const auto c = proc.apvts.getRawParameterValue("arp")->load() > 0.5f ? Theme::warn : Theme::ink;
         for (int id : {juce::TextButton::textColourOffId, juce::TextButton::textColourOnId})
             if (arpTab.findColour(id) != c) arpTab.setColour(id, c);
     }
@@ -741,28 +745,38 @@ void BZ16Editor::setPcKeyOctave(int octave)
     if (isShowing() && !aboutDialog.isVisible()) keyboard.grabKeyboardFocus();
 }
 
-void BZ16Editor::paint(juce::Graphics& g) { g.fillAll(juce::Colour(0xff1e2126)); }
+void BZ16Editor::paint(juce::Graphics& g) { metal.draw(g, getWidth(), getHeight()); }
 
 void BZ16Editor::paintContent(juce::Graphics& g)
 {
-    g.fillAll(juce::Colour(0xff1e2126));
-    g.setColour(juce::Colours::white.withAlpha(0.85f));
-    g.setFont(juce::FontOptions(20.f, juce::Font::bold));
-    g.drawText("BZ-16", 16, 8, 200, 28, juce::Justification::centredLeft);
+    // 筐体の縁: 彫り線の枠と四隅のねじ
+    const auto panel = content.getLocalBounds().toFloat();
+    Theme::grooveFrame(g, panel.reduced(8.f + 12.f));
+    const float sx = 11.f, w = panel.getWidth(), h = panel.getHeight();
+    Theme::screw(g, {sx, sx}, 0.3f);
+    Theme::screw(g, {w - sx, sx}, 0.9f);
+    Theme::screw(g, {sx, h - sx}, 0.6f);
+    Theme::screw(g, {w - sx, h - sx}, 0.1f);
+
+    auto etched = [&](const juce::String& t, juce::Rectangle<int> r) {
+        g.setColour(juce::Colours::white.withAlpha(0.7f));
+        g.drawText(t, r.translated(0, 1), juce::Justification::centredLeft);
+        g.setColour(Theme::ink);
+        g.drawText(t, r, juce::Justification::centredLeft);
+    };
+    const int x0 = Theme::kFrame + 14, y0 = Theme::kFrame + 7;
+    g.setFont(juce::FontOptions(24.f, juce::Font::bold));
+    etched("BZ-16", {x0, y0, 100, 26});
     g.setFont(juce::FontOptions(12.f));
-    g.setColour(juce::Colours::white.withAlpha(0.5f));
-    g.drawText("Etudes ouvertes", 16, 32, 300, 16, juce::Justification::centredLeft);
-    // 共通の帯の区切り (板｜マレット｜出力｜ユニゾン)
-    g.setColour(juce::Colours::white.withAlpha(0.12f));
+    etched("Etudes ouvertes", {x0, y0 + 25, 100, 14});
+    // 共通の帯の上下と区切り (板｜マレット｜出力｜ユニゾン)
+    Theme::grooveH(g, float(stripArea.getY() - 5), float(stripArea.getX()), float(stripArea.getRight()));
+    Theme::grooveH(g, float(stripArea.getBottom() + 3), float(stripArea.getX()), float(stripArea.getRight()));
     for (int x : groupLines)
-        if (x > 0) g.drawVerticalLine(x, float(choices[0].box.getY() - 4), float(choices[0].box.getY() + kStripH - 4));
+        if (x > 0) Theme::grooveV(g, float(x), float(stripArea.getY() + 2), float(stripArea.getBottom() - 4));
     if (page == 5)  // Effects の区画の枠
-        for (const auto& s : fx) {
-            g.setColour(juce::Colours::white.withAlpha(0.04f));
-            g.fillRoundedRectangle(s.bounds.toFloat(), 6.f);
-            g.setColour(juce::Colours::white.withAlpha(0.14f));
-            g.drawRoundedRectangle(s.bounds.toFloat().reduced(0.5f), 6.f, 1.f);
-        }
+        for (const auto& s : fx) Theme::grooveFrame(g, s.bounds.toFloat());
+    if (keyboard.getHeight() > 1) Theme::well(g, keyboard.getBounds().toFloat().expanded(2.f), Theme::window, 3.f);
 }
 
 void BZ16Editor::resized()
@@ -779,7 +793,7 @@ void BZ16Editor::resized()
 
 void BZ16Editor::layoutContent()
 {
-    auto r = content.getLocalBounds().reduced(12);
+    auto r = content.getLocalBounds().reduced(12 + Theme::kFrame);
     {
         auto top = r.removeFromTop(44).removeFromTop(28);
         languageSwitch.setBounds(top.removeFromRight(56).withSizeKeepingCentre(56, 20));
@@ -792,7 +806,7 @@ void BZ16Editor::layoutContent()
         top.removeFromRight(6);
         saveButton.setBounds(top.removeFromRight(68));
         top.removeFromRight(6);
-        factoryBox.setBounds(top.removeFromRight(120));
+        factoryBox.setBounds(top.removeFromRight(152));
         top.removeFromRight(8);
         miniKeyboardButton.setBounds(top.removeFromRight(110));
         top.removeFromRight(6);
@@ -809,6 +823,7 @@ void BZ16Editor::layoutContent()
     // 共通の帯: 板 (Body・Shape・Edge・Material・Morph・Decay)｜マレット (Mallet・Hardness)｜出力 (Width・Volume)｜ユニゾン
     {
         auto strip = r.removeFromTop(kStripH);
+        stripArea = strip;
         r.removeFromTop(8);
         auto comboColumn = [&](std::initializer_list<int> idx) {
             auto col = strip.removeFromLeft(172);
@@ -881,8 +896,8 @@ void BZ16Editor::layoutContent()
             bottom.removeFromLeft(4);
         }
         bottom.removeFromLeft(4);
-        keyboard.setBounds(bottom);
-        keyboard.setKeyWidth(float(bottom.getWidth()) / float(PlayKeyboard::kNumWhiteKeys));
+        keyboard.setBounds(bottom.withTrimmedRight(2));
+        keyboard.setKeyWidth(float(keyboard.getWidth()) / float(PlayKeyboard::kNumWhiteKeys));
     }
 
     // ページと鍵盤の行の間: Mini Scope (Scope ページでは隠し、その分 Scope を広げる)

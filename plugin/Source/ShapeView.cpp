@@ -1,4 +1,5 @@
 #include "ShapeView.h"
+#include "Theme.h"
 #include "ParamSet.h"
 #include "ShapePatterns.h"
 #include "BodyParams.h"
@@ -62,7 +63,7 @@ ShapeView::ShapeView(BZ16Processor& p) : proc(p)
     for (auto* b : {&heightTab, &outlineTab}) {
         b->setWantsKeyboardFocus(false);
         b->setClickingTogglesState(false);
-        b->setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff5a6270));
+        Theme::MetalLook::withLed(*b);
         addAndMakeVisible(*b);
     }
     heightTab.onClick = [this] { setMode(Mode::Height); };
@@ -89,20 +90,19 @@ ShapeView::ShapeView(BZ16Processor& p) : proc(p)
         setShape(h, outlinePatterns()[size_t(i)].o, true);
     };
     desc.setFont(juce::FontOptions(13.f));
-    desc.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.6f));
+    desc.setColour(juce::Label::textColourId, Theme::inkDim);
     desc.setJustificationType(juce::Justification::topLeft);
     addAndMakeVisible(desc);
     hint.setFont(juce::FontOptions(12.f));
-    hint.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.5f));
+    hint.setColour(juce::Label::textColourId, Theme::inkDim);
     hint.setJustificationType(juce::Justification::topLeft);
     surfaceNote.setFont(juce::FontOptions(12.f));
-    surfaceNote.setColour(juce::Label::textColourId, juce::Colour(0xffe0a040));
+    surfaceNote.setColour(juce::Label::textColourId, Theme::warn);
     surfaceNote.setJustificationType(juce::Justification::topLeft);
     addChildComponent(surfaceNote);
     addAndMakeVisible(hint);
     addAndMakeVisible(view3d);
     copyButton.setWantsKeyboardFocus(false);
-    copyButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff4a6a8a));
     copyButton.onClick = [this] { copyToCustom(); };
     addChildComponent(copyButton);
 
@@ -301,10 +301,9 @@ bool ShapeView::built() const { return status.ready && status.heights == h && st
 
 void ShapeView::paint(juce::Graphics& g)
 {
-    g.setColour(juce::Colour(0xff1b1e23));
-    g.fillRoundedRectangle(editBox.toFloat(), 6.f);
-    g.setColour(juce::Colours::white.withAlpha(0.9f));
-    g.setFont(juce::FontOptions(17.f, juce::Font::bold));
+    Theme::well(g, editBox.toFloat());
+    g.setColour(Theme::ink);
+    g.setFont(Theme::text(17.f, true));
     const juce::String title = !editable() ? (drumBody() ? "Drum  -  " : "Plate  -  ") + shapeName()
                                : drumBody() ? Lang::tr("Drum  -  描いた輪郭", "Drum  -  drawn outline") : Lang::tr("Plate  -  描いた形", "Plate  -  drawn shape");
     g.drawText(title, titleArea, juce::Justification::centredLeft);
@@ -369,20 +368,19 @@ void ShapeView::paint(juce::Graphics& g)
 
     // 状態
     auto r = statusArea;
-    g.setFont(juce::FontOptions(12.f));
+    g.setFont(Theme::text(12.f));
     if (!edit) {
-        g.setColour(juce::Colours::white.withAlpha(0.6f));
+        g.setColour(Theme::inkDim);
         g.drawText(Lang::tr("今鳴っている形です（点は動かせません）", "The shape that is playing (points cannot be moved)"), r.removeFromTop(18),
                    juce::Justification::centredLeft);
         return;
     }
     if (status.busy || pendingCommit) {
         auto bar = r.removeFromTop(14).toFloat();
-        g.setColour(juce::Colours::white.withAlpha(0.15f));
-        g.fillRoundedRectangle(bar, 3.f);
-        g.setColour(juce::Colour(0xffe0893a));
-        g.fillRoundedRectangle(bar.withWidth(bar.getWidth() * (pendingCommit ? 0.f : status.progress)), 3.f);
-        g.setColour(juce::Colours::white.withAlpha(0.7f));
+        Theme::well(g, bar, Theme::window, 3.f);
+        g.setColour(Theme::accent);
+        g.fillRoundedRectangle(bar.reduced(1.f).withWidth((bar.getWidth() - 2.f) * (pendingCommit ? 0.f : status.progress)), 3.f);
+        g.setColour(Theme::ink);
         const bool previewing = !pendingCommit && status.preview && status.ready && status.heights == h && status.outline == o;
         using Lang::tr;
         const auto pct = juce::String(int(status.progress * 100)) + "%";
@@ -391,7 +389,7 @@ void ShapeView::paint(juce::Graphics& g)
                                 : tr("形を計算中... ", "Computing shape... ") + pct,
                    r.removeFromTop(18), juce::Justification::centredLeft);
     } else if (status.failed) {
-        g.setColour(juce::Colour(0xffe0893a));
+        g.setColour(Theme::warn);
         g.drawFittedText(Lang::tr("この形は計算できませんでした。前の形のまま鳴っています。点を少し動かしてください。",
                                   "This shape could not be computed. The previous shape is still playing. Move a point slightly."),
                          r.removeFromTop(36), juce::Justification::topLeft, 2);
@@ -403,7 +401,7 @@ void ShapeView::paint(juce::Graphics& g)
                                                         : tr("完了（", "Ready (") + juce::String(status.seconds, 1) + tr(" 秒）", " s)");
         if (built() && status.drum) line << tr("   ドラムヘッド", "   drumhead");
         else if (built() && status.clamped) line << tr("   縁を固定", "   clamped edge");
-        g.setColour(juce::Colours::white.withAlpha(0.7f));
+        g.setColour(Theme::ink);
         g.drawText(line, r.removeFromTop(18), juce::Justification::centredLeft);
     }
 }

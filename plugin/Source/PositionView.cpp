@@ -1,4 +1,5 @@
 #include "PositionView.h"
+#include "Theme.h"
 #include "Lang.h"
 #include "RodGeometry.h"
 #include "GongView.h"
@@ -59,7 +60,7 @@ PositionView::PositionView(BZ16Processor& p) : proc(p), surface(p)
     for (int g = 0; g < kNumPts; ++g) {
         auto& l = groupLabels[size_t(g)];
         l.setJustificationType(juce::Justification::centred);
-        l.setColour(juce::Label::textColourId, kColours[g]);
+        l.setColour(juce::Label::textColourId, Theme::ink);
         addAndMakeVisible(l);
     }
     pickupBox.addItemList({"Auto", "Manual"}, 1);
@@ -69,10 +70,10 @@ PositionView::PositionView(BZ16Processor& p) : proc(p), surface(p)
     pickupLabel.setJustificationType(juce::Justification::centredRight);
     addAndMakeVisible(pickupLabel);
 
-    warning.setColour(juce::Label::textColourId, juce::Colour(0xffe0a040));
+    warning.setColour(juce::Label::textColourId, Theme::warn);
     warning.setJustificationType(juce::Justification::topLeft);
     addAndMakeVisible(warning);
-    hint.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.55f));
+    hint.setColour(juce::Label::textColourId, Theme::inkDim);
     hint.setJustificationType(juce::Justification::topLeft);
     hint.setFont(juce::FontOptions(12.f));
     addAndMakeVisible(hint);
@@ -276,6 +277,7 @@ int PositionView::hit(juce::Point<float> p) const
 
 void PositionView::paint(juce::Graphics& g)
 {
+    Theme::well(g, plateArea.expanded(6.f));
     if (const int ra = rodAxis(); ra >= 0) {
         paintRod(g, ra);
         return;
@@ -335,10 +337,10 @@ void PositionView::paint(juce::Graphics& g)
         g.setFont(juce::FontOptions(12.f, juce::Font::bold));
         g.drawText(kLetters[pt], r, juce::Justification::centred);
     }
-    g.setColour(juce::Colours::white.withAlpha(0.7f));
-    g.setFont(juce::FontOptions(12.f));
-    g.drawText(surface.label() + (man ? juce::String() : Lang::tr("   （収音点: Auto）", "   (pickups: Auto)")), plateArea.toNearestInt().removeFromBottom(14).translated(0, 16),
-               juce::Justification::centred);
+    g.setColour(Theme::ink);
+    g.setFont(Theme::text(12.f));
+    g.drawFittedText(surface.label() + (man ? juce::String() : Lang::tr("   （収音点: Auto）", "   (pickups: Auto)")), plateArea.toNearestInt().removeFromBottom(14).translated(0, 22),
+               juce::Justification::centred, 1, 0.75f);
 }
 
 void PositionView::resized()
@@ -410,25 +412,25 @@ void PositionView::paintComb(juce::Graphics& g)
 {
     const int n = proc.lastCombNote() >= 0 ? proc.lastCombNote() : 60;
     combdraw::tooth(g, plateArea, bz16::combTip(param("shape"), n));
-    g.setColour(juce::Colours::white.withAlpha(0.7f));
-    g.setFont(juce::FontOptions(12.f));
-    g.drawText(juce::String("Comb") + Lang::tr("   （位置は固定）", "   (fixed point)"), plateArea.toNearestInt().removeFromBottom(14).translated(0, 16), juce::Justification::centred);
+    g.setColour(Theme::ink);
+    g.setFont(Theme::text(12.f));
+    g.drawText(juce::String("Comb") + Lang::tr("   （位置は固定）", "   (fixed point)"), plateArea.toNearestInt().removeFromBottom(14).translated(0, 22), juce::Justification::centred);
 }
 
 void PositionView::paintSpring(juce::Graphics& g)
 {
     springdraw::spring(g, plateArea, int(param("springshape")), param("shape"), param("scrape") > 0);
-    g.setColour(juce::Colours::white.withAlpha(0.7f));
-    g.setFont(juce::FontOptions(12.f));
-    g.drawText(juce::String("Spring") + Lang::tr("   （位置は固定）", "   (fixed point)"), plateArea.toNearestInt().removeFromBottom(14).translated(0, 16), juce::Justification::centred);
+    g.setColour(Theme::ink);
+    g.setFont(Theme::text(12.f));
+    g.drawText(juce::String("Spring") + Lang::tr("   （位置は固定）", "   (fixed point)"), plateArea.toNearestInt().removeFromBottom(14).translated(0, 22), juce::Justification::centred);
 }
 
 void PositionView::paintRebar(juce::Graphics& g)
 {
     rebardraw::bundle(g, plateArea, int(param("rebarshape")), proc.lastRebarNote() >= 0 ? proc.lastRebarNote() : 48, param("shape"));
-    g.setColour(juce::Colours::white.withAlpha(0.7f));
-    g.setFont(juce::FontOptions(12.f));
-    g.drawText(juce::String("Rebar") + Lang::tr("   （位置は固定）", "   (fixed point)"), plateArea.toNearestInt().removeFromBottom(14).translated(0, 16), juce::Justification::centred);
+    g.setColour(Theme::ink);
+    g.setFont(Theme::text(12.f));
+    g.drawText(juce::String("Rebar") + Lang::tr("   （位置は固定）", "   (fixed point)"), plateArea.toNearestInt().removeFromBottom(14).translated(0, 22), juce::Justification::centred);
 }
 
 // ゴング: 正面から見た板と、決まった打点・収音点 (音源と同じ点)
@@ -450,9 +452,9 @@ void PositionView::paintGong(juce::Graphics& g)
     for (const auto& q : bz16::kGongPickL) mark(q, PickL);
     for (const auto& q : bz16::kGongPickR) mark(q, PickR);
     mark(bz16::kGongStrike, Strike);
-    g.setColour(juce::Colours::white.withAlpha(0.7f));
-    g.setFont(juce::FontOptions(12.f));
-    g.drawText(juce::String("Gong") + Lang::tr("   （位置は固定）", "   (fixed points)"), plateArea.toNearestInt().removeFromBottom(14).translated(0, 16), juce::Justification::centred);
+    g.setColour(Theme::ink);
+    g.setFont(Theme::text(12.f));
+    g.drawText(juce::String("Gong") + Lang::tr("   （位置は固定）", "   (fixed points)"), plateArea.toNearestInt().removeFromBottom(14).translated(0, 22), juce::Justification::centred);
 }
 
 // 棒を描く。位置は音源と同じ固定の点 (Engine::rodSpots)。表の x (−0.12〜0.12) を棒の長さの割合 s に直して置く
@@ -546,7 +548,7 @@ void PositionView::paintRod(juce::Graphics& g, int axis)
         g.setFont(juce::FontOptions(12.f, juce::Font::bold));
         g.drawText(kLetters[pt], r, juce::Justification::centred);
     }
-    g.setColour(juce::Colours::white.withAlpha(0.7f));
-    g.setFont(juce::FontOptions(12.f));
-    g.drawText(name + Lang::tr("   （位置は固定）", "   (fixed points)"), area.toNearestInt().removeFromBottom(14).translated(0, 16), juce::Justification::centred);
+    g.setColour(Theme::ink);
+    g.setFont(Theme::text(12.f));
+    g.drawText(name + Lang::tr("   （位置は固定）", "   (fixed points)"), area.toNearestInt().removeFromBottom(14).translated(0, 22), juce::Justification::centred);
 }

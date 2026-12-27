@@ -48,7 +48,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         using namespace ScopeColours;
-        const juce::Colour background {0xff1e2126};
+        const juce::Colour background {0xff1f2328};
         const int len = length();
         const int playing = processor.arpStepShown.load (std::memory_order_relaxed);
         const float w = stepWidth();
@@ -312,10 +312,10 @@ public:
 
     void paint(juce::Graphics& g) override
     {
-        g.setColour(ScopeColours::panel);
-        for (const auto& r : {settingsPanel, stepsPanel}) g.fillRoundedRectangle(r.toFloat(), 6.f);
-        g.setColour(ScopeColours::textDim);
-        g.setFont(juce::FontOptions(12.f));
+        Theme::grooveFrame(g, settingsPanel.toFloat());
+        Theme::well(g, stepsPanel.toFloat());
+        g.setColour(Theme::inkDim);
+        g.setFont(Theme::text(12.f));
         g.drawFittedText(Lang::tr("段の中をなぞって描きます。ダブルクリックで初期値に。番号をクリックすると、そこまでの長さに。\n"
                                   "GATE は音の長さ。いちばん上は Tie（次のステップへつながる）。離しても鳴り続ける音では、Modulation ページの Release mute を上げると長さの違いが出ます。",
                                   "Drag in the lanes to draw; double-click resets a step. Click a step number to set the length.\n"

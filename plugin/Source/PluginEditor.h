@@ -2,6 +2,7 @@
 // 下の鍵盤 (クリックや PC のキーボードで弾ける) はどのページでも出す
 #pragma once
 #include "PluginProcessor.h"
+#include "Theme.h"
 #include "AboutDialog.h"
 #include "ArpView.h"
 #include "LanguageSwitch.h"
@@ -25,6 +26,8 @@ public:
     static constexpr float kMinScale = 0.6f, kMaxScale = 2.0f;
 
 private:
+    Theme::MetalLook look;  // 部品より先に作り、後に壊す
+    Theme::Metal metal;
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ComboAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
@@ -74,6 +77,7 @@ private:
     std::array<Knob, 5> modKnobs;  // 変形量の自動化 (エンベロープと LFO)
     std::array<Knob, 11> strikeKnobs;  // Modulation ページの下の段: Tension bend (ドラムヘッドのマレット)・Air・Kettle・Shell・Shell tune・Snare (ドラムヘッド)・Release mute・Bend range・Low bright (マレット)・Pin noise (Comb)・Scrape (Spring)
     juce::Label modTitle, strikeTitle;
+    juce::Rectangle<int> stripArea;  // 共通の帯
     std::array<int, 3> groupLines {};  // 共通の帯の区切り線 (板｜マレット｜出力｜ユニゾン) の x
     std::array<Knob, 3> uniKnobs;      // 共通の帯の右: Unison・Detune・Spread (AD-6 と同じ)
     // 確認用: モジュレーションホイールとアフタータッチの代わり (MIDI の値と同じ所に書く)

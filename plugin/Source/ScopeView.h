@@ -5,18 +5,18 @@
 #include <juce_dsp/juce_dsp.h>
 #include "AudioTap.h"
 #include "Lang.h"
+#include "Theme.h"
 #include <deque>
 
 // 色 (BZ-16 の画面に合わせる。AD-6 の ScopeColours と同じ名前)
 namespace ScopeColours {
-inline const juce::Colour panel {0xff262a31};
+inline const juce::Colour panel {0xff14171a};
 inline const juce::Colour track {0xff3a3f47};
 inline const juce::Colour text {0xffd8dade};
 inline const juce::Colour textDim {0xff8a8f99};
-inline const juce::Colour carrier {0xffe0893a};    // 波形 (打点の色)
-inline const juce::Colour modulator {0xff4fc3d9};  // スペクトル
+inline const juce::Colour carrier {0xffee8a3c};    // 波形 (打点の色)
+inline const juce::Colour modulator {0xff5cc4d4};  // スペクトル
 inline const juce::Colour panelEdge {0xff3a3f47};
-inline const juce::Colour widgetOn {0xff4f6f9a};   // 2D / 3D の選んでいる側
 }  // namespace ScopeColours
 
 // 2D / 3D の切り替え。選んでいる側を明るい地にする
@@ -44,23 +44,7 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        auto b = getLocalBounds().toFloat().reduced (0.5f);
-        g.setColour (ScopeColours::panel);
-        g.fillRoundedRectangle (b, 4.0f);
-        g.setColour (ScopeColours::panelEdge);
-        g.drawRoundedRectangle (b, 4.0f, 1.0f);
-        g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-        for (int i = 0; i < 2; ++i)
-        {
-            const auto half = b.withWidth (b.getWidth() * 0.5f).translated (b.getWidth() * 0.5f * (float) i, 0.0f);
-            if (i == selected)
-            {
-                g.setColour (ScopeColours::widgetOn);
-                g.fillRoundedRectangle (half.reduced (1.5f), 3.0f);
-            }
-            g.setColour (i == selected ? ScopeColours::text : ScopeColours::textDim);
-            g.drawText (i == 0 ? "2D" : "3D", half, juce::Justification::centred);
-        }
+        Theme::twoWay (g, getLocalBounds().toFloat(), "2D", "3D", selected, 13.0f);
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -91,7 +75,7 @@ public:
         addChildComponent (spanBox);
         spanLabel.setText ("Span", juce::dontSendNotification);
         spanLabel.setJustificationType (juce::Justification::centredRight);
-        spanLabel.setColour (juce::Label::textColourId, ScopeColours::textDim);
+        spanLabel.setColour (juce::Label::textColourId, Theme::ink);
         addChildComponent (spanLabel);
         normalizeButton.setToggleState (true, juce::dontSendNotification);
         normalizeButton.onClick = [this] { repaint(); };
@@ -180,7 +164,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         using namespace ScopeColours;
-        g.setColour (text);
+        g.setColour (Theme::ink);
         g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
         if (! compact)
             g.drawText ("OUTPUT SCOPE", getLocalBounds().removeFromTop (30).withTrimmedLeft (4), juce::Justification::centredLeft);
@@ -416,8 +400,7 @@ private:
     {
         using namespace ScopeColours;
         const auto r = waveBounds.toFloat();
-        g.setColour (panel);
-        g.fillRoundedRectangle (r, 6.0f);
+        Theme::well (g, r);
         auto plot = r.reduced (12.0f, 22.0f);
         plot.setTop (r.getY() + 26.0f);  // 見出し（上端から 4〜24px）の下から
         plot.setBottom (r.getBottom() - 10.0f);
@@ -500,8 +483,7 @@ private:
     {
         using namespace ScopeColours;
         const auto r = specBounds.toFloat();
-        g.setColour (panel);
-        g.fillRoundedRectangle (r, 6.0f);
+        Theme::well (g, r);
         const auto plot = specPlot();
 
         // 目盛り
@@ -698,8 +680,7 @@ private:
     {
         using namespace ScopeColours;
         const auto r = waveBounds.toFloat();
-        g.setColour (panel);
-        g.fillRoundedRectangle (r, 6.0f);
+        Theme::well (g, r);
         const auto plot = juce::Rectangle<float> (r.getX() + 12.0f, r.getY() + 30.0f, r.getWidth() - 24.0f, r.getHeight() - 40.0f);
         const auto d = depthFor (plot, 0.42f);
         float peak = 0.0f;
@@ -733,8 +714,7 @@ private:
     {
         using namespace ScopeColours;
         const auto r = specBounds.toFloat();
-        g.setColour (panel);
-        g.fillRoundedRectangle (r, 6.0f);
+        Theme::well (g, r);
         const auto plot = juce::Rectangle<float> (r.getX() + 12.0f, r.getY() + 30.0f, r.getWidth() - 24.0f, r.getHeight() - 52.0f);
         const auto d = depthFor (plot, 0.5f);
         auto toY = [] (float db, juce::Rectangle<float> f)
