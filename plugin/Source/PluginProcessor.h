@@ -134,7 +134,7 @@ private:
     std::vector<float> mono, right;
     juce::Array<FactoryPreset> factory;
     std::atomic<int> currentProgram {0};
-    std::atomic<int> presetShown {-1};
+    std::atomic<int> presetShown {0};      // 起動直後の値は最初の工場プリセットと同じなので、その名前を出す
     std::atomic<int> pendingProgram {-1};  // 音を作るスレッドから選ばれたプログラム (MessageTimer が読み込む)
     bool bypassed = false;                 // 前のブロックがバイパスだった (音を作るスレッドだけ)
     juce::String loadPresetText(const juce::String& text, const juce::String& source);

@@ -848,7 +848,9 @@ void testStartsAsFirstPreset()
     auto p = make(false);
     std::vector<float> before;
     for (auto* q : p->getParameters()) before.push_back(q->getValue());
+    const int shown = p->shownPreset();
     const auto err = p->loadFactoryPreset(0);
+    check(shown == 0, "a new instance shows the name of the first factory preset");
     juce::StringArray diff;
     for (int i = 0; i < p->getParameters().size(); ++i)
         if (auto* q = p->getParameters()[i]; std::abs(q->getValue() - before[size_t(i)]) > 1e-5f)
