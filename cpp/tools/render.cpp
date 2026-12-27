@@ -1,6 +1,6 @@
 // プラグインと同じ Engine で WAV を書き出す (試聴・確認用)。
 // 使い方: render <data ディレクトリ> <出力ディレクトリ> [compare]
-// compare を付けると、ステップ4の比較用の音 (CLAUDE.md「比較する音」) だけを書き出す。
+// compare を付けると、ステップ4の比較用の音 だけを書き出す。
 #include "../../plugin/Source/Engine.h"
 #include <chrono>
 #include <cstdint>

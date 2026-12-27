@@ -55,7 +55,7 @@ public:
 
     juce::String versionText() const
     {
-        auto s = Lang::tr("版 ", "Version ") + juce::String(JucePlugin_VersionString) + Lang::tr("（プレビュー版）", " (preview)");
+        auto s = Lang::tr("版 ", "Version ") + juce::String(JucePlugin_VersionString);
         if (wrapperType != juce::AudioProcessor::wrapperType_Undefined)
             s << "  (" << juce::AudioProcessor::getWrapperTypeDescription(wrapperType) << ")";
         return s;
@@ -82,8 +82,8 @@ public:
         g.drawText(versionText(), head.removeFromTop(18), juce::Justification::centredLeft);
         g.setColour(juce::Colours::white.withAlpha(0.55f));
         g.setFont(Theme::text(12.f));
-        g.drawText(Lang::tr("ベジェ曲線・曲面で形を決めた金属板のモーダル・シンセサイザー",
-                            "Modal synthesizer of metal plates shaped by Bezier curves and surfaces"),
+        g.drawText(Lang::tr("板・太鼓・棒・ゴングなどを叩く音を、物理の計算で作るシンセサイザー",
+                            "Percussion synthesizer computed from physics"),
                    head, juce::Justification::centredLeft);
 
         g.setFont(Theme::text(13.f));

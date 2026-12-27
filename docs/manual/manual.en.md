@@ -1,6 +1,6 @@
 # Études ouvertes BZ-16 Manual
 
-Version @VERSION@ (preview)
+Version @VERSION@
 
 ## 1. Introduction
 
@@ -678,10 +678,9 @@ Select them with "Factory..." in the top row. They also appear in your DAW's pro
 
 ### Saving and loading
 
-- "Save..." saves all parameters and the drawn shape (height and outline) in one file (.bz16; the contents are JSON text). Load... also reads the older .json files.
+- "Save..." saves all parameters and the drawn shape (height and outline) in one file (.bz16; the contents are JSON text).
 - The effect settings (chapter 10) are saved too. The FX switch is not.
-- "Load..." loads one. Files saved by older versions can be loaded too. Settings missing from the file keep their current values, except the strike and pickup positions and the mallet type, which return to their defaults, Edge, which becomes Free, and the effects and the arpeggiator, which are turned off. Among the factory presets, only those whose names start with "Scrap" (scrap metal distorted with Drive) and some of the "Arp" ones use the effects. The single Surface choice of earlier versions is converted to Body and Shape (Drumhead becomes Drum, with Drum Shape set to Custom if an outline was drawn). Projects are converted the same way.
-- The Bow and Feedback exciters of earlier versions have been removed. Files and projects that used them still load, but play with the mallet.
+- "Load..." loads one. Settings missing from the file keep their current values, except the strike and pickup positions and the mallet type, which return to their defaults, Edge, which becomes Free, and the effects and the arpeggiator, which are turned off. Among the factory presets, only those whose names start with "Scrap" (scrap metal distorted with Drive) and some of the "Arp" ones use the effects.
 - The default folder is "Documents\\Etudes ouvertes\\BZ-16\\Presets". BZ-16 remembers the last folder you used. "Open" in the About window opens this folder.
 
 ## 13. Requirements and performance

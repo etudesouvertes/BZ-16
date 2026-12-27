@@ -1,4 +1,4 @@
-// マレットの種類の確認 (CLAUDE.md「マレットの種類」)。プラグインと同じ Engine で鳴らす。
+// マレットの種類の確認。プラグインと同じ Engine で鳴らす。
 // 使い方:
 //   malletcheck <data> fit          : 物理モデルの種類ごとに、K (平板・C4・強さ 0.6・Hardness 0.5 で contactMs になる値) と
 //                                     gain (同じ条件の最初の 0.3 秒の RMS を Classic にそろえる倍率) を求めて表示する (kMallets に写す)
