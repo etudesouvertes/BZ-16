@@ -232,6 +232,32 @@ def loudness(ff, wav, t, d):
     return re.search(r"I:\s*(\S+)", tail).group(1), max(m or [-99]), re.search(r"Peak:\s*(\S+)", tail).group(1)
 
 
+def render_frames(path, text, out, length, jobs_n, every=1, start=0.0):
+    """場面 (プリセットの読み込み) ごとに分けて同時に描く。長い場面は半分に"""
+    if not start:
+        shutil.rmtree(os.path.join(out, "frames"), ignore_errors=True)
+    first = math.ceil(start * 30 - 1e-6)
+    total = math.ceil(length * 30 - 1e-6)
+    starts = {math.ceil(float(l.split()[1]) * 30 - 1e-6) for l in text.splitlines() if l.startswith("preset")}
+    cuts = sorted({first, total} | {c for c in starts if first < c < total})
+    jobs = []
+    for x, y in zip(cuts, cuts[1:]):
+        n = max(1, round((y - x) / 200))
+        jobs += [(x + (y - x) * i // n, x + (y - x) * (i + 1) // n) for i in range(n)]
+    jobs.sort(key=lambda j: j[0] - j[1])
+    with ThreadPoolExecutor(jobs_n) as ex:
+        if any(ex.map(lambda j: subprocess.run([EXE, path, out, str(j[0]), str(j[1]), str(every)]).returncode, jobs)):
+            sys.exit("BZ16_PromoRender failed")
+
+
+def encode(ff, out, wav, mp4, length, gain, pre=""):
+    subprocess.run([ff, "-y", "-loglevel", "error", "-framerate", "30", "-i", os.path.join(out, "frames", "%05d.jpg"), "-i", wav,
+                    "-af", f"volume={gain:.2f}dB,{pre}aresample=192000,alimiter=limit=0.79:attack=2:release=80:level=false,aresample=48000",
+                    "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
+                    "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+                    "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", "-t", f"{length:.3f}", mp4], check=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
@@ -254,18 +280,7 @@ def main():
     if not a.stills and subprocess.run([EXE, path, out, "audio"]).returncode:
         sys.exit("BZ16_PromoRender failed")
     if not a.audio:
-        shutil.rmtree(os.path.join(out, "frames"), ignore_errors=True)
-        # 場面 (プリセットの読み込み) ごとに分けて同時に描く。長い場面は半分に
-        total = math.ceil(length * 30 - 1e-6)
-        cuts = sorted({0, total} | {math.ceil(float(l.split()[1]) * 30 - 1e-6) for l in text.splitlines() if l.startswith("preset")})
-        jobs = []
-        for x, y in zip(cuts, cuts[1:]):
-            n = max(1, round((y - x) / 200))
-            jobs += [(x + (y - x) * i // n, x + (y - x) * (i + 1) // n) for i in range(n)]
-        jobs.sort(key=lambda j: j[0] - j[1])
-        with ThreadPoolExecutor(a.jobs) as ex:
-            if any(ex.map(lambda j: subprocess.run([EXE, path, out, str(j[0]), str(j[1]), str(a.stills or 1)]).returncode, jobs)):
-                sys.exit("BZ16_PromoRender failed")
+        render_frames(path, text, out, length, a.jobs, a.stills or 1)
     if a.audio:
         for name, t, d in marks:
             print("%-9s %6.1f %5.1f s  I %6s  M %6.1f LUFS  peak %s" % (name, t, d, *loudness(a.ffmpeg, wav, t, d)))
@@ -275,11 +290,7 @@ def main():
     mp4 = os.path.join(out, "BZ-16_intro.mp4")
     # 音は全体を -15 LUFS 前後に上げ、飛び出たピークだけを抑える (スマートフォンでも聞こえるように)
     gain = -15 - float(loudness(a.ffmpeg, wav, 0, length)[0])
-    subprocess.run([a.ffmpeg, "-y", "-loglevel", "error", "-framerate", "30", "-i", os.path.join(out, "frames", "%05d.jpg"), "-i", wav,
-                    "-af", f"volume={gain:.2f}dB,aresample=192000,alimiter=limit=0.79:attack=2:release=80:level=false,aresample=48000",
-                    "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
-                    "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-                    "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", "-t", f"{length:.3f}", mp4], check=True)
+    encode(a.ffmpeg, out, wav, mp4, length, gain)
     print(f"{mp4}  ({length:.1f} s, {os.path.getsize(mp4) / 1e6:.1f} MB, audio {gain:+.1f} dB)")
 
 

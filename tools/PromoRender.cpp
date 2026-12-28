@@ -15,21 +15,34 @@
 //   click <時刻> <ボタンの字>               矢印がボタン (タブなど) を押す
 //   drag <時刻> <終わり> <x0> <y0> <x1> <y1>  矢印がその場所をドラッグする (本物のマウスと同じ処理を通る)
 //   step <時刻> <終わり> vel|gate|oct|play <値>,…   矢印が Arp の並びをなぞる
-//   logo・ending・list <時刻> <終わり> <行>|<行>…   画面全体に重ねる
+//   logo・ending・title・list <時刻> <終わり> <行>|<行>…   画面全体に重ねる (title はマークのない ending)
 //   end <時刻>
+// 重ねて鳴らす・見せ方の命令 (make_promo_scrap.py):
+//   ui scope                               鍵盤の代わりに Mini Scope を出す
+//   mute                                   画面の BZ-16 の音は書き出さない (音は layer だけで作る)
+//   layer <時刻> <名前> <番号> <dB>          音だけの BZ-16 を足す。以後 lon・loff <時刻> <名前> <ノート> [強さ]、
+//                                          lset <時刻> <名前> <ID> <値>、lgain <時刻> <名前> <dB>、lturn <時刻> <終わり> <名前> <ID> <値>
+//   cam <時刻> <終わり> <x> <y> <幅> <x> <y> <幅>  画面のこの範囲に寄る (始め → 終わり。次の cam まで続く)
+//   hit <時刻> <強さ 0〜1>                  打撃に合わせて画面を揺らす
+//   look <時刻> <0〜1>                      色を抜いて暗くする
+//   black <時刻> <終わり>                   画面を黒くする (字幕は残す)
 #include "../plugin/Source/PluginEditor.h"
 #include <cstdio>
 #include <vector>
 
 namespace {
 constexpr double SR = 48000;
-constexpr int kFps = 30, kBlock = 64, W = 1320, H = 743, kUiH = 590;  // 横幅いっぱいに画面、下に字幕の帯
+constexpr int kFps = 30, kBlock = 64, W = 1320, H = 743;
+int kUiH = 590;  // 横幅いっぱいに画面、下に字幕の帯 (ui scope なら変わる)
 constexpr int kOutW = 1920, kOutH = 1080;
 constexpr float kScale = float(kOutW) / W;
 constexpr double kCut = 0.3;  // プリセットを替える前に音を消す長さ (秒)
 const juce::Colour kBand(0xff14161a), kBlue(0xff6cc4ff), kAccent(Theme::accent), kInk(0xffe8e8ec), kLogoBg(0xff1b1d23);
 
 struct Event { double t; juce::String cmd; juce::StringArray a; juce::String tail; };
+struct Layer { std::unique_ptr<BZ16Processor> p; juce::String name; float gain, gainTo; juce::MidiBuffer midi; };
+struct LTurn { double t0, t1; juce::String name, id, text; float from = 0, to = 0; bool started = false, done = false; };
+struct Cam { double t0, t1; float a[3], b[3]; };
 struct Overlay { double t0, t1; juce::String kind; juce::StringArray lines; };
 struct Action {
     juce::String cmd; double t0, t1; juce::String id, name, text;
@@ -71,11 +84,13 @@ juce::Component* findNamed(juce::Component& ed, const juce::String& full)
     const int nearX = full.contains("@") ? full.fromFirstOccurrenceOf("@", false, false).getIntValue() : -1;
     juce::Component* best = nullptr;
     double bestD = 1e9;
-    // 同じ名前のタブとスイッチ (Arp) があるので、押すボタンを先に探す
+    // 同じ名前のタブとスイッチ (Arp) があるので、押すボタンを先に探す (「@x座標」があればつまみだけ)
+    if (nearX < 0) {
     eachShown(ed, [&](juce::Component& c) { if (auto* b = dynamic_cast<juce::TextButton*>(&c); b && b->getButtonText() == name && !best) best = b; });
     if (best) return best;
     eachShown(ed, [&](juce::Component& c) { if (auto* b = dynamic_cast<juce::Button*>(&c); b && b->getButtonText() == name && !best) best = b; });
     if (best) return best;
+    }
     juce::Component* label = nullptr;
     eachShown(ed, [&](juce::Component& c) { if (auto* l = dynamic_cast<juce::Label*>(&c); l && l->getText() == name) {
         auto dx = [&](juce::Component* q) { return std::abs(ed.getLocalArea(q, q->getLocalBounds()).getCentreX() - nearX); };
@@ -175,10 +190,12 @@ void drawEnding(juce::Graphics& g, const Overlay& o, double t)
     g.setColour(kLogoBg.withAlpha(ease(u / 0.5)));
     g.fillRect(0, 0, W, H);
     const float a = ease(u / 0.5) * (1 - ease((u - (o.t1 - o.t0 - 0.6)) / 0.6));
-    mark(g, W / 2.f, H / 2.f - 145, 190, (u - 0.05) / 0.6, (u - 0.2) / 0.25, a);
-    text(g, o.lines[0], H / 2.f + 45, 105, "Segoe UI Semilight", kInk.withAlpha(a));
-    text(g, o.lines[1], H / 2.f + 135, 35, "Segoe UI Light", kInk.withAlpha(a));
-    if (o.lines.size() > 2) text(g, o.lines[2], H / 2.f + 200, 25, "Segoe UI Light", kInk.withAlpha(0.65f * a));
+    const bool plain = o.kind == "title";
+    const float y = H / 2.f - (plain ? 80 : 0);  // マークがなければ字を真ん中へ
+    if (!plain) mark(g, W / 2.f, H / 2.f - 145, 190, (u - 0.05) / 0.6, (u - 0.2) / 0.25, a);
+    text(g, o.lines[0], y + 45, 105, "Segoe UI Semilight", kInk.withAlpha(a));
+    text(g, o.lines[1], y + 135, 35, "Segoe UI Light", kInk.withAlpha(a));
+    if (o.lines.size() > 2) text(g, o.lines[2], y + 200, 25, "Segoe UI Light", kInk.withAlpha(0.65f * a));
 }
 void drawList(juce::Graphics& g, const Overlay& o, float a)
 {
@@ -204,16 +221,17 @@ void drawCaption(juce::Graphics& g, const juce::StringArray& cap, float a)
     g.fillRect(band);
     g.setColour(kAccent);
     g.fillRect(band.removeFromTop(3));
-    auto r = band.reduced(36, 26);
+    auto r = band.reduced(36, band.getHeight() > 140 ? 26 : 9);
+    const float k = band.getHeight() > 140 ? 1.f : 0.75f;  // 帯が低いとき (ui scope) は字も小さく
     g.setColour(juce::Colours::white.withAlpha(0.45f));
     g.setFont(juce::FontOptions(34.f, juce::Font::bold));
     g.drawText("BZ-16", r.removeFromRight(150), juce::Justification::centredRight);
     if (cap.isEmpty()) return;
     g.setColour(juce::Colours::white.withAlpha(a));
-    g.setFont(juce::FontOptions(50.f, juce::Font::bold));
-    g.drawText(cap[0], r.removeFromTop(64), juce::Justification::centredLeft);
+    g.setFont(juce::FontOptions(50.f * k, juce::Font::bold));
+    g.drawText(cap[0], r.removeFromTop(int(64 * k)), juce::Justification::centredLeft);
     g.setColour(juce::Colour(0xffb9c4cf).withAlpha(a));
-    g.setFont(juce::FontOptions(29.f));
+    g.setFont(juce::FontOptions(k < 1 ? 24.f : 29.f));
     g.drawText(cap[1], r, juce::Justification::centredLeft);
 }
 void drawCursor(juce::Graphics& g, juce::Point<float> p, bool pressed, float a)
@@ -249,6 +267,41 @@ void drawTag(juce::Graphics& g, juce::Rectangle<int> t, const juce::String& name
     g.setColour(juce::Colours::white.withAlpha(a));
     g.setFont(big);
     g.drawText(value, tag.withTrimmedLeft(23 + wn).withWidth(wv + 6), juce::Justification::centredLeft, false);
+}
+
+// 今の画面の範囲 (cam と hit)
+juce::Rectangle<float> camera(const std::vector<Cam>& cams, const std::vector<std::pair<double, float>>& hits, double t)
+{
+    float v[3] {0, 0, float(W)};
+    for (const auto& c : cams) if (c.t0 <= t) {
+        const float u = float(juce::jlimit(0.0, 1.0, (t - c.t0) / juce::jmax(1e-6, c.t1 - c.t0)));
+        for (int i = 0; i < 3; ++i) v[i] = c.a[i] + (c.b[i] - c.a[i]) * u;
+    }
+    float zoom = 0, dx = 0, dy = 0;
+    for (const auto& [h, a] : hits) if (const double u = t - h; u >= 0 && u < 0.6) {
+        const float e = a * float(std::exp(-u / 0.09));
+        zoom += 0.035f * e;
+        dx += 0.010f * e * float(std::cos(u * 95 + h * 37));
+        dy += 0.014f * e * float(std::cos(u * 80 + h * 71));
+    }
+    const float w = v[2] * (1 - juce::jmin(0.08f, zoom)), h = w * kUiH / W, h0 = v[2] * kUiH / W;
+    const float x = v[0] + (v[2] - w) / 2 + dx * v[2], y = v[1] + (h0 - h) / 2 + dy * v[2];
+    return {juce::jlimit(0.f, W - w, x), juce::jlimit(0.f, kUiH - h, y), w, h};
+}
+// 色を抜き、暗い所を沈め、周りを落とす
+void grade(juce::Image& img, float k, int h)
+{
+    juce::Image::BitmapData d(img, juce::Image::BitmapData::readWrite);
+    for (int y = 0; y < h; ++y) for (int x = 0; x < d.width; ++x) {
+        auto* q = d.getPixelPointer(x, y);
+        const float px = 2.f * x / d.width - 1, py = 2.f * y / h - 1, vig = 1 - 0.42f * juce::jmin(1.f, 0.55f * (px * px + py * py));
+        const float l = 0.114f * q[0] + 0.587f * q[1] + 0.299f * q[2];
+        for (int c = 0; c < 3; ++c) {
+            float v = (l + (q[c] - l) * 0.65f) / 255.f;
+            v = std::pow(v, 1.3f) * 0.82f * vig;
+            q[c] = juce::uint8(juce::jlimit(0.f, 255.f, q[c] * (1 - k) + 255.f * v * k));
+        }
+    }
 }
 
 std::unique_ptr<BZ16Processor> makeProc()
@@ -287,6 +340,11 @@ int main(int argc, char** argv)
     std::vector<Event> ev;
     std::vector<Overlay> overlays;
     std::vector<Action> acts;
+    std::vector<LTurn> lturns;
+    std::vector<Cam> cams;
+    std::vector<std::pair<double, float>> hits, looks;
+    std::vector<std::pair<double, double>> blacks;
+    bool withScope = false, mute = false;
     double endT = 0;
     juce::StringArray lines;
     lines.addLines(cwd.getChildFile(argv[1]).loadFileAsString());
@@ -298,8 +356,16 @@ int main(int argc, char** argv)
         a.remove(0);
         auto tail = [&](int k) { return a.joinIntoString(" ", k); };
         const double t = a[0].getDoubleValue();
+        auto num = [&](int k) { return a[k].getFloatValue(); };
         if (cmd == "end") endT = t;
-        else if (cmd == "logo" || cmd == "ending" || cmd == "list") overlays.push_back({t, a[1].getDoubleValue(), cmd, juce::StringArray::fromTokens(tail(2), "|", "")});
+        else if (cmd == "ui") withScope = a[0] == "scope";
+        else if (cmd == "mute") mute = true;
+        else if (cmd == "cam") cams.push_back({t, a[1].getDoubleValue(), {num(2), num(3), num(4)}, {num(5), num(6), num(7)}});
+        else if (cmd == "hit") hits.push_back({t, num(1)});
+        else if (cmd == "look") looks.push_back({t, num(1)});
+        else if (cmd == "black") blacks.push_back({t, a[1].getDoubleValue()});
+        else if (cmd == "lturn") lturns.push_back({t, a[1].getDoubleValue(), a[2], a[3], tail(4)});
+        else if (cmd == "logo" || cmd == "ending" || cmd == "title" || cmd == "list") overlays.push_back({t, a[1].getDoubleValue(), cmd, juce::StringArray::fromTokens(tail(2), "|", "")});
         else if (cmd == "turn" || cmd == "pick" || cmd == "click" || cmd == "drag" || cmd == "step") {
             Action x;
             x.cmd = cmd; x.t0 = t; x.t1 = t + 0.12;
@@ -319,14 +385,15 @@ int main(int argc, char** argv)
 
     auto proc = makeProc();
     proc->uiScale = 1.f;
-    proc->miniKeyboardShown = true;
-    proc->miniScopeShown = false;
+    proc->miniKeyboardShown = !withScope;
+    proc->miniScopeShown = withScope;
     std::unique_ptr<juce::AudioProcessorEditor> edp(proc->createEditor());
     auto& ed = dynamic_cast<BZ16Editor&>(*edp);
     ed.setTopLeftPosition(-6000, -6000);  // 画面の外 (見えている部品だけが更新されるので、窓は開く)
     ed.addToDesktop(0);
     ed.setVisible(true);
-    if (ed.getWidth() != W || ed.getHeight() != kUiH) fail("unexpected editor size " + juce::String(ed.getWidth()) + "x" + juce::String(ed.getHeight()));
+    if (withScope) kUiH = ed.getHeight();
+    if (ed.getWidth() != W || ed.getHeight() != kUiH || kUiH > H - 90) fail("unexpected editor size " + juce::String(ed.getWidth()) + "x" + juce::String(ed.getHeight()));
 
     juce::AudioBuffer<float> buf(2, kBlock), all(2, int(endT * SR) + kBlock);
     all.clear();
@@ -338,6 +405,11 @@ int main(int argc, char** argv)
     float gain = 1, gainTo = 1, cut = 1, cutTo = 1;
     const float gc = 1 - std::exp(-1.f / float(0.12 * SR)), cutStep = 1.f / float((kCut - 0.02) * SR);
     std::vector<Sting> stings;
+    std::vector<Layer> layers;
+    auto layer = [&](const juce::String& n) -> Layer& {
+        for (auto& l : layers) if (l.name == n) return l;
+        fail("no layer: " + n);
+    };
     juce::Point<float> cursor(700, 400), from;
     const Action* travel = nullptr;
     double travelT = 0;
@@ -380,6 +452,20 @@ int main(int argc, char** argv)
                     proc->scope3D = a[1].getIntValue() != 0;
                     eachShown(ed, [&](juce::Component& c) { if (auto* s = dynamic_cast<ScopeView*>(&c)) s->setView3D(proc->scope3D); });
                 } else if (e.cmd == "set") { auto& r = param(*proc, a[1]); r.setValueNotifyingHost(norm(r, a.joinIntoString(" ", 2))); }
+                else if (e.cmd == "layer") {
+                    if (!audioOnly) continue;
+                    Layer l;
+                    l.p = makeProc(); l.name = a[1]; l.gain = l.gainTo = juce::Decibels::decibelsToGain(a[3].getFloatValue());
+                    loadPreset(*l.p, a[2].getIntValue());
+                    layers.push_back(std::move(l));
+                } else if (e.cmd == "lon" || e.cmd == "loff" || e.cmd == "lset" || e.cmd == "lgain") {
+                    if (!audioOnly) continue;
+                    auto& l = layer(a[1]);
+                    if (e.cmd == "lon") l.midi.addEvent(juce::MidiMessage::noteOn(1, a[2].getIntValue(), a[3].getFloatValue()), 0);
+                    else if (e.cmd == "loff") l.midi.addEvent(juce::MidiMessage::noteOff(1, a[2].getIntValue()), 0);
+                    else if (e.cmd == "lgain") l.gainTo = juce::Decibels::decibelsToGain(a[2].getFloatValue());
+                    else { auto& r = param(*l.p, a[2]); r.setValueNotifyingHost(norm(r, a.joinIntoString(" ", 3))); }
+                }
                 else if (e.cmd == "sting") {
                     Sting s;
                     s.p = makeProc();
@@ -421,6 +507,13 @@ int main(int argc, char** argv)
                     }
                 }
             }
+            if (audioOnly) for (auto& a : lturns) {
+                if (a.done || t < a.t0) continue;
+                auto& r = param(*layer(a.name).p, a.id);
+                if (!std::exchange(a.started, true)) { a.from = r.getValue(); a.to = norm(r, a.text); }
+                a.done = t >= a.t1;
+                r.setValueNotifyingHost(a.from + (a.to - a.from) * ease((t - a.t0) / (a.t1 - a.t0)));
+            }
             const int n = juce::jmin(kBlock, frameEnd - pos);
             buf.setSize(2, n, false, false, true);
             buf.clear();
@@ -428,7 +521,16 @@ int main(int argc, char** argv)
             for (int i = 0; i < n && pos + i < all.getNumSamples(); ++i) {
                 gain += (gainTo - gain) * gc;
                 cut = cutTo > cut ? 1.f : juce::jmax(cutTo, cut - (cut > cutTo ? cutStep : 0.f));
-                for (int c = 0; c < 2; ++c) all.setSample(c, pos + i, buf.getSample(c, i) * gain * cut);
+                for (int c = 0; c < 2; ++c) all.setSample(c, pos + i, mute ? 0.f : buf.getSample(c, i) * gain * cut);
+            }
+            for (auto& l : layers) {
+                buf.clear();
+                l.p->processBlock(buf, l.midi);
+                l.midi.clear();
+                for (int i = 0; i < n && pos + i < all.getNumSamples(); ++i) {
+                    l.gain += (l.gainTo - l.gain) * gc;
+                    for (int c = 0; c < 2; ++c) all.addSample(c, pos + i, buf.getSample(c, i) * l.gain);
+                }
             }
             for (auto& s : stings) {
                 if (pos >= s.endAt) continue;
@@ -469,8 +571,17 @@ int main(int argc, char** argv)
         juce::Image img(juce::Image::RGB, kOutW, kOutH, true);
         {
             juce::Graphics g(img);
-            g.drawImageAt(ed.createComponentSnapshot(ed.getLocalBounds(), true, kScale), 0, 0);
+            const auto cam = camera(cams, hits, t);
+            const float z = W / cam.getWidth();
+            const auto area = cam.getSmallestIntegerContainer().getIntersection(ed.getLocalBounds());
+            const bool dark = std::any_of(blacks.begin(), blacks.end(), [&](auto& b) { return t >= b.first && t < b.second; });
+            if (!dark) {  // 寄っても粗くならないよう、その大きさで描く
+                const auto shot = ed.createComponentSnapshot(area, true, kScale * z);
+                g.drawImageTransformed(shot, juce::AffineTransform::scale(area.getWidth() * kScale * z / shot.getWidth(), area.getHeight() * kScale * z / shot.getHeight())
+                                                 .translated((area.getX() - cam.getX()) * kScale * z, (area.getY() - cam.getY()) * kScale * z));
+            }
             g.addTransform(juce::AffineTransform::scale(kScale));
+            g.addTransform(juce::AffineTransform::translation(-cam.getX(), -cam.getY()).scaled(z));
             if (lastA && (lastA->cmd == "turn" || lastA->cmd == "pick"))
                 if (const float a = 1 - ease((t - lastA->t1 - 0.5) / 0.3); a > 0)
                     if (const auto r = target(ed, *lastA); !r.isEmpty()) {
@@ -478,6 +589,14 @@ int main(int argc, char** argv)
                         drawTag(g, r, lastA->name.upToFirstOccurrenceOf("@", false, false), s ? s->getTextFromValue(s->getValue()) : param(*proc, lastA->id).getCurrentValueAsText(), a);
                     }
             if (ca > 0) drawCursor(g, cursor, pressed, ca);
+        }
+        // Graphics が描き終わってから画素を直す
+        float look = 0;
+        for (const auto& l : looks) if (l.first <= t) look = l.second;
+        if (look > 0) grade(img, look, int(kUiH * kScale));
+        {
+            juce::Graphics g(img);
+            g.addTransform(juce::AffineTransform::scale(kScale));
             drawCaption(g, cap, fade(t, capT, 1e9, 0.3));
             for (const auto& o : overlays) {
                 if (o.kind == "list") { if (const float a = fade(t, o.t0, o.t1); a > 0) drawList(g, o, a); }
