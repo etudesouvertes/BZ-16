@@ -22,6 +22,12 @@ void check(bool ok, const juce::String& what)
     if (!ok) ++failures;
 }
 juce::String num(double x) { return juce::String(x, 1); }
+// 実時間を測る検査の上限を、遅い PC で何倍かに延ばす (環境変数 BZ16_TEST_TIME_SCALE。scripts/test.ps1 が決める)
+double timeScale()
+{
+    static const double s = juce::jmax(1.0, juce::SystemStats::getEnvironmentVariable("BZ16_TEST_TIME_SCALE", "1").getDoubleValue());
+    return s;
+}
 double keyHz(double note) { return 261.63 * std::pow(2.0, (note - 60) / 12.0); }
 
 void set(BZ16Processor& p, const char* id, float v)
@@ -282,7 +288,7 @@ void testOffline(int part)
             auto p = make(offline);
             p->setStateInformation(state.getData(), int(state.getSize()));
             // 計算が止まって 1 秒続くまで、実時間で空回しする
-            for (int idle = 0, n = 0; settle && idle < 100 && n < 6000; ++n) {
+            for (int idle = 0, n = 0; settle && idle < 100 && n < 6000 * timeScale(); ++n) {
                 play(*p, 0.01, {});
                 juce::Thread::sleep(10);
                 idle = p->customStatus().busy || p->barStatus().busy || p->rodStatus().busy ? 0 : idle + 1;
@@ -325,14 +331,14 @@ void testDestroy()
             auto isBusy = [&] { return p->customStatus().busy || p->barStatus().busy || p->rodStatus().busy; };
             if (wait > 0) juce::Thread::sleep(wait);
             else  // 計算が始まったところ (Rod は約 25ms で終わるので、決まった時間を待つ方法では計算中に当たらないことがある)
-                for (const auto t = juce::Time::getMillisecondCounter(); !isBusy() && juce::Time::getMillisecondCounter() - t < 1000;) juce::Thread::yield();
+                for (const auto t = juce::Time::getMillisecondCounter(); !isBusy() && juce::Time::getMillisecondCounter() - t < 1000 * timeScale();) juce::Thread::yield();
             if (isBusy()) ++busy;
             const auto t0 = juce::Time::getMillisecondCounterHiRes();
             p.reset();
             const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
             if (ms > worst) { worst = ms; worstAt = wait; }
         }
-        check(busy > 0 && worst < 500, juce::String("destroy while calculating, ") + c.name + ": " + num(worst) + " ms at worst (after "
+        check(busy > 0 && worst < 500 * timeScale(), juce::String("destroy while calculating, ") + c.name + ": " + num(worst) + " ms at worst (after "
                                            + juce::String(worstAt) + " ms), busy " + juce::String(busy) + "/6");
     }
 }
@@ -367,7 +373,7 @@ void testShapeCache()
             if (st.preview || st.previewSeconds > 0) ++preview;
             if (st.failed) ++failed;
         }
-        check(worst < 1.5 && !preview && !failed, "factory presets need no calculation: " + juce::String(worst, 2) + " s at worst (" + at + ")");
+        check(worst < 1.5 * timeScale() && !preview && !failed, "factory presets need no calculation: " + juce::String(worst, 2) + " s at worst (" + at + ")");
     }
 
     BZ16Processor::Heights h {};
@@ -395,7 +401,7 @@ void testShapeCache()
         BZ16Processor::setShapeCacheFolder(dir);
         const auto first = run(k.set, b);  // 計算して保存する
         const auto again = run(k.set, c);  // 読むだけ
-        check(ref == first && first == again && b > 1 && c < 1 && files("*.bzshape").size() == ++want,
+        check(ref == first && first == again && b > 1 && c < timeScale() && c < b / 2 && files("*.bzshape").size() == ++want,
               juce::String("stored shape sounds the same, ") + k.name + ": " + num(a) + " s, " + num(b) + " s, then " + juce::String(c, 2) + " s");
     }
 
@@ -436,7 +442,7 @@ void testShapeCache()
     {
         auto p = make();
         plate(*p);
-        for (int i = 0; i < 2000 && !p->customStatus().preview; ++i) { play(*p, 0.01, {}); juce::Thread::sleep(5); }
+        for (int i = 0; i < 2000 * timeScale() && !p->customStatus().preview; ++i) { play(*p, 0.01, {}); juce::Thread::sleep(5); }
         const bool previewing = p->customStatus().preview;
         p.reset();
         check(previewing && files("*").isEmpty(), "nothing is stored when the plug-in is removed half way");

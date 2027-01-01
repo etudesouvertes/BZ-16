@@ -43,6 +43,8 @@ cmake --build build --config Release --target BZ16_VST3 BZ16_Standalone
 
 ## テスト
 
+`powershell -ExecutionPolicy Bypass -File scripts\test.ps1` で、下の検査（pluginval 以外）を全部ビルドして走らせます（結果は `build/test-logs`）。1 つずつ走らせるときは次のとおりです。
+
 ```powershell
 # 音源（数秒）と、埋め込んだ形の計算し直し（約 1 分）
 cmake -S cpp -B build/tools -G "Visual Studio 18 2026" -A x64
@@ -61,7 +63,7 @@ build\BZ16_RealtimeTest_artefacts\Release\BZ16_RealtimeTest.exe
 powershell -ExecutionPolicy Bypass -File scripts\validate.ps1
 ```
 
-- `proctest_destroy` と `proctest_cache` は実時間も測るので、ほかの処理と同時に走らせると失敗することがあります。遅い PC では、単独でも上限を少し超えることがあります。
+- `proctest_destroy` と `proctest_cache` は実時間も測るので、ほかの処理と同時に走らせると失敗することがあります。単独でも上限を少し超えることがあるので、`scripts\test.ps1` は環境変数 `BZ16_TEST_TIME_SCALE` で時間の上限だけを 2 倍（GitHub では 4 倍）に延ばします。
 - `BZ16_RealtimeTest --digest 48000` は、全部の工場プリセットを演奏して音の指紋を出します。音を変えないはずの変更の前後で比べると、1 サンプルでも違えば分かります。
 - `BZ16_RealtimeTest --load` の数字は PC の状態で大きく変わります。ほかの処理を止めて測り、変更の前後は続けて測って比べます。
 - `presetcheck <data> <出力> <プリセット…>` は、プリセットを鳴らして WAV に書き出します（音を変えていないことの確認に使います）。
@@ -79,7 +81,7 @@ powershell -ExecutionPolicy Bypass -File scripts\validate.ps1
 
 - インストーラーの中身は [Packaging/BZ-16.iss](../Packaging/BZ-16.iss)、利用者向けの説明は [Packaging/README.txt](../Packaging/README.txt) です。
 - Visual C++ のランタイムは中に組み込みます（別に入れなくても動きます）。
-- 公開の前に、[docs/release-checklist.md](release-checklist.md) を確かめます。
+- 公開する配布物は GitHub で作ります（`.github/workflows/release.yml`）。手順と、公開の前の確認は [docs/release-checklist.md](release-checklist.md) にあります。
 
 ## ライセンス
 BZ-16 は [GNU Affero General Public License v3](../LICENSE)（AGPLv3）です。Études ouvertes のロゴ（[Resources/Icons](../Resources/Icons/README.md)）は対象外です。
