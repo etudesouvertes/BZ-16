@@ -41,7 +41,7 @@ public:
     {
         pool.reset();
         if (!table.loadBundle(bundle, n1) || !table.loadRest(rest, n2)) return false;
-        table.make(kNumRebarShapes - 1, table.lo, 0, work);  // いちばん大きい束で場所を取っておく
+        table.reserve(work);  // 音を作るスレッドで確保しないように
         pool = std::make_unique<std::array<Voice, kPool>>();
         return true;
     }

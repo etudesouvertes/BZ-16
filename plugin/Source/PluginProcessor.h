@@ -131,7 +131,10 @@ private:
     void updateCustomFlags();
     static void convertOldSurface(juce::ValueTree& st);
     std::atomic<bool> outlineCustom {false};  // 描いた輪郭が今のもの (角の丸い正方形) と違う (Drumhead の枠を使うか)
-    std::vector<float> mono, right;
+    std::vector<float> mono, right;  // 大きさは prepareToPlay で伝えられた最大のブロック
+    juce::MidiBuffer shortMidi, partMidi;  // 長いメッセージ (SysEx) を除いた MIDI、区切りの中の MIDI
+    juce::MidiBuffer& withoutLongMessages(juce::MidiBuffer& midi);
+    void processPart(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, int start);
     juce::Array<FactoryPreset> factory;
     std::atomic<int> currentProgram {0};
     std::atomic<int> presetShown {0};      // 起動直後の値は最初の工場プリセットと同じなので、その名前を出す

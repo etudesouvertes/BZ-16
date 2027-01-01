@@ -53,11 +53,17 @@ ctest --test-dir build/tools -C Release -V
 cmake --build build --config Release --target BZ16_ProcTest
 ctest --test-dir build -C Release -R proctest -V
 
+# 音のスレッドの中でメモリを確保・解放しないこと（約 15 秒）。--load を付けると、代わりにバッファーの大きさごとの負荷を測る
+cmake --build build --config Release --target BZ16_RealtimeTest
+build\BZ16_RealtimeTest_artefacts\Release\BZ16_RealtimeTest.exe
+
 # pluginval で VST3 を検査（約 1 分。初回は pluginval を落とす）
 powershell -ExecutionPolicy Bypass -File scripts\validate.ps1
 ```
 
 - `proctest_destroy` と `proctest_cache` は実時間も測るので、ほかの処理と同時に走らせると失敗することがあります。遅い PC では、単独でも上限を少し超えることがあります。
+- `BZ16_RealtimeTest --digest 48000` は、全部の工場プリセットを演奏して音の指紋を出します。音を変えないはずの変更の前後で比べると、1 サンプルでも違えば分かります。
+- `BZ16_RealtimeTest --load` の数字は PC の状態で大きく変わります。ほかの処理を止めて測り、変更の前後は続けて測って比べます。
 - `presetcheck <data> <出力> <プリセット…>` は、プリセットを鳴らして WAV に書き出します（音を変えていないことの確認に使います）。
 - 描いた形の計算の結果が変わる変更をしたら、`plugin/Source/ShapeCache.h` の `kCalcVersion` を上げ、`shapetables data presets/factory` で `data/shapes` を作り直します。
 

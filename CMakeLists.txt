@@ -173,6 +173,19 @@ add_test(NAME proctest_destroy COMMAND BZ16_ProcTest destroy)
 set_tests_properties(proctest_destroy PROPERTIES RUN_SERIAL TRUE)  # 止まるまでの実時間を測るので、ほかの試験と同時に走らせない
 add_test(NAME proctest_cache COMMAND BZ16_ProcTest cache)
 
+# 音のスレッドで安心して動くかどうかの検査 (メモリの確保・解放。--load で負荷を測る)
+juce_add_console_app(BZ16_RealtimeTest PRODUCT_NAME "BZ16_RealtimeTest")
+set_target_properties(BZ16_RealtimeTest PROPERTIES EXCLUDE_FROM_ALL TRUE)
+target_sources(BZ16_RealtimeTest PRIVATE plugin/Tests/realtimetest.cpp plugin/Tests/AllocationWatch.cpp)
+target_include_directories(BZ16_RealtimeTest PRIVATE $<TARGET_PROPERTY:BZ16,INCLUDE_DIRECTORIES>)
+target_compile_definitions(BZ16_RealtimeTest PRIVATE $<TARGET_PROPERTY:BZ16,COMPILE_DEFINITIONS>)
+target_link_libraries(BZ16_RealtimeTest PRIVATE BZ16)
+if(MSVC)
+    target_compile_options(BZ16_RealtimeTest PRIVATE /utf-8 /arch:AVX2 /bigobj /Zi)
+    target_link_options(BZ16_RealtimeTest PRIVATE /DEBUG /OPT:REF /OPT:ICF)  # 見つけた場所を関数の名前で出すため
+endif()
+add_test(NAME realtime COMMAND BZ16_RealtimeTest)
+
 # 紹介動画の書き出し (台本どおりに本物の音源と画面を動かす)。tools/make_promo.py から使う
 juce_add_console_app(BZ16_PromoRender PRODUCT_NAME "BZ16_PromoRender")
 set_target_properties(BZ16_PromoRender PROPERTIES EXCLUDE_FROM_ALL TRUE)

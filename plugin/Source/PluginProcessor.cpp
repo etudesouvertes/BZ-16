@@ -109,6 +109,17 @@ BZ16Processor::BZ16Processor()
         const juce::String file = FactoryPresets::originalFilenames[i];
         factory.add({file.upToLastOccurrenceOf(".", false, false), juce::String::fromUTF8(data, size)});
     }
+    // 画面の鍵盤への最初の知らせで、JUCE がメモリを確保する。音を作るスレッドで起きないよう、ここで済ませておく
+    struct : juce::MidiKeyboardState::Listener {
+        void handleNoteOn(juce::MidiKeyboardState*, int, int, float) override {}
+        void handleNoteOff(juce::MidiKeyboardState*, int, int, float) override {}
+    } listener;
+    keyboardState.addListener(&listener);
+    keyboardState.processNextMidiEvent(juce::MidiMessage::noteOn(1, 60, juce::uint8(1)));
+    keyboardState.processNextMidiEvent(juce::MidiMessage::noteOff(1, 60));
+    keyboardState.removeListener(&listener);
+    for (auto* m : {&shortMidi, &partMidi}) m->ensureSize(8192);
+
     std::sort(factory.begin(), factory.end(), [](const FactoryPreset& a, const FactoryPreset& b) { return a.name < b.name; });
     for (auto& f : factory) f.name = f.name.fromFirstOccurrenceOf(" ", false, false);
 }
@@ -607,10 +618,21 @@ static float bendOf(const juce::MidiMessage& msg)
     return float(w) / (w > 0 ? 8191.f : 8192.f);
 }
 
+// 3 バイトより長いメッセージ (SysEx) を除く。BZ-16 は使わないが、JUCE が読むたびにメモリを確保して複製してしまう
+juce::MidiBuffer& BZ16Processor::withoutLongMessages(juce::MidiBuffer& midi)
+{
+    if (std::none_of(midi.begin(), midi.end(), [](const auto& meta) { return meta.numBytes > 3; })) return midi;
+    shortMidi.clear();
+    for (const auto meta : midi)
+        if (meta.numBytes <= 3) shortMidi.addEvent(meta.data, meta.numBytes, meta.samplePosition);
+    return shortMidi;
+}
+
 // DAW のバイパス: 最初のブロックで短く下げて、音も残響も消す (凍らせておくと、戻したときに前の余韻の続きが鳴る)。
 // その間も鍵・ペダル・ホイールなどは受け続ける (離した鍵を取りこぼすと、戻したときにアルペジオが鳴り続ける)
-void BZ16Processor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+void BZ16Processor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& hostMidi)
 {
+    auto& midi = withoutLongMessages(hostMidi);
     if (!bypassed) {
         processBlock(buffer, midi);
         buffer.applyGainRamp(0, buffer.getNumSamples(), 1.f, 0.f);
@@ -656,13 +678,30 @@ void BZ16Processor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce:
     buffer.clear();
 }
 
-void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& hostMidi)
 {
     juce::ScopedNoDenormals noDenormals;
     bypassed = false;
+    auto& midi = withoutLongMessages(hostMidi);
+    const int total = buffer.getNumSamples(), largest = int(mono.size());
+    if (total <= largest) { processPart(buffer, midi, 0); return; }
+    if (largest == 0) { buffer.clear(); return; }  // prepareToPlay の前
+    // 伝えられた大きさより大きいブロックは、区切って作る (ここで場所を取り直さないように)
+    for (int start = 0; start < total; start += largest) {
+        const int n = juce::jmin(largest, total - start);
+        juce::AudioBuffer<float> part(buffer.getArrayOfWritePointers(), buffer.getNumChannels(), start, n);
+        partMidi.clear();
+        for (const auto meta : midi)  // ブロックの外を指すものは、いちばん近い端で
+            if (const int at = juce::jmax(0, meta.samplePosition) - start; at >= 0 && (at < n || start + n == total))
+                partMidi.addEvent(meta.data, meta.numBytes, at);
+        processPart(part, partMidi, start);
+    }
+}
+
+// start: DAW から渡されたブロックの中で、buffer が始まる位置
+void BZ16Processor::processPart(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, int start)
+{
     const int n = buffer.getNumSamples();
-    if (int(mono.size()) < n) mono.resize(size_t(n));
-    if (int(right.size()) < n) right.resize(size_t(n));
 
     bz16::Engine::Params p;
     p.surface = surfaceIndex();
@@ -746,7 +785,7 @@ void BZ16Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
         if (auto* ph = getPlayHead())
             if (const auto info = ph->getPosition()) {
                 if (const auto bpm = info->getBpm(); bpm.hasValue() && *bpm > 0.0) bpmNow = *bpm;
-                if (const auto ppq = info->getPpqPosition(); ppq.hasValue() && info->getIsPlaying() && bpmNow > 0) hostPpq = *ppq;
+                if (const auto ppq = info->getPpqPosition(); ppq.hasValue() && info->getIsPlaying() && bpmNow > 0) hostPpq = *ppq + start / scopeTap.sampleRate.load() * bpmNow / 60.0;
             }
         hostBpm.store(bpmNow);
     }

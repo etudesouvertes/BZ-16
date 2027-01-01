@@ -79,7 +79,17 @@ public:
     double length(int note) const { return len[size_t(clampNote(note) - lo)]; }
     static double lengthOf(int note) { return 3.0 * std::exp2((48 - std::clamp(note, 36, 96)) / 24.0); }
 
-    // 音を作るスレッドから呼ぶ。t の配列は、いちばん大きい束で 1 回作っておけば確保し直さない
+    // make がどの束でも確保し直さないよう、t の配列の場所を先に取る (地面に着く鉄筋の数などは、本数の多い束がいちばん多いとは限らない)
+    void reserve(BundleTable& t) const
+    {
+        for (auto* v : { &t.w, &t.sig, &t.Lr, &t.Li, &t.Rr, &t.Ri, &t.q }) v->reserve(size_t(R * 2 * maxM));
+        t.phi.reserve(size_t(P * maxM));
+        t.pair.reserve(size_t(2 * pairs)); t.nrm.reserve(size_t(2 * pairs)); t.gap.reserve(size_t(pairs * P));
+        t.lowRod.reserve(size_t(R)); t.lowGap.reserve(size_t(R * P));
+        t.tie.reserve(2); t.rad.reserve(size_t(2 * R));
+    }
+
+    // 音を作るスレッドから呼ぶ。t は reserve しておく
     void make(int shape, int note, int level, BundleTable& t) const
     {
         const auto& mem = member[size_t(shape)];
